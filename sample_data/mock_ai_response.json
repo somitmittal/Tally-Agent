@@ -1,0 +1,22 @@
+[
+  {
+    "voucher_type": "Purchase",
+    "date": "20261015",
+    "party_ledger": "Tata Consultancy Services",
+    "narration": "Software consulting invoice",
+    "entries": [
+      {
+        "raw_ledger_name": "Tata Consultancy Services",
+        "amount": 59000.0
+      },
+      {
+        "raw_ledger_name": "Purchase Account",
+        "amount": -50000.0
+      },
+      {
+        "raw_ledger_name": "Cash",
+        "amount": -9000.0
+      }
+    ]
+  }
+]
