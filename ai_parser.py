@@ -1,8 +1,9 @@
 """
 Universal AI Document Parser with Dynamic Provider Support:
-- Local LLMs (Ollama, LM Studio, vLLM)
+- Local LLMs (Ollama, LM Studio, vLLM, LocalAI)
 - OpenRouter
 - OpenAI
+Extracts double-entry accounting vouchers from PDF, Excel, CSV, TSV, Images, and Text files.
 """
 
 import base64
@@ -16,10 +17,35 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-# Practical image size limit: ~300 MP
+# Practical image size limit: ~300 MP (high-res 600 DPI multi-page bill scans)
 Image.MAX_IMAGE_PIXELS = 300_000_000
+
+def load_dotenv(env_path: Optional[Path] = None) -> None:
+    """Loads environment variables from .env file if present and not already in os.environ."""
+    if env_path is None:
+        env_path = Path(__file__).resolve().parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                if "=" in line:
+                    key, val = line.split("=", 1)
+                    key = key.strip()
+                    val = val.strip().strip("\"'")
+                    if key and key not in os.environ:
+                        os.environ[key] = val
+    except Exception:
+        pass
+
+load_dotenv()
 
 try:
     from thefuzz import process as fuzzy_process
@@ -44,13 +70,29 @@ class LedgerEntry(BaseModel):
     raw_ledger_name: str
     amount: float  # Negative = Debit, Positive = Credit
 
+    @field_validator("amount", mode="before")
+    @classmethod
+    def parse_amount(cls, v: Any) -> float:
+        if isinstance(v, str):
+            v = v.replace(",", "").replace("$", "").replace("₹", "").strip()
+        return float(v)
+
 
 class ParsedVoucher(BaseModel):
     voucher_type: str
     date: str  # YYYYMMDD
     party_ledger: str
-    narration: str
+    narration: str = "Imported via AI Bridge"
     entries: List[LedgerEntry]
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def sanitize_date(cls, v: Any) -> str:
+        s = str(v).strip()
+        digits = re.sub(r"[^\d]", "", s)
+        if len(digits) == 8:
+            return digits
+        return s
 
 
 class ExtractionResult(BaseModel):
@@ -70,6 +112,7 @@ class UniversalAIParser:
         - LLM_API_KEY: Provider's API key
         - LLM_MODEL: Model identifier
         """
+        load_dotenv()
         self.base_url = (
             base_url
             or os.getenv("LLM_BASE_URL")
@@ -80,8 +123,18 @@ class UniversalAIParser:
             or os.getenv("LLM_API_KEY")
             or os.getenv("OPENROUTER_API_KEY")
             or os.getenv("OPENAI_API_KEY")
-            or "local-dummy-key"
         )
+        if not self.api_key:
+            if self.base_url and any(
+                loc in self.base_url
+                for loc in ["localhost", "127.0.0.1", ":11434", ":1234"]
+            ):
+                self.api_key = "local-dummy-key"
+            else:
+                raise ValueError(
+                    "No LLM API key found. Please set LLM_API_KEY or OPENAI_API_KEY in .env or your environment."
+                )
+
         self.model = (
             model
             or os.getenv("LLM_MODEL")
@@ -160,63 +213,150 @@ class UniversalAIParser:
 
         ext = path.suffix.lower()
         system_instruction = (
-            "You are a Chartered Accountant assistant for Tally.\n"
-            "Extract all financial transactions and return a pure JSON object matching this schema:\n"
-            '{\n  "vouchers": [\n    {\n      "voucher_type": "Purchase | Sales | Payment | Receipt | Journal",\n'
-            '      "date": "YYYYMMDD",\n      "party_ledger": "Main Account Name",\n      "narration": "Narration text",\n'
-            '      "entries": [\n        {"raw_ledger_name": "Account Title", "amount": -100.0} // DEBITS: NEGATIVE, CREDITS: POSITIVE\n      ]\n    }\n  ]\n}\n'
-            "Strict Accounting Requirement: Debits and Credits must sum to zero (net sum 0.00)."
+            "You are a Senior Chartered Accountant for TallyPrime and Tally.ERP 9.\n"
+            "Analyze the document and convert every accounting transaction into standard double-entry format.\n"
+            "Return a strictly valid JSON object matching this schema:\n"
+            "{\n"
+            '  "vouchers": [\n'
+            "    {\n"
+            '      "voucher_type": "Purchase | Sales | Payment | Receipt | Journal",\n'
+            '      "date": "YYYYMMDD",\n'
+            '      "party_ledger": "Vendor, Customer, or Bank Name",\n'
+            '      "narration": "Brief narration including invoice/bill number",\n'
+            '      "entries": [\n'
+            '        {"raw_ledger_name": "Ledger Account Name", "amount": -100.0}\n'
+            "      ]\n"
+            "    }\n"
+            "  ]\n"
+            "}\n\n"
+            "STRICT RULES FOR TALLY DOUBLE ENTRY:\n"
+            "1. IN TALLY XML: ALL DEBITS ARE NEGATIVE NUMBERS, ALL CREDITS ARE POSITIVE NUMBERS.\n"
+            "2. FOR PURCHASE INVOICES:\n"
+            "   - Vendor/Creditor Party Account is CREDIT -> POSITIVE AMOUNT (e.g. +59000.0)\n"
+            "   - Purchase/Expense Account is DEBIT -> NEGATIVE AMOUNT (e.g. -50000.0)\n"
+            "   - Input Tax/GST is DEBIT -> NEGATIVE AMOUNT (e.g. -9000.0, or -4500.0 CGST and -4500.0 SGST)\n"
+            "3. FOR SALES INVOICES:\n"
+            "   - Customer/Debtor Party Account is DEBIT -> NEGATIVE AMOUNT (e.g. -59000.0)\n"
+            "   - Sales Account is CREDIT -> POSITIVE AMOUNT (e.g. +50000.0)\n"
+            "   - Output Tax/GST is CREDIT -> POSITIVE AMOUNT (e.g. +9000.0)\n"
+            "4. NET BALANCE: The sum of all amounts across all entries in a voucher MUST EQUAL 0.00.\n"
+            "5. Always include the party ledger entry inside the 'entries' list."
         )
 
         content_payload: List[Dict[str, Any]] = []
 
         if ext in [".xlsx", ".xls", ".csv", ".tsv"]:
             raw_data = self._extract_from_tabular(path, ext)
-            content_payload.append({"type": "text", "text": f"Tabular data:\n{raw_data}"})
+            content_payload.append({"type": "text", "text": f"Tabular data to extract:\n{raw_data}"})
         elif ext in [".txt", ".log", ".json"]:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                content_payload.append({"type": "text", "text": f.read()})
+                content_payload.append({"type": "text", "text": f"Text content to extract:\n{f.read()}"})
         elif ext == ".pdf":
             text, images = self._extract_from_pdf(path, max_pages=max_pdf_pages)
             if text:
-                content_payload.append({"type": "text", "text": text})
+                content_payload.append({"type": "text", "text": f"PDF Text:\n{text}"})
             for b in images:
                 b64 = self._encode_image(b)
                 content_payload.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
         elif ext in [".png", ".jpg", ".jpeg", ".webp"]:
             b64 = self._encode_image(self._extract_from_image(path))
+            content_payload.append({"type": "text", "text": "Extract all accounting transactions from this invoice/receipt image."})
             content_payload.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+        else:
+            raise ValueError(f"Unsupported file format: {ext}")
 
-        # Works with OpenRouter, Ollama, LM Studio, vLLM, and OpenAI
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": content_payload},
-            ],
-            response_format={"type": "json_object"},
-            temperature=0.0,
-        )
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": content_payload},
+                ],
+                response_format={"type": "json_object"},
+                temperature=0.0,
+            )
+        except Exception as e:
+            if "response_format" in str(e).lower() or "400" in str(e):
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": system_instruction},
+                        {"role": "user", "content": content_payload},
+                    ],
+                    temperature=0.0,
+                )
+            else:
+                raise
 
         content = response.choices[0].message.content or "{}"
+        clean_json = re.sub(
+            r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.MULTILINE
+        )
+        try:
+            data = json.loads(clean_json)
+        except json.JSONDecodeError:
+            match = re.search(r"(\{.*\})", clean_json, re.DOTALL)
+            if match:
+                data = json.loads(match.group(1))
+            else:
+                raise ValueError(f"Could not parse valid JSON from LLM: {content}")
 
-        # Strip potential markdown fences returned by some local models (e.g. ```json ... ```)
-        clean_json = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip(), flags=re.MULTILINE)
-        data = json.loads(clean_json)
-
-        # Handle models returning a root list vs a root object
         if isinstance(data, list):
             data = {"vouchers": data}
 
         parsed_result = ExtractionResult.model_validate(data)
-        return [v.model_dump() for v in parsed_result.vouchers]
+        vouchers = [v.model_dump() for v in parsed_result.vouchers]
+        return [self._auto_balance_voucher(v) for v in vouchers]
+
+    @staticmethod
+    def _auto_balance_voucher(voucher: Dict[str, Any]) -> Dict[str, Any]:
+        """Ensures debits and credits sum to 0.00 by correcting common LLM sign errors."""
+        entries = voucher.get("entries", [])
+        if not entries:
+            return voucher
+        total = sum(float(e["amount"]) for e in entries)
+        if abs(total) < 0.05:
+            return voucher
+
+        v_type = voucher.get("voucher_type", "").lower()
+        party_name = voucher.get("party_ledger", "").lower().strip()
+
+        # In Purchase/Payment: Party is positive (credit), expenses/taxes are negative (debits)
+        if v_type in ["purchase", "payment"]:
+            for e in entries:
+                name = e.get("raw_ledger_name", "").lower().strip()
+                amt = float(e["amount"])
+                if name != party_name and amt > 0:
+                    e["amount"] = -amt
+
+        # In Sales/Receipt: Party is negative (debit), revenue/taxes are positive (credits)
+        elif v_type in ["sales", "sale", "receipt"]:
+            for e in entries:
+                name = e.get("raw_ledger_name", "").lower().strip()
+                amt = float(e["amount"])
+                if name != party_name and amt < 0:
+                    e["amount"] = -amt
+
+        # Check if small rounding difference remains (<= 0.50)
+        new_total = sum(float(e["amount"]) for e in entries)
+        if 0 < abs(new_total) <= 0.50:
+            for e in entries:
+                name = e.get("raw_ledger_name", "").lower().strip()
+                if name != party_name:
+                    e["amount"] = round(float(e["amount"]) - new_total, 2)
+                    break
+
+        return voucher
 
     @staticmethod
     def _fuzzy_match_single(target: str, candidates: List[str]) -> Tuple[str, int]:
         if not candidates:
             return target, 0
         if HAS_THEFUZZ:
-            return fuzzy_process.extractOne(target, candidates)
+            res = fuzzy_process.extractOne(target, candidates)
+            if res:
+                return res[0], int(res[1])
+            return target, 0
 
         target_lower = target.lower().strip()
         best_cand, best_ratio = candidates[0], 0.0
@@ -229,24 +369,35 @@ class UniversalAIParser:
         return best_cand, int(best_ratio * 100)
 
     @classmethod
-    def match_ledgers(cls, vouchers: List[Dict], tally_masters: List[str], threshold: int = 70) -> List[Dict]:
+    def match_ledgers(
+        cls, vouchers: List[Dict], tally_masters: List[str], threshold: int = 70
+    ) -> List[Dict]:
         for v in vouchers:
             if tally_masters:
-                party_match, p_score = cls._fuzzy_match_single(v["party_ledger"], tally_masters)
-                v["matched_party_ledger"] = party_match if p_score >= threshold else v["party_ledger"]
+                party_match, p_score = cls._fuzzy_match_single(
+                    v["party_ledger"], tally_masters
+                )
+                v["matched_party_ledger"] = (
+                    party_match if p_score >= threshold else v["party_ledger"]
+                )
                 v["party_confidence"] = p_score
             else:
                 v["matched_party_ledger"] = v["party_ledger"]
                 v["party_confidence"] = 100
 
             for entry in v["entries"]:
+                raw_name = entry.get("raw_ledger_name") or entry.get("ledger", "")
                 if tally_masters:
-                    matched_ledger, score = cls._fuzzy_match_single(entry["raw_ledger_name"], tally_masters)
-                    entry["ledger"] = matched_ledger if score >= threshold else entry["raw_ledger_name"]
+                    matched_ledger, score = cls._fuzzy_match_single(
+                        raw_name, tally_masters
+                    )
+                    entry["ledger"] = (
+                        matched_ledger if score >= threshold else raw_name
+                    )
                     entry["confidence"] = score
                     entry["needs_review"] = score < threshold
                 else:
-                    entry["ledger"] = entry["raw_ledger_name"]
+                    entry["ledger"] = raw_name
                     entry["confidence"] = 100
                     entry["needs_review"] = False
         return vouchers

@@ -1,10 +1,10 @@
 """
 Mock Tally HTTP XML Server
-Simulates TallyPrime's Port 9000 XML Gateway for testing without a live Tally instance.
+Simulates TallyPrime / Tally.ERP 9 XML Gateway for testing without live Tally instance.
 """
 
 from http.server import HTTPServer, BaseHTTPRequestHandler
-# SECURITY FIX: Replaced xml.etree.ElementTree with defusedxml.ElementTree
+import html
 import defusedxml.ElementTree as ET
 import threading
 import sys
@@ -13,11 +13,14 @@ from typing import List, Set
 
 DEFAULT_MOCK_LEDGERS = [
     "Cash",
-    "HDFC Bank Current A/c",
+    "Profit & Loss A/c",
     "Purchase Account",
     "Sales Account",
-    "Tata Consultancy Services"
+    "Duties & Taxes",
+    "Tata Consultancy Services",
+    "HDFC Bank Current A/c"
 ]
+
 
 class MockTallyHandler(BaseHTTPRequestHandler):
     masters: Set[str] = set(DEFAULT_MOCK_LEDGERS)
@@ -28,8 +31,7 @@ class MockTallyHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         content_length = int(self.headers.get("Content-Length", 0))
-        # SECURITY FIX: Limit payload size to prevent Denial of Service (DoS) attacks
-        # Practical limit: 200 MB to comfortably handle massive year-end XML syncs
+        # 200 MB practical payload limit
         if content_length > 200 * 1024 * 1024:
             self.send_response(413)
             self.end_headers()
@@ -58,7 +60,7 @@ class MockTallyHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"<RESPONSE><ERRORS>1</ERRORS><LINEERROR>Unknown request</LINEERROR></RESPONSE>")
 
     def handle_export(self, root):
-        ledger_nodes = "".join([f'<LEDGER NAME="{l}"><NAME>{l}</NAME></LEDGER>' for l in sorted(self.masters)])
+        ledger_nodes = "".join([f'<LEDGER NAME="{html.escape(l)}"><NAME>{html.escape(l)}</NAME></LEDGER>' for l in sorted(self.masters)])
         resp = f"<ENVELOPE><HEADER><TALLYRESULT>SUCCESS</TALLYRESULT></HEADER><BODY><EXPORTDATA>{ledger_nodes}</EXPORTDATA></BODY></ENVELOPE>"
         self.send_response(200)
         self.send_header("Content-Type", "text/xml;charset=utf-8")
@@ -66,6 +68,21 @@ class MockTallyHandler(BaseHTTPRequestHandler):
         self.wfile.write(resp.encode("utf-8"))
 
     def handle_import(self, root):
+        # 1. Master Ledger Creation
+        ledger_node = root.find(".//LEDGER")
+        if ledger_node is not None:
+            name = ledger_node.get("NAME") or ledger_node.findtext(".//NAME.LIST/NAME") or ledger_node.findtext("NAME")
+            if name:
+                name = name.strip()
+                self.masters.add(name)
+                resp = "<RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS></RESPONSE>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/xml;charset=utf-8")
+                self.end_headers()
+                self.wfile.write(resp.encode("utf-8"))
+                return
+
+        # 2. Voucher Posting
         voucher_node = root.find(".//VOUCHER")
         if voucher_node is not None:
             entries = voucher_node.findall(".//ALLLEDGERENTRIES.LIST")
@@ -73,12 +90,21 @@ class MockTallyHandler(BaseHTTPRequestHandler):
             if abs(total_amount) > 0.05:
                 self._send_error(f"Voucher totals do not match! Net sum is {total_amount:.2f}")
                 return
+
+            for e in entries:
+                l_name = e.findtext("LEDGERNAME", default="").strip()
+                if l_name and l_name not in self.masters and l_name != "Cash" and l_name != "Profit & Loss A/c":
+                    self._send_error(f"Ledger '{l_name}' does not exist!")
+                    return
+
+            self.received_vouchers.append(voucher_node)
             resp = "<RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS></RESPONSE>"
             self.send_response(200)
             self.send_header("Content-Type", "text/xml;charset=utf-8")
             self.end_headers()
             self.wfile.write(resp.encode("utf-8"))
             return
+
         self._send_error("No actionable payload in request.")
 
     def _send_error(self, message: str):
@@ -88,9 +114,12 @@ class MockTallyHandler(BaseHTTPRequestHandler):
         resp = f"<RESPONSE><CREATED>0</CREATED><ERRORS>1</ERRORS><LINEERROR>{message}</LINEERROR></RESPONSE>"
         self.wfile.write(resp.encode("utf-8"))
 
+
 class MockTallyServer:
     def __init__(self, host: str = "127.0.0.1", port: int = 9000):
-        self.server = HTTPServer((host, port), MockTallyHandler)
+        self.host = host
+        self.port = port
+        self.server = HTTPServer((self.host, self.port), MockTallyHandler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def start(self):
@@ -99,6 +128,7 @@ class MockTallyServer:
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
+
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 9000
