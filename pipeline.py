@@ -76,6 +76,10 @@ SUPPORTED_EXTENSIONS = {
     ".jpg",
     ".jpeg",
     ".webp",
+    ".bmp",
+    ".tiff",
+    ".tif",
+    ".gif",
     ".txt",
     ".json",
 }
@@ -105,43 +109,122 @@ def validate_voucher_balance(voucher: dict) -> bool:
     return abs(total) < 0.05
 
 
-def adjust_edu_mode_date(date_str: str) -> str:
-    """Adjusts date to 1st of month for Tally Educational Mode compatibility."""
-    digits = re.sub(r"[^\d]", "", str(date_str))
-    if len(digits) == 8 and digits[-2:] not in ["01", "02", "31"]:
-        return digits[:6] + "01"
-    return digits
+def normalize_date(date_str: str) -> str:
+    """Normalizes any date format (DD/MM/YYYY, DD-MM-YYYY, YYYYMMDD, YYYY-MM-DD) to YYYYMMDD."""
+    if not date_str:
+        return ""
+    s = str(date_str).strip()
+    if re.fullmatch(r"(?:19|20)\d{6}", s):
+        return s
+    if re.match(r"^\d{4}[-/]\d{2}[-/]\d{2}", s):
+        parts = re.split(r"[-/]", s[:10])
+        return f"{parts[0]}{parts[1].zfill(2)}{parts[2].zfill(2)}"
+    try:
+        from dateutil import parser as dt_parser
+        dt = dt_parser.parse(s, dayfirst=True)
+        return dt.strftime("%Y%m%d")
+    except Exception:
+        digits = re.sub(r"[^\d]", "", s)
+        if len(digits) == 8:
+            if digits[4:].startswith("19") or digits[4:].startswith("20"):
+                return f"{digits[4:]}{digits[2:4]}{digits[:2]}"
+        return digits
+
+
+def adjust_edu_mode_date(date_str: str, target_year: Optional[str] = None) -> str:
+    """Adjusts date to 1st of month and active company year for Tally Educational Mode."""
+    clean = normalize_date(date_str)
+    if len(clean) == 8:
+        yr = target_year if target_year else clean[:4]
+        month = clean[4:6]
+        day = clean[6:8]
+        if day not in ["01", "02", "31"]:
+            day = "01"
+        return f"{yr}{month}{day}"
+    return clean
 
 
 def infer_parent_group(
     ledger_name: str, voucher_type: str, is_party: bool = False
 ) -> str:
     name_lower = ledger_name.lower().strip()
-    if is_party:
-        return (
-            "Sundry Creditors"
-            if voucher_type.lower() in ["purchase", "payment"]
-            else "Sundry Debtors"
-        )
+    vtype_lower = voucher_type.lower().strip()
 
+    # Bank charges, fees & statutory levies
+    if any(k in name_lower for k in ["bank charges", "bank fee", "sms charges", "sms chgs", "annual fee"]):
+        return "Indirect Expenses"
+
+    # Bank interest / Interest income
+    if any(k in name_lower for k in ["bank interest", "interest received", "credit interest", "int.pd"]):
+        return "Indirect Incomes"
+
+    # Duties & Taxes
     if any(
         k in name_lower
-        for k in ["cgst", "sgst", "igst", "tax", "vat", "gst", "tds", "duty"]
+        for k in ["cgst", "sgst", "igst", "tax", "vat", "gst", "tds", "duty", "cess"]
     ):
         return "Duties & Taxes"
-    elif "purchase" in name_lower:
+
+    # Loans & Financial Liabilities (evaluated before generic bank name match)
+    if any(k in name_lower for k in ["emi", "loan", "bajaj finance", "hdb financial", "tata capital", "financial"]):
+        return "Loans (Liability)"
+
+    # Cash / ATM / CDM matching
+    if any(k in name_lower for k in ["cash", "atm", "nwd", "atw", "cdm", "mat"]):
+        return "Cash-in-Hand"
+
+    # Major Indian Banks (Public, Private, Regional & Foreign)
+    indian_banks = [
+        "hdfc", "icici", "sbi", "state bank", "axis", "kotak", "pnb",
+        "punjab national", "bob", "bank of baroda", "canara", "indusind",
+        "yes bank", "idfc", "federal bank", "union bank", "indian bank",
+        "central bank", "uco bank", "bank of india", "bandhan", "rbl",
+        "dbs", "citi", "hsbc", "standard chartered", "bank"
+    ]
+    if any(k in name_lower for k in indian_banks):
+        return "Bank Accounts"
+
+    # Common Indian Expense Heads
+    expense_kws = [
+        "salary", "rent", "bill", "billpay", "electricity", "office", "charges", "fee",
+        "airtel", "jio", "vodafone", "vi", "fuel", "petrol", "diesel", "hpcl", "bpcl",
+        "iocl", "swiggy", "zomato", "amazon", "flipkart", "uber", "ola", "pos ", "sms chgs"
+    ]
+
+    # Common Indian Income Heads
+    income_kws = ["interest received", "dividend", "income", "refund", "cashback", "int.pd", "int.coll"]
+
+    if is_party:
+        if vtype_lower in ["purchase"]:
+            return "Sundry Creditors"
+        elif vtype_lower in ["sales", "sale"]:
+            return "Sundry Debtors"
+        elif vtype_lower in ["payment"]:
+            if any(k in name_lower for k in expense_kws):
+                return "Indirect Expenses"
+            return "Sundry Creditors"
+        elif vtype_lower in ["receipt"]:
+            if any(k in name_lower for k in income_kws + ["salary"]):
+                return "Indirect Incomes"
+            return "Sundry Debtors"
+        elif vtype_lower in ["contra"]:
+            return "Cash-in-Hand"
+        return "Sundry Creditors"
+
+    # Non-party line items
+    if "purchase" in name_lower:
         return "Purchase Accounts"
     elif "sale" in name_lower:
         return "Sales Accounts"
-    elif any(k in name_lower for k in ["bank", "hdfc", "icici", "sbi", "axis"]):
-        return "Bank Accounts"
-    elif "cash" in name_lower:
-        return "Cash-in-Hand"
-    return (
-        "Purchase Accounts"
-        if voucher_type.lower() == "purchase"
-        else "Indirect Expenses"
-    )
+    elif any(k in name_lower for k in ["salary", "salaries", "wages", "payroll"]):
+        return "Indirect Expenses"
+    elif any(k in name_lower for k in income_kws):
+        return "Indirect Incomes"
+    elif any(k in name_lower for k in expense_kws):
+        return "Indirect Expenses"
+    elif vtype_lower in ["sales", "receipt"]:
+        return "Indirect Incomes"
+    return "Indirect Expenses"
 
 
 def resolve_ledger_name(ledger_name: str, existing_masters: Set[str]) -> str:
@@ -162,7 +245,13 @@ def resolve_ledger_name(ledger_name: str, existing_masters: Set[str]) -> str:
 
     for m_low, m_orig in masters_lookup.items():
         if len(clean_lower) >= 4 and (clean_lower in m_low or m_low in clean_lower):
-            return m_orig
+            conflict = (
+                any(k in clean_lower for k in ["card", "bill", "pay", "emi", "fee", "tax", "charge"])
+                and "bank" in m_low
+                and not any(k in m_low for k in ["card", "bill", "pay", "emi", "fee", "tax", "charge"])
+            )
+            if not conflict:
+                return m_orig
 
     return ledger_name.strip()
 
@@ -257,6 +346,8 @@ def run_pipeline(
     edu_mode: bool = False,
     mock_data_path: Optional[str] = None,
     max_pdf_pages: int = 150,
+    pdf_password: Optional[str] = None,
+    ocr_engine: str = "auto",
 ) -> bool:
     resolved_path = Path(file_path).resolve()
     if not resolved_path.is_file():
@@ -271,10 +362,11 @@ def run_pipeline(
 
     mock_server_instance = None
     if mock:
-        from mock_tally_server import MockTallyServer
+        from mock_tally_server import MockTallyServer, install_in_process_mock
 
         try:
-            mock_server_instance = MockTallyServer(host="127.0.0.1", port=port)
+            install_in_process_mock()
+            mock_server_instance = MockTallyServer(host="127.0.0.1", port=port, in_process=True)
             mock_server_instance.start()
             host = "http://127.0.0.1"
             log(f"✔ Started Mock Tally XML Server at {host}:{port}", "green")
@@ -284,6 +376,7 @@ def run_pipeline(
 
     tally = TallyClient(host=host, port=port, company=company_name)
     tally_online = False
+    company_info = {}
 
     # 1. Fetch Masters from Tally
     log(
@@ -292,8 +385,9 @@ def run_pipeline(
     )
     try:
         tally_ledgers = tally.fetch_master_ledgers()
+        company_info = tally.get_company_info()
         log(
-            f"✔ Retrieved {len(tally_ledgers)} master ledgers from Tally.",
+            f"✔ Retrieved {len(tally_ledgers)} master ledgers from Tally ({company_info.get('name') or 'Active Company'}).",
             "green",
         )
         tally_online = True
@@ -321,7 +415,11 @@ def run_pipeline(
 
     try:
         extracted_vouchers = parser.parse_file(
-            str(resolved_path), mock_data=mock_data, max_pdf_pages=max_pdf_pages
+            str(resolved_path),
+            mock_data=mock_data,
+            max_pdf_pages=max_pdf_pages,
+            pdf_password=pdf_password,
+            ocr_engine=ocr_engine,
         )
     except Exception as e:
         log(f"✘ Extraction failed: {e}", "bold red")
@@ -339,6 +437,11 @@ def run_pipeline(
     processed_vouchers = parser.match_ledgers(
         extracted_vouchers, tally_ledgers
     )
+    # Ensure chronological statement ordering (oldest first)
+    try:
+        processed_vouchers.sort(key=lambda v: normalize_date(v.get("date", "")))
+    except Exception:
+        pass
 
     # 4. Review Staging
     log(
@@ -432,17 +535,24 @@ def run_pipeline(
 
     # 7. Ingest into Tally
     log("\n[5/5] Ingesting approved vouchers into Tally...", "cyan")
+    company_year = company_info.get("year")
     success_count = 0
-    for v in processed_vouchers:
+    for idx, v in enumerate(processed_vouchers, 1):
         v_date = v["date"]
         if edu_mode:
-            v_date = adjust_edu_mode_date(v_date)
+            v_date = adjust_edu_mode_date(v_date, target_year=company_year)
+        else:
+            v_date = normalize_date(v_date)
+
+        v_ref = v.get("reference") or v.get("ref_no") or v.get("chq_no") or f"TXN-{idx:04d}"
 
         payload = {
             "date": v_date,
             "voucher_type": v["voucher_type"],
             "party_ledger": v["matched_party_ledger"],
             "narration": v["narration"],
+            "voucher_number": str(idx),
+            "reference": str(v_ref),
             "entries": [
                 {"ledger": e["ledger"], "amount": e["amount"]}
                 for e in v["entries"]
@@ -450,19 +560,22 @@ def run_pipeline(
         }
         res = tally.post_voucher(payload, is_optional=push_as_optional)
 
-        # Auto-fallback: If date was rejected by Tally (Educational Mode), retry with 1st of month
-        if res["status"] != "SUCCESS" and not edu_mode:
-            edu_date = adjust_edu_mode_date(v_date)
-            if edu_date != v_date:
-                log(
-                    f"[*] Date {v_date} rejected by Tally. Retrying with Educational Mode date ({edu_date})...",
-                    "yellow",
-                )
-                payload["date"] = edu_date
-                retry_res = tally.post_voucher(payload, is_optional=push_as_optional)
-                if retry_res["status"] == "SUCCESS":
-                    res = retry_res
-                    v_date = edu_date
+        # Auto-fallback: If date was rejected by Tally (Educational Mode or Out of Range)
+        if res["status"] != "SUCCESS":
+            err_msg = res.get("message", "").lower()
+            if any(k in err_msg for k in ["date", "educational", "bounds", "out of range", "range"]):
+                fallback_year = company_year
+                edu_date = adjust_edu_mode_date(v_date, target_year=fallback_year)
+                if edu_date != v_date:
+                    log(
+                        f"[*] Date {v_date} rejected by Tally ({res['message']}). Retrying with adjusted date ({edu_date})...",
+                        "yellow",
+                    )
+                    payload["date"] = edu_date
+                    retry_res = tally.post_voucher(payload, is_optional=push_as_optional)
+                    if retry_res["status"] == "SUCCESS":
+                        res = retry_res
+                        v_date = edu_date
 
         if res["status"] == "SUCCESS":
             success_count += 1
@@ -476,11 +589,11 @@ def run_pipeline(
                 "red",
             )
             if not edu_mode and any(
-                k in res["message"].lower() for k in ["date", "educational", "bounds"]
+                k in res["message"].lower() for k in ["date", "educational", "bounds", "range"]
             ):
                 log(
-                    "  [Tip] Tally Educational Mode only permits voucher dates on the 1st, 2nd, or 31st.\n"
-                    "        Add '--edu-mode' to automatically adjust dates to the 1st of the month for testing.",
+                    "  [Tip] Tally Educational Mode only permits voucher dates on the 1st, 2nd, or 31st within the financial year.\n"
+                    "        Add '--edu-mode' to automatically adjust dates to the active company period.",
                     "yellow",
                 )
 
@@ -488,6 +601,8 @@ def run_pipeline(
         f"\nIngestion Complete: {success_count}/{len(processed_vouchers)} vouchers posted to Tally.",
         "bold green" if success_count > 0 else "bold red",
     )
+    if mock_server_instance:
+        mock_server_instance.stop()
     return success_count > 0
 
 
@@ -506,7 +621,12 @@ if __name__ == "__main__":
     parser.add_argument("--edu-mode", action="store_true", help="Snap voucher dates to 1st of month for Tally Educational Mode compatibility")
     parser.add_argument("--mock-data", help="Path to JSON mock data file for offline testing")
     parser.add_argument("--max-pdf-pages", type=int, default=150, help="Maximum number of PDF pages to process (default: 150)")
+    parser.add_argument("--pdf-password", default=None, help="Password for encrypted/protected PDF bank statements")
+    parser.add_argument("--ocr-engine", choices=["auto", "baidu", "llm"], default="auto", help="OCR engine: 'baidu' (100%% offline PP-OCRv4), 'llm' (cloud multimodal), or 'auto'")
+    parser.add_argument("--use-baidu", action="store_true", help="Process directly with offline Baidu PP-OCRv4 engine")
     args = parser.parse_args()
+
+    chosen_engine = "baidu" if args.use_baidu else args.ocr_engine
 
     success = run_pipeline(
         file_path=args.file,
@@ -520,5 +640,7 @@ if __name__ == "__main__":
         edu_mode=args.edu_mode,
         mock_data_path=args.mock_data,
         max_pdf_pages=args.max_pdf_pages,
+        pdf_password=args.pdf_password,
+        ocr_engine=chosen_engine,
     )
     sys.exit(0 if success else 1)

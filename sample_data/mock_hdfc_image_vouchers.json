@@ -1,0 +1,121 @@
+[
+  {
+    "voucher_type": "Receipt",
+    "date": "20160404",
+    "party_ledger": "RAJESH KATUKOJWALA",
+    "narration": "IMPS-P2A-60950996567-419014966529",
+    "reference": "IMPS-6095099",
+    "entries": [
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": -15000.0
+      },
+      {
+        "raw_ledger_name": "RAJESH KATUKOJWALA",
+        "amount": 15000.0
+      }
+    ]
+  },
+  {
+    "voucher_type": "Payment",
+    "date": "20160404",
+    "party_ledger": "SBI Cards",
+    "narration": "EMI 32772626 CR 3327262621/ 01 04/16",
+    "reference": "ACH-332726",
+    "entries": [
+      {
+        "raw_ledger_name": "SBI Cards",
+        "amount": -9068.0
+      },
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": 9068.0
+      }
+    ]
+  },
+  {
+    "voucher_type": "Receipt",
+    "date": "20160404",
+    "party_ledger": "Salary",
+    "narration": "MAR 16 SALARY SALARY CREDIT",
+    "reference": "SAL-201604",
+    "entries": [
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": -37300.0
+      },
+      {
+        "raw_ledger_name": "Salary",
+        "amount": 37300.0
+      }
+    ]
+  },
+  {
+    "voucher_type": "Payment",
+    "date": "20160404",
+    "party_ledger": "ICICI Loan EMI",
+    "narration": "ACH - TP ACH ICICI BANK-871193/EMI",
+    "reference": "ACH-871193",
+    "entries": [
+      {
+        "raw_ledger_name": "ICICI Loan EMI",
+        "amount": -10475.0
+      },
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": 10475.0
+      }
+    ]
+  },
+  {
+    "voucher_type": "Payment",
+    "date": "20160404",
+    "party_ledger": "Airtel BillPay",
+    "narration": "IB BILLPAY DR-HDFCTC-524216XXX00033",
+    "reference": "IB-524216",
+    "entries": [
+      {
+        "raw_ledger_name": "Airtel BillPay",
+        "amount": -10286.72
+      },
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": 10286.72
+      }
+    ]
+  },
+  {
+    "voucher_type": "Payment",
+    "date": "20160404",
+    "party_ledger": "RAJESH KATUKOJWALA",
+    "narration": "NEFT CR-ICIC0000002-RAJESH KATUKOJWALA",
+    "reference": "NEFT-0000002",
+    "entries": [
+      {
+        "raw_ledger_name": "RAJESH KATUKOJWALA",
+        "amount": -39700.0
+      },
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": 39700.0
+      }
+    ]
+  },
+  {
+    "voucher_type": "Contra",
+    "date": "20160404",
+    "party_ledger": "Cash",
+    "narration": "ATW-43603XXXXXX5314-ATM CASH WITHDRAWAL",
+    "reference": "ATM-43603",
+    "entries": [
+      {
+        "raw_ledger_name": "Cash",
+        "amount": -30000.0
+      },
+      {
+        "raw_ledger_name": "HDFC Bank Current A/c",
+        "amount": 30000.0
+      }
+    ]
+  }
+]

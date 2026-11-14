@@ -11,11 +11,14 @@ import requests
 
 
 def sanitize_tally_xml(xml_text: str) -> str:
-    """Cleans Tally XML output: escapes raw '&' and removes control characters."""
+    """Cleans Tally XML output: strips illegal XML entities/control chars and escapes raw '&'."""
     if not xml_text:
         return ""
     # Strip ASCII control characters (keeps \t, \n, \r)
     xml_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", xml_text)
+    # Strip illegal XML 1.0 numeric character references (e.g. &#4;, &#0;)
+    xml_text = re.sub(r"&#(?:0?[0-8]|1[12]|1[4-9]|2[0-9]|3[01]);", "", xml_text)
+    xml_text = re.sub(r"&#x(?:0?[0-8]|0?[bBcC]|0?[eE]|1[0-9a-fA-F]);", "", xml_text)
     # Escape any '&' that isn't already part of a valid XML entity
     xml_text = re.sub(
         r"&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;", xml_text
@@ -68,14 +71,106 @@ class TallyClient:
         except requests.exceptions.RequestException as e:
             raise RuntimeError(f"Tally communication error: {str(e)}")
 
-    def fetch_master_ledgers(self) -> List[str]:
-        """Queries Tally for all existing master ledger names with robust XML cleaning."""
+    def get_company_info(self) -> Dict[str, str]:
+        """Queries Tally for active company name, financial year start, and books from dates."""
         company_tag = (
             f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )
-        request_xml = f"""<ENVELOPE>
+        tdl_request = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>CompanyColl</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        {company_tag}
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="CompanyColl">
+            <TYPE>Company</TYPE>
+            <FETCH>NAME,STARTINGAT,ENDINGAT,BOOKSFROM</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+        try:
+            resp_xml = self.send_request(tdl_request)
+            clean_resp = sanitize_tally_xml(resp_xml)
+            root = ET.fromstring(clean_resp)
+            for cmp_elem in root.findall(".//COMPANY"):
+                name = cmp_elem.get("NAME") or cmp_elem.findtext("NAME")
+                if name:
+                    books_from = cmp_elem.findtext("BOOKSFROM") or cmp_elem.findtext("STARTINGAT") or ""
+                    ending_at = cmp_elem.findtext("ENDINGAT") or ""
+                    year = books_from[:4] if len(books_from) >= 4 else ""
+                    return {
+                        "name": name,
+                        "books_from": books_from,
+                        "ending_at": ending_at,
+                        "year": year,
+                    }
+        except Exception:
+            pass
+        return {"name": self.company or "", "books_from": "", "ending_at": "", "year": ""}
+
+    def fetch_master_ledgers(self) -> List[str]:
+        """Queries Tally for all existing master ledger names via TDL collection with fallback."""
+        company_tag = (
+            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            if self.company
+            else ""
+        )
+        ledgers = set()
+
+        # Primary approach: TDL Collection (comprehensive in TallyPrime & Tally.ERP 9)
+        tdl_request = f"""<ENVELOPE>
+  <HEADER>
+    <VERSION>1</VERSION>
+    <TALLYREQUEST>Export</TALLYREQUEST>
+    <TYPE>Collection</TYPE>
+    <ID>AllLedgersCollection</ID>
+  </HEADER>
+  <BODY>
+    <DESC>
+      <STATICVARIABLES>
+        <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+        {company_tag}
+      </STATICVARIABLES>
+      <TDL>
+        <TDLMESSAGE>
+          <COLLECTION NAME="AllLedgersCollection">
+            <TYPE>Ledger</TYPE>
+            <FETCH>NAME,PARENT</FETCH>
+          </COLLECTION>
+        </TDLMESSAGE>
+      </TDL>
+    </DESC>
+  </BODY>
+</ENVELOPE>"""
+
+        try:
+            response_xml = self.send_request(tdl_request)
+            clean_xml = sanitize_tally_xml(response_xml)
+            root = ET.fromstring(clean_xml)
+            for ledger in root.findall(".//LEDGER"):
+                name = ledger.get("NAME") or ledger.findtext("NAME")
+                if name:
+                    ledgers.add(name.strip())
+        except Exception:
+            pass
+
+        # Fallback approach: List of Accounts report
+        if not ledgers:
+            request_xml = f"""<ENVELOPE>
     <HEADER><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER>
     <BODY>
         <EXPORTDATA>
@@ -89,24 +184,19 @@ class TallyClient:
         </EXPORTDATA>
     </BODY>
 </ENVELOPE>"""
-
-        response_xml = self.send_request(request_xml)
-        clean_xml = sanitize_tally_xml(response_xml)
-
-        try:
-            root = ET.fromstring(clean_xml)
-        except ET.ParseError as pe:
-            raise ValueError(f"Failed to parse Tally XML response: {pe}")
-
-        ledgers = set()
-        for ledger in root.findall(".//LEDGER"):
-            name = ledger.get("NAME") or ledger.findtext("NAME")
-            if name:
-                ledgers.add(name.strip())
-
-        for name_node in root.findall(".//DSPACCNAME"):
-            if name_node.text:
-                ledgers.add(name_node.text.strip())
+            try:
+                response_xml = self.send_request(request_xml)
+                clean_xml = sanitize_tally_xml(response_xml)
+                root = ET.fromstring(clean_xml)
+                for ledger in root.findall(".//LEDGER"):
+                    name = ledger.get("NAME") or ledger.findtext("NAME")
+                    if name:
+                        ledgers.add(name.strip())
+                for name_node in root.findall(".//DSPACCNAME"):
+                    if name_node.text:
+                        ledgers.add(name_node.text.strip())
+            except Exception:
+                pass
 
         return sorted(list(ledgers))
 
@@ -195,9 +285,17 @@ class TallyClient:
         clean_narration = html.escape(
             voucher_data.get("narration", "Imported via AI Bridge")
         )
+        clean_vnumber = html.escape(str(voucher_data.get("voucher_number", "")))
+        clean_ref = html.escape(str(voucher_data.get("reference", "")))
+
+        vnum_tag = f"\n                        <VOUCHERNUMBER>{clean_vnumber}</VOUCHERNUMBER>" if clean_vnumber else ""
+        ref_tag = f"\n                        <REFERENCE>{clean_ref}</REFERENCE>" if clean_ref else ""
+
+        # Strictly sort entries so Debits (amount < 0, ISDEEMEDPOSITIVE: Yes) ALWAYS precede Credits (amount > 0, ISDEEMEDPOSITIVE: No)
+        sorted_entries = sorted(voucher_data["entries"], key=lambda e: float(e["amount"]))
 
         ledger_entries_xml = ""
-        for entry in voucher_data["entries"]:
+        for entry in sorted_entries:
             amt = float(entry["amount"])
             is_deemed_positive = "Yes" if amt < 0 else "No"
             clean_entry_ledger = html.escape(entry["ledger"])
@@ -212,11 +310,13 @@ class TallyClient:
                             <AMOUNT>{amt:.2f}</AMOUNT>
                         </BILLALLOCATIONS.LIST>"""
 
+            # Line-level narration ensures drilling into individual ledgers displays the exact transaction details
             ledger_entries_xml += f"""
                     <ALLLEDGERENTRIES.LIST>
                         <LEDGERNAME>{clean_entry_ledger}</LEDGERNAME>
                         <ISDEEMEDPOSITIVE>{is_deemed_positive}</ISDEEMEDPOSITIVE>
-                        <AMOUNT>{amt:.2f}</AMOUNT>{bill_alloc_xml}
+                        <AMOUNT>{amt:.2f}</AMOUNT>
+                        <NARRATION>{clean_narration}</NARRATION>{bill_alloc_xml}
                     </ALLLEDGERENTRIES.LIST>"""
 
         voucher_xml = f"""<ENVELOPE>
@@ -232,7 +332,7 @@ class TallyClient:
                     <VOUCHER VCHTYPE="{clean_vtype}" ACTION="Create" OBJVIEW="Accounting Voucher View">
                         <DATE>{clean_date}</DATE>
                         <EFFECTIVEDATE>{clean_date}</EFFECTIVEDATE>
-                        <VOUCHERTYPENAME>{clean_vtype}</VOUCHERTYPENAME>
+                        <VOUCHERTYPENAME>{clean_vtype}</VOUCHERTYPENAME>{vnum_tag}{ref_tag}
                         <PARTYLEDGERNAME>{clean_party}</PARTYLEDGERNAME>
                         <PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>
                         <NARRATION>{clean_narration}</NARRATION>

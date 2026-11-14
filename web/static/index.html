@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=2.5">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app-container">
+    <!-- TOP NAVIGATION -->
+    <header class="top-nav">
+      <div class="nav-left">
+        <div class="brand">
+          <div class="brand-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">TallyBridge <span class="ai-badge">AI</span></span>
+            <span class="brand-subtitle">Voucher Automation Suite</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-center">
+        <div class="stepper">
+          <div class="step-item active" id="stepIndicator1">
+            <span class="step-num">1</span>
+            <span class="step-label">Upload File</span>
+          </div>
+          <div class="step-divider"></div>
+          <div class="step-item" id="stepIndicator2">
+            <span class="step-num">2</span>
+            <span class="step-label">Review & Edit</span>
+          </div>
+          <div class="step-divider"></div>
+          <div class="step-item" id="stepIndicator3">
+            <span class="step-num">3</span>
+            <span class="step-label">Post to Tally</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-right">
+        <!-- Tally Connection Hub Pill -->
+        <div class="tally-status-card" id="tallyStatusPill" title="Tally XML Gateway Connection Status">
+          <span class="status-dot offline" id="statusDot"></span>
+          <div class="status-info">
+            <div class="status-headline">
+              <span class="status-name" id="statusEndpoint">Tally: Offline</span>
+              <span class="mock-tag" id="mockTag">MOCK</span>
+            </div>
+            <span class="company-name" id="statusCompany">Company: Disconnected</span>
+          </div>
+        </div>
+
+        <button class="btn-toggle-mock" id="btnToggleMock" title="Toggle Mock Tally Server for offline testing">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+          <span id="mockToggleText">Mock: ON</span>
+        </button>
+
+        <button class="btn-theme-toggle" id="btnThemeToggle" title="Toggle Light / Dark mode">
+          <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg class="theme-icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <span id="themeToggleText">Light</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="main-content">
+      
+      <!-- ==============================================
+           STEP 1: UPLOAD & EXTRACTION SCREEN
+           ============================================== -->
+      <section class="view-panel" id="viewUpload">
+        <div class="hero-header">
+          <div class="hero-pill">
+            <span class="sparkle">✨</span> Universal AI Accounting Parser
+          </div>
+          <h1 class="hero-title">Transform Documents into Verified Tally Vouchers</h1>
+          <p class="hero-desc">
+            Upload any bank statement, vendor invoice, or scan. We'll automatically extract double-entry transactions, match ledgers against your Tally chart of accounts, and let you create optional vouchers with 100% audit control.
+          </p>
+        </div>
+
+        <!-- ENGINE SELECTOR -->
+        <div class="engine-selector-container">
+          <span class="engine-selector-label">OCR & AI Processing Engine:</span>
+          <div class="engine-selector-pills">
+            <button type="button" class="engine-pill active" data-engine="baidu" id="engineBtnBaidu" title="100% Offline, instantaneous on CPU, privacy-first">
+              <span class="pill-icon">⚡</span>
+              <span class="pill-title">Baidu PP-OCRv4</span>
+              <span class="pill-badge offline">100% OFFLINE</span>
+            </button>
+            <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud Multimodal Vision LLM (OpenRouter / OpenAI)">
+              <span class="pill-icon">☁️</span>
+              <span class="pill-title">Multimodal Cloud LLM</span>
+              <span class="pill-badge cloud">OPENROUTER</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- DROP ZONE -->
+        <div class="drop-zone-container">
+          <div class="drop-zone" id="dropZone">
+            <input type="file" id="fileInput" class="file-input-hidden" accept=".pdf,.xlsx,.xls,.csv,.tsv,.png,.jpg,.jpeg,.webp,.bmp,.tiff,.txt,.json">
+            <div class="drop-icon-wrapper">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div class="drop-text-content">
+              <h3>Drop your document here, or <span class="browse-link">browse</span></h3>
+              <p>Supports Bank Statements (PDF, Excel, CSV), Invoices, and Scanned Bills (PNG/JPG)</p>
+            </div>
+            <div class="file-badges">
+              <span class="badge">PDF</span>
+              <span class="badge">Excel (.xlsx/.xls)</span>
+              <span class="badge">CSV / TSV</span>
+              <span class="badge">Image (PNG/JPG)</span>
+              <span class="badge">Text / JSON</span>
+            </div>
+          </div>
+
+          <!-- Advanced Options Accordion -->
+          <details class="advanced-options">
+            <summary class="adv-summary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              <span>PDF Security & Decryption Options</span>
+            </summary>
+            <div class="adv-body">
+              <label class="input-label" for="pdfPassword">
+                <span>PDF Password (for password-protected bank statements):</span>
+                <input type="password" id="pdfPassword" placeholder="e.g. DOB or PAN as used by Indian Banks" class="text-input">
+              </label>
+            </div>
+          </details>
+        </div>
+
+        <!-- QUICK SAMPLE STARTERS -->
+        <div class="samples-section">
+          <div class="section-title-row">
+            <span class="sample-title-icon">⚡</span>
+            <h3>Or test instantly with verified sample documents:</h3>
+          </div>
+          <div class="sample-cards-grid" id="sampleCardsContainer">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           PARSING OVERLAY MODAL
+           ============================================== -->
+      <div class="parsing-overlay hidden" id="parsingOverlay">
+        <div class="parsing-dialog">
+          <div class="spinner-radar">
+            <div class="radar-circle circle-1"></div>
+            <div class="radar-circle circle-2"></div>
+            <div class="radar-circle circle-3"></div>
+            <svg class="radar-center-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line>
+              <line x1="16" y1="17" x2="8" y2="17"></line>
+              <polyline points="10 9 9 9 8 9"></polyline>
+            </svg>
+          </div>
+          <h2 id="parsingTitle">Processing Document...</h2>
+          <p id="parsingFilename" class="parsing-filename">Reading file bytes...</p>
+
+          <div class="parsing-steps">
+            <div class="step-row done" id="stepParse1">
+              <span class="step-check">✔</span>
+              <span>Document Structure & Tabular Analysis</span>
+            </div>
+            <div class="step-row in-progress" id="stepParse2">
+              <span class="step-check">⏳</span>
+              <span>Double-entry Voucher Extraction</span>
+            </div>
+            <div class="step-row" id="stepParse3">
+              <span class="step-check">○</span>
+              <span>Fuzzy Matching with Tally Chart of Accounts</span>
+            </div>
+            <div class="step-row" id="stepParse4">
+              <span class="step-check">○</span>
+              <span>Debit/Credit Balance Equation Verification</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==============================================
+           STEP 2 & 3: REVIEW, VALIDATE & COMMIT STUDIO
+           ============================================== -->
+      <section class="view-panel hidden" id="viewReview">
+        <!-- TOP STICKY BAR: METRICS & CONTROLS -->
+        <div class="review-header-bar">
+          <div class="file-meta-badge">
+            <button class="btn-back" id="btnBackToUpload" title="Go back & upload another document">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+              <span>Back</span>
+            </button>
+            <div class="meta-details">
+              <span class="meta-label">DOCUMENT</span>
+              <span class="meta-filename" id="currentDocFilename">bank_statement.pdf</span>
+            </div>
+            <span class="engine-badge-hud" id="hudEngineBadge">⚡ Baidu PP-OCRv4</span>
+          </div>
+
+          <!-- METRICS HUD -->
+          <div class="metrics-hud">
+            <div class="metric-card">
+              <span class="metric-label">TOTAL VOUCHERS</span>
+              <span class="metric-val" id="hudVouchersCount">0</span>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label">TOTAL DEBITS</span>
+              <span class="metric-val dr-color" id="hudTotalDr">₹0.00</span>
+            </div>
+            <div class="metric-card">
+              <span class="metric-label">TOTAL CREDITS</span>
+              <span class="metric-val cr-color" id="hudTotalCr">₹0.00</span>
+            </div>
+            <div class="metric-card balance-status-card" id="hudBalanceCard">
+              <span class="metric-label">INTEGRITY CHECK</span>
+              <div class="balance-badge-wrap">
+                <span class="balance-indicator-badge balanced" id="hudBalanceBadge">
+                  <span class="badge-icon">✔</span> 100% BALANCED
+                </span>
+              </div>
+            </div>
+            <div class="metric-card" id="hudLedgerStatusCard">
+              <span class="metric-label">TALLY LEDGER MATCH</span>
+              <div class="ledger-metrics-wrap">
+                <span class="metric-pill matched" id="hudMatchedLedgersCount" title="Mapped to existing Tally masters">✔ 0 Matched</span>
+                <span class="metric-pill new" id="hudNewLedgersCount" title="Unmatched ledgers that will be auto-created in Tally">+ 0 New</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ACTION CONTROLS -->
+          <div class="review-actions-bar">
+            <button class="btn-secondary" id="btnAddVoucher">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Add Voucher</span>
+            </button>
+            <button class="btn-secondary" id="btnAutoBalanceAll" title="Automatically balance all line items to 0.00">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+              </svg>
+              <span>Auto-Balance</span>
+            </button>
+            <button class="btn-secondary" id="btnExportJson" title="Export staged vouchers as JSON">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Export JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- FILTER & SEARCH BAR -->
+        <div class="filter-strip">
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="filterSearchInput" placeholder="Filter by Party, Ledger, Narration, or Reference...">
+          </div>
+          <div class="filter-tabs" id="voucherTypeFilterTabs">
+            <button class="filter-tab active" data-vtype="ALL">All Vouchers</button>
+            <button class="filter-tab" data-vtype="Payment">Payment</button>
+            <button class="filter-tab" data-vtype="Receipt">Receipt</button>
+            <button class="filter-tab" data-vtype="Contra">Contra</button>
+            <button class="filter-tab" data-vtype="Purchase">Purchase</button>
+            <button class="filter-tab" data-vtype="Sales">Sales</button>
+            <button class="filter-tab" data-vtype="Journal">Journal</button>
+          </div>
+        </div>
+
+        <!-- VOUCHER CARDS CONTAINER -->
+        <div class="vouchers-container" id="vouchersList">
+          <!-- Dynamically populated cards -->
+        </div>
+
+        <!-- BOTTOM STICKY COMMIT BAR -->
+        <div class="commit-footer-bar">
+          <div class="commit-options-left">
+            <!-- OPTIONAL VOUCHER TOGGLE: HIGHLIGHTED -->
+            <label class="toggle-control optional-toggle-glow" title="Optional vouchers do NOT affect books or financial statements until approved in Tally">
+              <input type="checkbox" id="checkIsOptional" checked>
+              <div class="toggle-slider"></div>
+              <div class="toggle-text-block">
+                <div class="toggle-title-row">
+                  <span class="toggle-title">Create as Optional Vouchers</span>
+                  <span class="recommend-pill">RECOMMENDED</span>
+                </div>
+                <span class="toggle-caption">Staged safely into Tally's Optional Register for accountant review & approval</span>
+              </div>
+            </label>
+
+            <!-- AUTO CREATE MASTERS TOGGLE -->
+            <label class="toggle-control">
+              <input type="checkbox" id="checkAutoCreateMasters" checked>
+              <div class="toggle-slider"></div>
+              <div class="toggle-text-block">
+                <span class="toggle-title">Auto-create Missing Ledgers</span>
+                <span class="toggle-caption">Registers new parties under Sundry Creditors/Debtors or Incomes/Expenses</span>
+              </div>
+            </label>
+
+            <!-- TALLY EDU MODE TOGGLE -->
+            <label class="toggle-control">
+              <input type="checkbox" id="checkEduMode">
+              <div class="toggle-slider"></div>
+              <div class="toggle-text-block">
+                <span class="toggle-title">Tally Edu Mode Compliance</span>
+                <span class="toggle-caption">Adjusts dates to 1st/2nd/31st of the month if testing in Educational Tally</span>
+              </div>
+            </label>
+          </div>
+
+          <div class="commit-actions-right">
+            <button class="btn-primary-commit" id="btnCommitToTally">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span id="btnCommitText">Commit to Tally (<span id="commitCountLabel">0</span> Vouchers)</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           INGESTION RESULTS MODAL
+           ============================================== -->
+      <div class="results-modal-overlay hidden" id="resultsModal">
+        <div class="results-modal-card">
+          <div class="results-modal-header">
+            <div class="results-badge-icon" id="resultsBadgeIcon">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+              </svg>
+            </div>
+            <div>
+              <h2 id="resultsModalTitle">Vouchers Successfully Created!</h2>
+              <p id="resultsModalSubtitle">Ingested into Tally XML Gateway</p>
+            </div>
+            <button class="btn-close-modal" id="btnCloseResultsModal">&times;</button>
+          </div>
+
+          <div class="results-stats-row">
+            <div class="res-stat-box">
+              <span class="res-num green" id="resSuccessCount">0</span>
+              <span class="res-lbl">Created</span>
+            </div>
+            <div class="res-stat-box">
+              <span class="res-num purple" id="resMastersCount">0</span>
+              <span class="res-lbl">New Ledgers Provisioned</span>
+            </div>
+            <div class="res-stat-box">
+              <span class="res-num" id="resModeBadge">OPTIONAL</span>
+              <span class="res-lbl">Voucher Mode</span>
+            </div>
+            <div class="res-stat-box">
+              <span class="res-num red" id="resFailCount">0</span>
+              <span class="res-lbl">Errors</span>
+            </div>
+          </div>
+
+          <div class="results-table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th>Party Ledger</th>
+                  <th>Amount</th>
+                  <th>Mode</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="resultsTableBody">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+
+          <div class="results-modal-footer">
+            <button class="btn-secondary" id="btnDownloadAuditLog">Download Audit Log</button>
+            <button class="btn-primary" id="btnFinishProcess">Done / Ingest Another Document</button>
+          </div>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- TOAST NOTIFICATION CONTAINER -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- AUTOCOMPLETE DROPDOWN PORTAL -->
+    <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
+  </div>
+
+  <script src="/static/js/app.js?v=2.5"></script>
+</body>
+</html>

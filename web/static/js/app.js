@@ -1,0 +1,1335 @@
+/**
+ * TallyBridge AI — Frontend Controller
+ * Reactive client application managing document ingestion, live voucher staging, and Tally XML posting.
+ */
+
+(function () {
+  'use strict';
+
+  // Global State
+  const state = {
+    currentStep: 1,
+    tallyOnline: false,
+    isMock: true,
+    tallyEndpoint: '',
+    companyName: 'Primary Company',
+    knownMasters: [],
+    currentFilename: '',
+    vouchers: [],
+    activeFilter: 'ALL',
+    searchQuery: '',
+    lastIngestionResult: null,
+    ocrEngine: 'baidu',
+  };
+
+  // DOM Elements
+  const el = {
+    // Nav & Status
+    statusDot: document.getElementById('statusDot'),
+    statusEndpoint: document.getElementById('statusEndpoint'),
+    statusCompany: document.getElementById('statusCompany'),
+    mockTag: document.getElementById('mockTag'),
+    btnToggleMock: document.getElementById('btnToggleMock'),
+    mockToggleText: document.getElementById('mockToggleText'),
+    btnThemeToggle: document.getElementById('btnThemeToggle'),
+    themeToggleText: document.getElementById('themeToggleText'),
+    engineBtnBaidu: document.getElementById('engineBtnBaidu'),
+    engineBtnLlm: document.getElementById('engineBtnLlm'),
+    step1: document.getElementById('stepIndicator1'),
+    step2: document.getElementById('stepIndicator2'),
+    step3: document.getElementById('stepIndicator3'),
+
+    // Views
+    viewUpload: document.getElementById('viewUpload'),
+    viewReview: document.getElementById('viewReview'),
+    dropZone: document.getElementById('dropZone'),
+    fileInput: document.getElementById('fileInput'),
+    pdfPassword: document.getElementById('pdfPassword'),
+    sampleCardsContainer: document.getElementById('sampleCardsContainer'),
+
+    // Parsing Overlay
+    parsingOverlay: document.getElementById('parsingOverlay'),
+    parsingTitle: document.getElementById('parsingTitle'),
+    parsingFilename: document.getElementById('parsingFilename'),
+    stepParse1: document.getElementById('stepParse1'),
+    stepParse2: document.getElementById('stepParse2'),
+    stepParse3: document.getElementById('stepParse3'),
+    stepParse4: document.getElementById('stepParse4'),
+
+    // Review HUD
+    btnBackToUpload: document.getElementById('btnBackToUpload'),
+    currentDocFilename: document.getElementById('currentDocFilename'),
+    hudEngineBadge: document.getElementById('hudEngineBadge'),
+    hudVouchersCount: document.getElementById('hudVouchersCount'),
+    hudTotalDr: document.getElementById('hudTotalDr'),
+    hudTotalCr: document.getElementById('hudTotalCr'),
+    hudBalanceBadge: document.getElementById('hudBalanceBadge'),
+    btnAddVoucher: document.getElementById('btnAddVoucher'),
+    btnAutoBalanceAll: document.getElementById('btnAutoBalanceAll'),
+    btnExportJson: document.getElementById('btnExportJson'),
+
+    // Filter & Search
+    filterSearchInput: document.getElementById('filterSearchInput'),
+    voucherTypeFilterTabs: document.getElementById('voucherTypeFilterTabs'),
+    vouchersList: document.getElementById('vouchersList'),
+
+    // Commit Footer
+    checkIsOptional: document.getElementById('checkIsOptional'),
+    checkAutoCreateMasters: document.getElementById('checkAutoCreateMasters'),
+    checkEduMode: document.getElementById('checkEduMode'),
+    btnCommitToTally: document.getElementById('btnCommitToTally'),
+    btnCommitText: document.getElementById('btnCommitText'),
+    commitCountLabel: document.getElementById('commitCountLabel'),
+
+    // Results Modal
+    resultsModal: document.getElementById('resultsModal'),
+    btnCloseResultsModal: document.getElementById('btnCloseResultsModal'),
+    resSuccessCount: document.getElementById('resSuccessCount'),
+    resMastersCount: document.getElementById('resMastersCount'),
+    resModeBadge: document.getElementById('resModeBadge'),
+    resFailCount: document.getElementById('resFailCount'),
+    resultsTableBody: document.getElementById('resultsTableBody'),
+    btnDownloadAuditLog: document.getElementById('btnDownloadAuditLog'),
+    btnFinishProcess: document.getElementById('btnFinishProcess'),
+
+    // Toast & Autocomplete Portal
+    toastContainer: document.getElementById('toastContainer'),
+    autocompletePortal: document.getElementById('autocompletePortal'),
+  };
+
+  // ==========================================================================
+  // INITIALIZATION & TALLY STATUS
+  // ==========================================================================
+  async function init() {
+    initTheme();
+    hideParsingOverlay();
+    setStep(1);
+    setupEventListeners();
+    await fetchTallyStatus();
+    await fetchSamples();
+    setInterval(fetchTallyStatus, 8000);
+  }
+
+  function initTheme() {
+    const savedTheme = localStorage.getItem('tally_theme');
+    let theme = savedTheme;
+    if (!theme) {
+      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+    applyTheme(theme);
+  }
+
+  function applyTheme(theme) {
+    state.currentTheme = theme;
+    if (theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      if (el.themeToggleText) el.themeToggleText.textContent = 'Dark';
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+      if (el.themeToggleText) el.themeToggleText.textContent = 'Light';
+    }
+    localStorage.setItem('tally_theme', theme);
+  }
+
+  function toggleTheme() {
+    const nextTheme = state.currentTheme === 'light' ? 'dark' : 'light';
+    applyTheme(nextTheme);
+    showToast(`Switched to ${nextTheme === 'light' ? 'Light' : 'Dark'} mode`, 'info');
+  }
+
+  async function fetchTallyStatus() {
+    try {
+      const res = await fetch('/api/status');
+      const json = await res.json();
+      if (json.success && json.data) {
+        const d = json.data;
+        state.tallyOnline = d.online;
+        state.isMock = d.is_mock;
+        state.tallyEndpoint = d.endpoint;
+        state.companyName = d.company || 'Primary Company';
+        state.knownMasters = d.masters || [];
+
+        // Update UI
+        el.statusDot.className = `status-dot ${d.online ? 'online' : 'offline'}`;
+        el.statusEndpoint.textContent = d.online ? `Tally: ${d.endpoint}` : 'Tally: Offline';
+        el.statusCompany.textContent = `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
+        
+        if (d.is_mock) {
+          el.mockTag.textContent = 'MOCK SERVER';
+          el.mockTag.style.display = 'inline-block';
+          el.btnToggleMock.classList.add('active');
+          el.mockToggleText.textContent = 'Mock: ON';
+        } else {
+          el.mockTag.textContent = 'LIVE TALLY';
+          el.mockTag.style.display = 'inline-block';
+          el.btnToggleMock.classList.remove('active');
+          el.mockToggleText.textContent = 'Mock: OFF';
+        }
+      }
+    } catch (err) {
+      console.warn('Status check failed:', err);
+    }
+  }
+
+  async function toggleMock() {
+    try {
+      const res = await fetch('/api/mock/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const json = await res.json();
+      if (json.success) {
+        showToast(json.mock_active ? 'Mock Tally Server enabled.' : 'Switched to Live Tally mode.', 'info');
+        await fetchTallyStatus();
+      }
+    } catch (e) {
+      showToast('Failed to toggle mock server.', 'error');
+    }
+  }
+
+  async function fetchSamples() {
+    try {
+      const res = await fetch('/api/samples');
+      const json = await res.json();
+      if (json.success && json.samples) {
+        renderSamples(json.samples);
+      }
+    } catch (e) {
+      console.warn('Failed to fetch samples:', e);
+    }
+  }
+
+  function renderSamples(samples) {
+    el.sampleCardsContainer.innerHTML = '';
+    samples.forEach(s => {
+      const card = document.createElement('div');
+      card.className = 'sample-card';
+      const cleanExt = s.ext.replace('.', '');
+      const sizeKb = Math.round(s.size / 1024);
+
+      card.innerHTML = `
+        <div class="sample-ext-icon ${cleanExt}">${cleanExt}</div>
+        <div class="sample-info">
+          <span class="sample-name" title="${s.name}">${s.name}</span>
+          <span class="sample-sub">${sizeKb} KB • Click to test</span>
+        </div>
+      `;
+      card.addEventListener('click', () => loadSampleFile(s.name));
+      el.sampleCardsContainer.appendChild(card);
+    });
+  }
+
+  // ==========================================================================
+  // FILE UPLOAD & PROCESSING
+  // ==========================================================================
+  function setupEventListeners() {
+    // Drag & Drop
+    const dz = el.dropZone;
+    ['dragenter', 'dragover'].forEach(name => {
+      dz.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); });
+    });
+    ['dragleave', 'drop'].forEach(name => {
+      dz.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover'); });
+    });
+    dz.addEventListener('drop', (e) => {
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFileUpload(e.dataTransfer.files[0]);
+      }
+    });
+    dz.addEventListener('click', () => el.fileInput.click());
+    el.fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileUpload(e.target.files[0]);
+      }
+    });
+
+    // Mock & Theme Toggles
+    el.btnToggleMock.addEventListener('click', toggleMock);
+    if (el.btnThemeToggle) {
+      el.btnThemeToggle.addEventListener('click', toggleTheme);
+    }
+
+    // Engine Selector Buttons
+    if (el.engineBtnBaidu && el.engineBtnLlm) {
+      el.engineBtnBaidu.addEventListener('click', () => setEngine('baidu'));
+      el.engineBtnLlm.addEventListener('click', () => setEngine('llm'));
+    }
+
+    // Navigation & Studio
+    el.btnBackToUpload.addEventListener('click', () => setStep(1));
+    el.btnAddVoucher.addEventListener('click', addNewVoucher);
+    el.btnAutoBalanceAll.addEventListener('click', autoBalanceAllVouchers);
+    el.btnExportJson.addEventListener('click', exportVouchersJson);
+
+    // Filters & Search
+    el.filterSearchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value.toLowerCase().trim();
+      renderVouchers();
+    });
+
+    el.voucherTypeFilterTabs.addEventListener('click', (e) => {
+      if (e.target.classList.contains('filter-tab')) {
+        el.voucherTypeFilterTabs.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+        e.target.classList.add('active');
+        state.activeFilter = e.target.dataset.vtype;
+        renderVouchers();
+      }
+    });
+
+    // Commit Button
+    el.btnCommitToTally.addEventListener('click', handleCommitToTally);
+
+    // Results Modal
+    el.btnCloseResultsModal.addEventListener('click', () => el.resultsModal.classList.add('hidden'));
+    el.btnFinishProcess.addEventListener('click', () => {
+      el.resultsModal.classList.add('hidden');
+      setStep(1);
+    });
+    el.btnDownloadAuditLog.addEventListener('click', downloadAuditLog);
+
+    // Close autocomplete on click outside
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.autocomplete-portal') && !e.target.closest('.has-autocomplete')) {
+        closeAutocomplete();
+      }
+    });
+  }
+
+  function setStep(step) {
+    state.currentStep = step;
+    [el.step1, el.step2, el.step3].forEach((s, idx) => {
+      if (idx + 1 === step) s.classList.add('active');
+      else s.classList.remove('active');
+    });
+
+    if (step === 1) {
+      el.viewUpload.classList.remove('hidden');
+      el.viewReview.classList.add('hidden');
+    } else {
+      el.viewUpload.classList.add('hidden');
+      el.viewReview.classList.remove('hidden');
+    }
+  }
+
+  function setEngine(engine) {
+    state.ocrEngine = engine;
+    if (engine === 'baidu') {
+      if (el.engineBtnBaidu) el.engineBtnBaidu.classList.add('active');
+      if (el.engineBtnLlm) el.engineBtnLlm.classList.remove('active');
+      showToast('Engine: Baidu PP-OCRv4 (100% Offline)', 'info');
+    } else {
+      if (el.engineBtnLlm) el.engineBtnLlm.classList.add('active');
+      if (el.engineBtnBaidu) el.engineBtnBaidu.classList.remove('active');
+      showToast('Engine: Multimodal Cloud LLM', 'info');
+    }
+  }
+
+  function showParsingOverlay(filename) {
+    const isBaidu = state.ocrEngine === 'baidu';
+    el.parsingTitle.textContent = isBaidu ? 'Processing with Baidu PP-OCRv4...' : 'Processing with Cloud LLM...';
+    el.parsingFilename.textContent = `Analyzing: ${filename} (${isBaidu ? 'Offline Mode' : 'Cloud Mode'})`;
+    el.parsingOverlay.classList.remove('hidden');
+    el.stepParse1.className = 'step-row done';
+    el.stepParse2.className = 'step-row in-progress';
+    el.stepParse3.className = 'step-row';
+    el.stepParse4.className = 'step-row';
+
+    setTimeout(() => {
+      el.stepParse2.className = 'step-row done';
+      el.stepParse3.className = 'step-row in-progress';
+    }, 400);
+  }
+
+  function hideParsingOverlay() {
+    el.parsingOverlay.classList.add('hidden');
+  }
+
+  async function handleFileUpload(file) {
+    state.currentFilename = file.name;
+    showParsingOverlay(file.name);
+
+    const reader = new FileReader();
+    reader.onload = async function (evt) {
+      const b64Data = evt.target.result;
+      const pdfPassword = el.pdfPassword.value.trim() || undefined;
+
+      try {
+        const res = await fetch('/api/parse', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: file.name,
+            file_data: b64Data,
+            pdf_password: pdfPassword,
+            ocr_engine: state.ocrEngine,
+          }),
+        });
+
+        const json = await res.json();
+        hideParsingOverlay();
+
+        if (json.success) {
+          handleParseSuccess(json);
+        } else {
+          showToast(json.error || 'Failed to parse document.', 'error');
+        }
+      } catch (err) {
+        hideParsingOverlay();
+        showToast(`Server communication error: ${err.message}`, 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function loadSampleFile(sampleName) {
+    state.currentFilename = sampleName;
+    showParsingOverlay(sampleName);
+
+    try {
+      const res = await fetch('/api/sample/load', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sample_name: sampleName,
+          ocr_engine: state.ocrEngine,
+        }),
+      });
+      const json = await res.json();
+      hideParsingOverlay();
+
+      if (json.success) {
+        handleParseSuccess(json);
+      } else {
+        showToast(json.error || 'Failed to load sample.', 'error');
+      }
+    } catch (err) {
+      hideParsingOverlay();
+      showToast(`Error loading sample: ${err.message}`, 'error');
+    }
+  }
+
+  function handleParseSuccess(json) {
+    state.vouchers = json.vouchers || [];
+    if (json.known_masters) {
+      state.knownMasters = json.known_masters;
+    }
+    el.currentDocFilename.textContent = json.filename;
+    if (el.hudEngineBadge) {
+      const isBaidu = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
+      el.hudEngineBadge.textContent = isBaidu ? '⚡ Baidu PP-OCRv4' : '☁️ Cloud LLM';
+      el.hudEngineBadge.style.color = isBaidu ? 'var(--accent-emerald)' : 'var(--accent-primary)';
+      el.hudEngineBadge.style.borderColor = isBaidu ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
+    }
+    if (json.known_masters) {
+      state.knownMasters = json.known_masters;
+    }
+    el.currentDocFilename.textContent = json.filename;
+    showToast(`Successfully extracted ${state.vouchers.length} vouchers!`, 'success');
+    setStep(2);
+    recalculateVouchers();
+    renderVouchers();
+  }
+
+  // ==========================================================================
+  // LEDGER INTELLIGENCE & MATCHING ENGINE
+  // ==========================================================================
+  function computeDiceSimilarity(s1, s2) {
+    if (s1 === s2) return 1.0;
+    if (s1.length < 2 || s2.length < 2) return 0.0;
+    const getBigrams = str => {
+      const bigrams = new Map();
+      for (let i = 0; i < str.length - 1; i++) {
+        const bigram = str.substring(i, i + 2);
+        bigrams.set(bigram, (bigrams.get(bigram) || 0) + 1);
+      }
+      return bigrams;
+    };
+    const b1 = getBigrams(s1);
+    const b2 = getBigrams(s2);
+    let intersection = 0;
+    b1.forEach((count, bigram) => {
+      if (b2.has(bigram)) intersection += Math.min(count, b2.get(bigram));
+    });
+    return (2.0 * intersection) / ((s1.length - 1) + (s2.length - 1));
+  }
+
+  function getLedgerMatchInfo(name, knownMasters) {
+    if (!name || typeof name !== 'string') {
+      return { isMatched: false, matchedMaster: null, suggestedMaster: null, score: 0 };
+    }
+    const clean = name.trim().toLowerCase();
+    if (!clean) {
+      return { isMatched: false, matchedMaster: null, suggestedMaster: null, score: 0 };
+    }
+    if (!knownMasters || knownMasters.length === 0) {
+      return { isMatched: false, matchedMaster: null, suggestedMaster: null, score: 0 };
+    }
+
+    // Exact match check (case-insensitive)
+    const exact = knownMasters.find(m => m.trim().toLowerCase() === clean);
+    if (exact) {
+      return { isMatched: true, matchedMaster: exact, suggestedMaster: null, score: 100 };
+    }
+
+    // Fuzzy matching against known masters
+    const isTargetBank = /bank|hdfc|sbi|icici|axis|kotak|pnb|canara/.test(clean);
+    let best = null;
+    let bestScore = 0;
+
+    const noiseWords = new Set(['india', 'pvt', 'ltd', 'limited', 'account', 'a/c', 'ac', 'the', 'of', 'and', '&', 'services', 'solutions', 'co', 'corp']);
+    const targetWords = clean.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w && !noiseWords.has(w));
+    const targetSet = new Set(targetWords);
+
+    for (const master of knownMasters) {
+      const mClean = master.trim().toLowerCase();
+      const isMasterBank = /bank|hdfc|sbi|icici|axis|kotak|pnb|canara/.test(mClean);
+
+      // Guard: non-bank target shouldn't match bank master
+      if (!isTargetBank && isMasterBank) continue;
+
+      let score = 0;
+      if (mClean === clean) {
+        score = 100;
+      } else {
+        const mWords = mClean.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w && !noiseWords.has(w));
+        const mSet = new Set(mWords);
+
+        // Word overlap
+        let overlap = 0;
+        targetSet.forEach(w => { if (mSet.has(w)) overlap++; });
+        const totalUnion = new Set([...targetSet, ...mSet]).size;
+        const jaccard = totalUnion > 0 ? (overlap / totalUnion) * 100 : 0;
+
+        // Substring match boost
+        let subBoost = 0;
+        if (clean.includes(mClean) || mClean.includes(clean)) {
+          subBoost = 25;
+        }
+
+        // Letter bigram / Dice coefficient
+        const dice = computeDiceSimilarity(clean, mClean) * 100;
+
+        score = Math.round(Math.max(jaccard + subBoost, dice));
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = master;
+      }
+    }
+
+    if (bestScore >= 40 && best) {
+      return { isMatched: false, matchedMaster: null, suggestedMaster: best, score: Math.min(bestScore, 99) };
+    }
+
+    return { isMatched: false, matchedMaster: null, suggestedMaster: null, score: bestScore };
+  }
+
+  function getClosestExistingMaster(name, knownMasters) {
+    if (!name || typeof name !== 'string' || !knownMasters || knownMasters.length === 0) return null;
+    const clean = name.trim().toLowerCase();
+    if (!clean) return null;
+
+    const isTargetBank = /bank|hdfc|sbi|icici|axis|kotak|pnb|canara/.test(clean);
+    let best = null;
+    let bestScore = 0;
+
+    const noiseWords = new Set(['india', 'pvt', 'ltd', 'limited', 'account', 'a/c', 'ac', 'the', 'of', 'and', '&', 'services', 'solutions', 'co', 'corp']);
+    const targetWords = clean.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w && !noiseWords.has(w));
+    const targetSet = new Set(targetWords);
+
+    for (const master of knownMasters) {
+      const mClean = master.trim().toLowerCase();
+      const isMasterBank = /bank|hdfc|sbi|icici|axis|kotak|pnb|canara/.test(mClean);
+      if (!isTargetBank && isMasterBank) continue;
+
+      let score = 0;
+      if (mClean === clean) {
+        score = 100;
+      } else {
+        const mWords = mClean.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(w => w && !noiseWords.has(w));
+        const mSet = new Set(mWords);
+
+        let overlap = 0;
+        targetSet.forEach(w => { if (mSet.has(w)) overlap++; });
+        const totalUnion = new Set([...targetSet, ...mSet]).size;
+        const jaccard = totalUnion > 0 ? (overlap / totalUnion) * 100 : 0;
+
+        let subBoost = 0;
+        if (clean.includes(mClean) || mClean.includes(clean)) {
+          subBoost = 25;
+        }
+
+        const dice = computeDiceSimilarity(clean, mClean) * 100;
+        score = Math.round(Math.max(jaccard + subBoost, dice));
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = master;
+      }
+    }
+
+    if (bestScore >= 35 && best) {
+      return { master: best, score: Math.min(bestScore, 99) };
+    }
+    return null;
+  }
+
+  // ==========================================================================
+  // VOUCHER STAGING & CALCULATION ENGINE
+  // ==========================================================================
+  function recalculateVouchers() {
+    let globalDr = 0.0;
+    let globalCr = 0.0;
+    let allBalanced = true;
+
+    state.vouchers.forEach((v, idx) => {
+      let vDr = 0.0;
+      let vCr = 0.0;
+
+      v.entries.forEach(e => {
+        const amt = parseFloat(e.amount) || 0.0;
+        if (amt < 0) vDr += Math.abs(amt);
+        else vCr += amt;
+      });
+
+      v.total_debit = Math.round(vDr * 100) / 100;
+      v.total_credit = Math.round(vCr * 100) / 100;
+      const diff = Math.abs(vDr - vCr);
+      v.is_balanced = diff < 0.05;
+      v.diff = Math.round(diff * 100) / 100;
+
+      if (!v.is_balanced) allBalanced = false;
+
+      globalDr += vDr;
+      globalCr += vCr;
+    });
+
+    // Calculate matched vs new ledgers
+    const masterSet = new Set((state.knownMasters || []).map(m => m.toLowerCase().trim()));
+    const matchedLedgers = new Set();
+    const newLedgers = new Set();
+
+    state.vouchers.forEach(v => {
+      (v.entries || []).forEach(e => {
+        const led = (e.ledger || '').trim();
+        if (led) {
+          if (masterSet.has(led.toLowerCase())) {
+            matchedLedgers.add(led.toLowerCase());
+          } else {
+            newLedgers.add(led.toLowerCase());
+          }
+        }
+      });
+      const pLed = (v.matched_party_ledger || v.party_ledger || '').trim();
+      if (pLed) {
+        if (masterSet.has(pLed.toLowerCase())) {
+          matchedLedgers.add(pLed.toLowerCase());
+        } else {
+          newLedgers.add(pLed.toLowerCase());
+        }
+      }
+    });
+
+    const elMatched = document.getElementById('hudMatchedLedgersCount');
+    const elNew = document.getElementById('hudNewLedgersCount');
+    if (elMatched) elMatched.textContent = `✔ ${matchedLedgers.size} Matched`;
+    if (elNew) elNew.textContent = `+ ${newLedgers.size} New`;
+
+    // Update HUD
+    el.hudVouchersCount.textContent = state.vouchers.length;
+    el.hudTotalDr.textContent = `₹${globalDr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    el.hudTotalCr.textContent = `₹${globalCr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    el.commitCountLabel.textContent = state.vouchers.length;
+
+    if (allBalanced && state.vouchers.length > 0) {
+      el.hudBalanceBadge.className = 'balance-indicator-badge balanced';
+      el.hudBalanceBadge.innerHTML = '<span class="badge-icon">✔</span> 100% BALANCED';
+      el.btnCommitToTally.disabled = false;
+    } else {
+      el.hudBalanceBadge.className = 'balance-indicator-badge unbalanced';
+      el.hudBalanceBadge.innerHTML = '<span class="badge-icon">⚠</span> UNBALANCED';
+      el.btnCommitToTally.disabled = false;
+    }
+  }
+
+  function renderVouchers() {
+    const list = el.vouchersList;
+    list.innerHTML = '';
+
+    const filtered = state.vouchers.filter(v => {
+      // Type filter
+      if (state.activeFilter !== 'ALL' && v.voucher_type !== state.activeFilter) {
+        return false;
+      }
+      // Search query
+      if (state.searchQuery) {
+        const q = state.searchQuery;
+        const party = (v.matched_party_ledger || v.party_ledger || '').toLowerCase();
+        const narration = (v.narration || '').toLowerCase();
+        const ref = (v.reference || '').toLowerCase();
+        const hasEntry = v.entries.some(e => (e.ledger || '').toLowerCase().includes(q));
+        if (!party.includes(q) && !narration.includes(q) && !ref.includes(q) && !hasEntry) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      list.innerHTML = `
+        <div style="text-align: center; padding: 48px; color: var(--text-dim); background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px dashed var(--border-subtle);">
+          <p style="font-size: 1rem; font-weight: 600;">No vouchers match the current filter or search criteria.</p>
+        </div>
+      `;
+      return;
+    }
+
+    filtered.forEach((v) => {
+      const realIndex = state.vouchers.indexOf(v);
+      const card = createVoucherCardElement(v, realIndex);
+      list.appendChild(card);
+    });
+  }
+
+  function createVoucherCardElement(v, index) {
+    const card = document.createElement('div');
+    card.className = `voucher-card ${v.is_balanced ? '' : 'unbalanced-card'}`;
+    card.dataset.index = index;
+
+    // Header HTML
+    const vTypes = ['Payment', 'Receipt', 'Contra', 'Purchase', 'Sales', 'Journal'];
+    const typeOptions = vTypes.map(t => `<option value="${t}" ${v.voucher_type === t ? 'selected' : ''}>${t}</option>`).join('');
+
+    const balanceHtml = v.is_balanced
+      ? `<span class="vcard-balance-badge balanced">✔ Balanced</span>`
+      : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${v.diff.toFixed(2)}</span>
+         <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
+
+    // Format Date for input (YYYY-MM-DD or raw YYYYMMDD)
+    let displayDate = v.date;
+    if (v.date && v.date.length === 8 && !v.date.includes('-')) {
+      displayDate = `${v.date.substring(0, 4)}-${v.date.substring(4, 6)}-${v.date.substring(6, 8)}`;
+    }
+
+    card.innerHTML = `
+      <div class="vcard-header">
+        <div class="vcard-header-left">
+          <span class="vcard-index">#${index + 1}</span>
+          <select class="vtype-select ${v.voucher_type}" data-field="voucher_type">
+            ${typeOptions}
+          </select>
+          <input type="date" class="vcard-date-input" value="${displayDate}" data-field="date" title="Voucher Date">
+          <input type="text" class="vcard-ref-input" value="${v.reference || ''}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
+        </div>
+        <div class="vcard-header-right">
+          ${balanceHtml}
+          <button class="btn-delete-voucher" title="Delete voucher" data-delete-v="${index}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="vcard-body">
+        <div class="vcard-meta-row single-field">
+          <div class="meta-field full-width">
+            <label>NARRATION / REMARKS (From Document)</label>
+            <input type="text" class="narration-input" value="${v.narration || ''}" placeholder="Transaction details, invoice number, party remarks..." data-field="narration">
+          </div>
+        </div>
+
+        <table class="line-items-table">
+          <thead>
+            <tr>
+              <th style="width: 50%;">Ledger Account & Tally Mapping</th>
+              <th style="width: 20%;">Tally Group</th>
+              <th style="width: 11%;">Dr / Cr</th>
+              <th style="width: 15%; text-align: right;">Amount (₹)</th>
+              <th style="width: 4%;"></th>
+            </tr>
+          </thead>
+          <tbody class="line-items-body">
+            <!-- Entries rendered below -->
+          </tbody>
+        </table>
+
+        <button class="btn-add-line" data-add-line="${index}">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Add Entry Line</span>
+        </button>
+      </div>
+    `;
+
+    // Render Line Items
+    const tbody = card.querySelector('.line-items-body');
+    v.entries.forEach((e, eIdx) => {
+      const row = createEntryRowElement(e, index, eIdx);
+      tbody.appendChild(row);
+    });
+
+    // Wire Card Events
+    wireVoucherCardEvents(card, index);
+
+    return card;
+  }
+
+  function createEntryRowElement(entry, vIdx, eIdx) {
+    const tr = document.createElement('tr');
+    tr.dataset.vIndex = vIdx;
+    tr.dataset.eIndex = eIdx;
+
+    const amt = parseFloat(entry.amount) || 0.0;
+    const isDr = amt < 0;
+    const absAmt = Math.abs(amt).toFixed(2);
+
+    // Keep raw extracted name intact
+    if (!entry.raw_ledger_name) {
+      entry.raw_ledger_name = entry.ledger || '';
+    }
+    const rawName = entry.raw_ledger_name;
+
+    // Check if current ledger matches an existing Tally master
+    const isExactMatch = (state.knownMasters || []).some(
+      m => m.trim().toLowerCase() === (entry.ledger || '').trim().toLowerCase()
+    );
+
+    // Determine mode: Create as New vs Use Existing
+    if (entry.create_as_new === undefined) {
+      entry.create_as_new = !isExactMatch;
+    }
+    const isNew = entry.create_as_new;
+
+    // Closest match from known masters
+    const closest = getClosestExistingMaster(rawName, state.knownMasters);
+
+    // Tally Groups
+    const tallyGroups = [
+      'Sundry Debtors',
+      'Sundry Creditors',
+      'Indirect Expenses',
+      'Direct Expenses',
+      'Indirect Incomes',
+      'Direct Incomes',
+      'Bank Accounts',
+      'Cash-in-hand',
+      'Current Assets',
+      'Current Liabilities',
+      'Duties & Taxes',
+      'Sales Accounts',
+      'Purchase Accounts'
+    ];
+    const currentGroup = entry.parent_group || (isDr ? 'Indirect Expenses' : 'Indirect Incomes');
+
+    // Group column display
+    let groupColHtml = '';
+    if (isNew) {
+      const opts = tallyGroups.map(g => `<option value="${g}" ${g === currentGroup ? 'selected' : ''}>${g}</option>`).join('');
+      groupColHtml = `
+        <select class="parent-group-select" data-e-group="${eIdx}" title="Select Tally Group for this new ledger">
+          ${opts}
+        </select>
+      `;
+    } else {
+      groupColHtml = `<span class="parent-group-pill" title="Existing Tally Master Group">${currentGroup}</span>`;
+    }
+
+    // Ledger column sub-bar
+    let subBarHtml = '';
+    if (isNew) {
+      let closestChipHtml = '';
+      if (closest && closest.score >= 40) {
+        closestChipHtml = `
+          <div class="closest-suggestion-bar">
+            <span class="spark">⚡ Closest Master:</span>
+            <button type="button" class="btn-use-match" data-master="${closest.master}" title="Click to use existing master '${closest.master}' instead of creating a new ledger">
+              Use "${closest.master}" (${closest.score}%)
+            </button>
+          </div>
+        `;
+      }
+
+      subBarHtml = `
+        <div class="ledger-mode-bar mode-new">
+          <div class="mode-info">
+            <span class="status-tag tag-new">🆕 New Ledger (will create in Tally)</span>
+            ${closestChipHtml}
+          </div>
+          <button type="button" class="btn-toggle-mode" data-action="switch-to-existing" title="Select an existing ledger from your Tally Chart of Accounts">
+            🔍 Select Existing Ledger
+          </button>
+        </div>
+      `;
+    } else {
+      subBarHtml = `
+        <div class="ledger-mode-bar mode-existing">
+          <div class="mode-info">
+            <span class="status-tag tag-existing">✔ Existing Tally Ledger</span>
+          </div>
+          <button type="button" class="btn-toggle-mode" data-action="switch-to-new" title="Create this as a brand new ledger in Tally instead">
+            + Create as New Ledger
+          </button>
+        </div>
+      `;
+    }
+
+    tr.innerHTML = `
+      <td>
+        <div class="ledger-input-wrap">
+          <input type="text" class="line-ledger-input has-autocomplete" 
+                 value="${entry.ledger || ''}" 
+                 placeholder="${isNew ? 'Enter new ledger name...' : 'Type or search existing Tally master...'}" 
+                 data-e-field="ledger">
+          ${subBarHtml}
+        </div>
+      </td>
+      <td>
+        ${groupColHtml}
+      </td>
+      <td>
+        <div class="drcr-toggle">
+          <button type="button" class="drcr-btn dr ${isDr ? 'active' : ''}" data-drcr="DR">Dr</button>
+          <button type="button" class="drcr-btn cr ${!isDr ? 'active' : ''}" data-drcr="CR">Cr</button>
+        </div>
+      </td>
+      <td>
+        <div class="amount-input-wrap">
+          <span class="currency-sym">₹</span>
+          <input type="number" step="0.01" class="line-amount-input" value="${absAmt}" data-e-field="amount">
+        </div>
+      </td>
+      <td>
+        <button type="button" class="btn-remove-line" title="Delete entry line" data-remove-line="${eIdx}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </td>
+    `;
+
+    // Dr / Cr Toggle
+    const drBtn = tr.querySelector('.drcr-btn.dr');
+    const crBtn = tr.querySelector('.drcr-btn.cr');
+    const amtInput = tr.querySelector('.line-amount-input');
+
+    drBtn.addEventListener('click', () => {
+      drBtn.classList.add('active');
+      crBtn.classList.remove('active');
+      entry.amount = -Math.abs(parseFloat(amtInput.value) || 0.0);
+      recalculateVouchers();
+      updateVoucherCardUI(vIdx);
+    });
+
+    crBtn.addEventListener('click', () => {
+      crBtn.classList.add('active');
+      drBtn.classList.remove('active');
+      entry.amount = Math.abs(parseFloat(amtInput.value) || 0.0);
+      recalculateVouchers();
+      updateVoucherCardUI(vIdx);
+    });
+
+    amtInput.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value) || 0.0;
+      const isCurrentlyDr = drBtn.classList.contains('active');
+      entry.amount = isCurrentlyDr ? -Math.abs(val) : Math.abs(val);
+      recalculateVouchers();
+      updateVoucherCardUI(vIdx);
+    });
+
+    // Ledger Autocomplete & Input
+    const ledgerInput = tr.querySelector('.line-ledger-input');
+    ledgerInput.addEventListener('input', (e) => {
+      entry.ledger = e.target.value;
+      showAutocomplete(ledgerInput, state.knownMasters, (chosen) => {
+        entry.ledger = chosen;
+        entry.create_as_new = false;
+        entry.is_matched = true;
+        entry.matched_master = chosen;
+        ledgerInput.value = chosen;
+        recalculateVouchers();
+        renderVouchers();
+        showToast(`Selected Tally Master: "${chosen}"`, 'info');
+      });
+    });
+    ledgerInput.addEventListener('change', () => {
+      recalculateVouchers();
+      renderVouchers();
+    });
+
+    // Closest Match Button
+    const btnUseMatch = tr.querySelector('.btn-use-match');
+    if (btnUseMatch) {
+      btnUseMatch.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const masterName = btnUseMatch.dataset.master;
+        entry.ledger = masterName;
+        entry.create_as_new = false;
+        recalculateVouchers();
+        renderVouchers();
+        showToast(`Assigned Existing Tally Master: "${masterName}"`, 'success');
+      });
+    }
+
+    // Toggle Mode Button (Switch between Existing and New)
+    const btnToggle = tr.querySelector('.btn-toggle-mode');
+    if (btnToggle) {
+      btnToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const action = btnToggle.dataset.action;
+        if (action === 'switch-to-existing') {
+          entry.create_as_new = false;
+          if (closest && closest.master) {
+            entry.ledger = closest.master;
+          }
+          showToast(`Switched to Existing Ledger. Select from Tally masters.`, 'info');
+        } else {
+          entry.create_as_new = true;
+          if (entry.raw_ledger_name) {
+            entry.ledger = entry.raw_ledger_name;
+          }
+          showToast(`Switched to Create New Ledger in Tally.`, 'info');
+        }
+        recalculateVouchers();
+        renderVouchers();
+      });
+    }
+
+    // Parent Group Select (for new ledgers)
+    const groupSelect = tr.querySelector('.parent-group-select');
+    if (groupSelect) {
+      groupSelect.addEventListener('change', (e) => {
+        entry.parent_group = e.target.value;
+        recalculateVouchers();
+      });
+    }
+
+    // Remove Line
+    tr.querySelector('.btn-remove-line').addEventListener('click', () => {
+      if (state.vouchers[vIdx].entries.length <= 1) {
+        showToast('A voucher must have at least one entry.', 'error');
+        return;
+      }
+      state.vouchers[vIdx].entries.splice(eIdx, 1);
+      recalculateVouchers();
+      renderVouchers();
+    });
+
+    return tr;
+  }
+
+  function wireVoucherCardEvents(card, index) {
+    const v = state.vouchers[index];
+
+    // Type select
+    const typeSelect = card.querySelector('.vtype-select');
+    typeSelect.addEventListener('change', (e) => {
+      v.voucher_type = e.target.value;
+      typeSelect.className = `vtype-select ${e.target.value}`;
+    });
+
+    // Date input
+    const dateInput = card.querySelector('.vcard-date-input');
+    dateInput.addEventListener('change', (e) => {
+      v.date = e.target.value.replace(/-/g, '');
+    });
+
+    // Reference
+    const refInput = card.querySelector('.vcard-ref-input');
+    refInput.addEventListener('input', (e) => {
+      v.reference = e.target.value;
+    });
+
+    // Narration input
+    const narrInput = card.querySelector('.narration-input');
+    narrInput.addEventListener('input', (e) => {
+      v.narration = e.target.value;
+    });
+
+    // Delete Voucher
+    const delBtn = card.querySelector('.btn-delete-voucher');
+    if (delBtn) {
+      delBtn.addEventListener('click', () => {
+        state.vouchers.splice(index, 1);
+        recalculateVouchers();
+        renderVouchers();
+        showToast('Voucher deleted.', 'info');
+      });
+    }
+
+    // Add Line
+    card.querySelector('.btn-add-line').addEventListener('click', () => {
+      v.entries.push({
+        ledger: 'Cash',
+        amount: 0.0,
+        parent_group: 'Cash-in-hand',
+        create_as_new: false,
+      });
+      recalculateVouchers();
+      renderVouchers();
+    });
+
+    // Balance Fix Button
+    const fixBtn = card.querySelector('.btn-fix-balance');
+    if (fixBtn) {
+      fixBtn.addEventListener('click', () => {
+        autoBalanceSingleVoucher(index);
+      });
+    }
+  }
+
+  function updateVoucherCardUI(index) {
+    const card = document.querySelector(`.voucher-card[data-index="${index}"]`);
+    if (!card) return;
+    const v = state.vouchers[index];
+
+    if (v.is_balanced) {
+      card.classList.remove('unbalanced-card');
+    } else {
+      card.classList.add('unbalanced-card');
+    }
+
+    const badgeWrap = card.querySelector('.vcard-header-right');
+    const balanceHtml = v.is_balanced
+      ? `<span class="vcard-balance-badge balanced">✔ Balanced</span>`
+      : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${v.diff.toFixed(2)}</span>
+         <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
+
+    // Update only the balance badge & delete button
+    badgeWrap.innerHTML = `
+      ${balanceHtml}
+      <button class="btn-delete-voucher" title="Delete voucher">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="3 6 5 6 21 6"></polyline>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </svg>
+      </button>
+    `;
+
+    const fixBtn = badgeWrap.querySelector('.btn-fix-balance');
+    if (fixBtn) fixBtn.addEventListener('click', () => autoBalanceSingleVoucher(index));
+
+    const delBtn = badgeWrap.querySelector('.btn-delete-voucher');
+    if (delBtn) {
+      delBtn.addEventListener('click', () => {
+        state.vouchers.splice(index, 1);
+        recalculateVouchers();
+        renderVouchers();
+      });
+    }
+  }
+
+  function autoBalanceSingleVoucher(index) {
+    const v = state.vouchers[index];
+    if (v.is_balanced || !v.entries.length) return;
+
+    // Adjust the last entry to absorb the difference
+    const lastEntry = v.entries[v.entries.length - 1];
+    const otherSum = v.entries.slice(0, -1).reduce((acc, e) => acc + parseFloat(e.amount), 0.0);
+    lastEntry.amount = -otherSum;
+
+    recalculateVouchers();
+    renderVouchers();
+    showToast(`Voucher #${index + 1} auto-balanced to 0.00.`, 'success');
+  }
+
+  function autoBalanceAllVouchers() {
+    state.vouchers.forEach((v, idx) => {
+      if (!v.is_balanced && v.entries.length) {
+        const last = v.entries[v.entries.length - 1];
+        const otherSum = v.entries.slice(0, -1).reduce((acc, e) => acc + parseFloat(e.amount), 0.0);
+        last.amount = -otherSum;
+      }
+    });
+    recalculateVouchers();
+    renderVouchers();
+    showToast('All vouchers successfully balanced!', 'success');
+  }
+
+  function addNewVoucher() {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const newV = {
+      voucher_type: 'Payment',
+      date: today,
+      matched_party_ledger: 'Cash',
+      party_ledger: 'Cash',
+      narration: 'Manual voucher entry',
+      reference: `MAN-${Date.now().toString().slice(-4)}`,
+      entries: [
+        { ledger: 'Purchase Account', amount: -1000.0, parent_group: 'Purchase Accounts' },
+        { ledger: 'Cash', amount: 1000.0, parent_group: 'Cash-in-Hand' },
+      ],
+    };
+    state.vouchers.unshift(newV);
+    recalculateVouchers();
+    renderVouchers();
+    showToast('New voucher draft created.', 'info');
+  }
+
+  function exportVouchersJson() {
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state.vouchers, null, 2));
+    const dlAnchor = document.createElement('a');
+    dlAnchor.setAttribute('href', dataStr);
+    dlAnchor.setAttribute('download', `tally_vouchers_${Date.now()}.json`);
+    dlAnchor.click();
+    showToast('Vouchers exported as JSON.', 'success');
+  }
+
+  // ==========================================================================
+  // COMMIT TO TALLY XML GATEWAY
+  // ==========================================================================
+  async function handleCommitToTally() {
+    if (!state.vouchers.length) {
+      showToast('No vouchers available to commit.', 'error');
+      return;
+    }
+
+    const isOptional = el.checkIsOptional.checked;
+    const autoCreate = el.checkAutoCreateMasters.checked;
+    const eduMode = el.checkEduMode.checked;
+
+    // Button loading state
+    el.btnCommitToTally.disabled = true;
+    const originalText = el.btnCommitText.innerHTML;
+    el.btnCommitText.innerHTML = `Posting ${state.vouchers.length} Vouchers...`;
+
+    try {
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vouchers: state.vouchers,
+          is_optional: isOptional,
+          auto_create_masters: autoCreate,
+          edu_mode: eduMode,
+          company_name: state.companyName,
+        }),
+      });
+
+      const json = await res.json();
+      el.btnCommitToTally.disabled = false;
+      el.btnCommitText.innerHTML = originalText;
+
+      if (json.success !== undefined) {
+        state.lastIngestionResult = json;
+        showResultsModal(json);
+      } else {
+        showToast(json.error || 'Failed to post to Tally.', 'error');
+      }
+    } catch (err) {
+      el.btnCommitToTally.disabled = false;
+      el.btnCommitText.innerHTML = originalText;
+      showToast(`Error communicating with Tally Gateway: ${err.message}`, 'error');
+    }
+  }
+
+  function showResultsModal(data) {
+    el.resSuccessCount.textContent = data.success_count;
+    el.resMastersCount.textContent = data.new_masters_created || 0;
+    el.resFailCount.textContent = data.failure_count;
+    el.resModeBadge.textContent = data.is_optional ? 'OPTIONAL' : 'REGULAR';
+    el.resModeBadge.style.color = data.is_optional ? 'var(--accent-cyan)' : 'var(--accent-purple)';
+
+    const tbody = el.resultsTableBody;
+    tbody.innerHTML = '';
+
+    (data.results || []).forEach(r => {
+      const tr = document.createElement('tr');
+      const isOk = r.status === 'SUCCESS';
+      const statusBadge = isOk
+        ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Created</span>`
+        : `<span style="color: var(--accent-rose); font-weight: 700;" title="${r.message}">✘ Failed</span>`;
+
+      tr.innerHTML = `
+        <td>#${r.index}</td>
+        <td>${r.date}</td>
+        <td><strong>${r.voucher_type}</strong></td>
+        <td>${r.party_ledger}</td>
+        <td>₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+        <td><span style="font-size: 0.7rem; font-weight: 700; color: ${r.is_optional ? '#22D3EE' : '#CBD5E1'}">${r.is_optional ? 'Optional' : 'Regular'}</span></td>
+        <td>${statusBadge}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    el.resultsModal.classList.remove('hidden');
+  }
+
+  function downloadAuditLog() {
+    if (!state.lastIngestionResult) return;
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state.lastIngestionResult, null, 2));
+    const dlAnchor = document.createElement('a');
+    dlAnchor.setAttribute('href', dataStr);
+    dlAnchor.setAttribute('download', `tally_audit_log_${Date.now()}.json`);
+    dlAnchor.click();
+  }
+
+  // ==========================================================================
+  // AUTOCOMPLETE POPUP
+  // ==========================================================================
+  function showAutocomplete(inputEl, candidates, onSelect) {
+    const val = inputEl.value.toLowerCase().trim();
+    if (!val || candidates.length === 0) {
+      closeAutocomplete();
+      return;
+    }
+
+    const matches = candidates.filter(c => c.toLowerCase().includes(val)).slice(0, 8);
+    if (matches.length === 0) {
+      closeAutocomplete();
+      return;
+    }
+
+    const rect = inputEl.getBoundingClientRect();
+    const portal = el.autocompletePortal;
+    portal.innerHTML = '';
+    portal.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    portal.style.left = `${rect.left + window.scrollX}px`;
+    portal.style.width = `${Math.max(rect.width, 240)}px`;
+    portal.classList.remove('hidden');
+
+    matches.forEach(m => {
+      const item = document.createElement('div');
+      item.className = 'autocomplete-item';
+      item.innerHTML = `
+        <span>${m}</span>
+        <span class="autocomplete-sub">Master</span>
+      `;
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        onSelect(m);
+        closeAutocomplete();
+      });
+      portal.appendChild(item);
+    });
+  }
+
+  function closeAutocomplete() {
+    el.autocompletePortal.classList.add('hidden');
+  }
+
+  // ==========================================================================
+  // TOAST NOTIFICATIONS
+  // ==========================================================================
+  function showToast(message, type = 'info') {
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.innerHTML = `<span class="toast-msg">${message}</span>`;
+    el.toastContainer.appendChild(toast);
+
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(8px)';
+      toast.style.transition = 'all 0.3s';
+      setTimeout(() => toast.remove(), 300);
+    }, 4000);
+  }
+
+  // Start app
+  window.addEventListener('DOMContentLoaded', init);
+})();

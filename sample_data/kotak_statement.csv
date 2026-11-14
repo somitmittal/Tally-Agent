@@ -1,0 +1,8 @@
+Kotak Mahindra Bank
+Account: 1234567890
+
+Date,Description,Chq/Ref No.,Amount,Dr/Cr,Balance
+01/04/2026,UPI-PhonePe Merchant,12345,1500.00,Dr,48500.00
+05/04/2026,Client Settlement NEFT,9999,60000.00,Cr,108500.00
+12/04/2026,ATM Cash Withdrawal,8888,2000.00,Dr,106500.00
+20/04/2026,Bajaj Finance EMI,7777,8500.00,Dr,98000.00
