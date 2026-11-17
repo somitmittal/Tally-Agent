@@ -3,7 +3,7 @@
 # 🌉 TallyBridge AI (`Tally-Agent`)
 ### Intelligent Document Ingestion & Double-Entry Voucher Automation Suite for TallyPrime
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![TallyPrime Compatibility](https://img.shields.io/badge/TallyPrime-2.0%20%7C%203.0%20%7C%204.0%20%7C%205.0+-orange.svg)](https://tallysolutions.com/)
 [![OCR Engine](https://img.shields.io/badge/OCR-Baidu%20PP--OCRv4%20(100%25%20Offline)-brightgreen.svg)](#-dual-ocr--extraction-engines)
@@ -161,7 +161,7 @@ python app.py --port 8080
 Open **`http://localhost:8080`** in your browser.
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/somitmittal/Tally-Agent/main/sample_data/hdfc_bank_statement.png" alt="TallyBridge AI UI" width="750" style="border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);" />
+  ![TallyBridge AI UI](sample_data/hdfc_bank_statement.png){width=750 style="border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.5);"}
 </div>
 
 ### Features of the Web Studio:
@@ -321,11 +321,7 @@ Contributions are warmly welcomed! To contribute:
 
 ---
 
-## 📄 License
 
-Distributed under the **MIT License**. See `LICENSE` for more information.
-
----
 
 <div align="center">
   <sub>Built with ❤️ for Indian Chartered Accountants, CFOs, and Accounting Automation Engineers.</sub>

@@ -1,4 +1,10 @@
 .env
+# Ignore large media files
+*.mp4
+*.mov
+*.avi
+video-output-*.mp4
+TallyBridge_AI_Product_Demo.mp4
 __pycache__/
 *.pyc
 .pytest_cache/
