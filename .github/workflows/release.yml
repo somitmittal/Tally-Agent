@@ -33,16 +33,23 @@ jobs:
       - name: Smoke-test Windows sidecar (.exe)
         shell: pwsh
         run: |
-          $proc = Start-Process -FilePath "dist/tallybridge-server.exe" -ArgumentList "--host", "127.0.0.1", "--port", "8080" -PassThru
+          $proc = Start-Process -FilePath "dist/tallybridge-server.exe" -ArgumentList "--host", "127.0.0.1", "--port", "8080" -RedirectStandardOutput "sidecar_out.log" -RedirectStandardError "sidecar_err.log" -PassThru
           try {
             $ready = $false
-            for ($i = 0; $i -lt 40; $i++) {
+            for ($i = 0; $i -lt 60; $i++) {
+              if ($proc.HasExited) { break }
               try {
                 $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/status" -TimeoutSec 2
                 if ($resp.success) { $ready = $true; break }
               } catch { Start-Sleep -Milliseconds 500 }
             }
-            if (-not $ready) { throw "Sidecar exe did not become ready on port 8080" }
+            if (-not $ready) {
+              Write-Host "=== SIDECAR STDOUT ==="
+              Get-Content "sidecar_out.log" -ErrorAction SilentlyContinue
+              Write-Host "=== SIDECAR STDERR ==="
+              Get-Content "sidecar_err.log" -ErrorAction SilentlyContinue
+              throw "Sidecar exe did not become ready on port 8080"
+            }
 
             $sample = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/sample/load" -ContentType "application/json" -Body '{"sample_name":"hdfc_statement.xlsx","ocr_engine":"baidu"}'
             if (-not $sample.success -or $sample.vouchers_count -lt 1) {

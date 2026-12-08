@@ -7,6 +7,12 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
+    "web",
+    "web.server",
+    "ai_parser",
+    "pipeline",
+    "tally_client",
+    "mock_tally_server",
     "openpyxl",
     "pandas",
     "pypdf",
@@ -60,6 +66,6 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=True,
     disable_windowed_traceback=False,
 )

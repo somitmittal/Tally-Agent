@@ -7,8 +7,20 @@ or with options:
     python app.py --port 8080
 """
 
+import os
 import sys
 from pathlib import Path
+
+# Ensure UTF-8 safe stdout/stderr on Windows (prevents CP1252 emoji crashes)
+for _stream_name in ("stdout", "stderr"):
+    _stream = getattr(sys, _stream_name, None)
+    if _stream is None:
+        setattr(sys, _stream_name, open(os.devnull, "w", encoding="utf-8"))
+    elif hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 # Add current workspace to path
 root_dir = Path(__file__).resolve().parent
