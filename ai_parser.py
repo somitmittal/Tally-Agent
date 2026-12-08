@@ -176,6 +176,8 @@ class UniversalAIParser:
             or os.getenv("OPENROUTER_API_KEY")
             or os.getenv("OPENAI_API_KEY")
         )
+        if self.api_key == "YOUR_API_KEY_HERE":
+            self.api_key = None
         if not self.api_key:
             if self.base_url and any(
                 loc in self.base_url
@@ -183,9 +185,7 @@ class UniversalAIParser:
             ):
                 self.api_key = "local-dummy-key"
             else:
-                raise ValueError(
-                    "No LLM API key found. Please set LLM_API_KEY or OPENAI_API_KEY in .env or your environment."
-                )
+                self.api_key = None
 
         self.model = (
             model
@@ -210,6 +210,10 @@ class UniversalAIParser:
     @property
     def client(self):
         if self._client is None:
+            if not self.api_key:
+                raise ValueError(
+                    "No LLM API key found. Use Baidu PP-OCRv4 (Offline) or set LLM_API_KEY / OPENAI_API_KEY."
+                )
             import openai
 
             self._client = openai.OpenAI(
