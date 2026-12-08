@@ -33,6 +33,6 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Tally AI Bridge Web Application")
     parser.add_argument("--port", type=int, default=8080, help="Port to bind web server (default: 8080)")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Host interface (default: 0.0.0.0)")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
     args = parser.parse_args()
     run_web_server(port=args.port, host=args.host)

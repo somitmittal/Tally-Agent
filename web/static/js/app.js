@@ -6,6 +6,16 @@
 (function () {
   'use strict';
 
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   // Global State
   const state = {
     currentStep: 1,
@@ -225,10 +235,12 @@
       const cleanExt = s.ext.replace('.', '');
       const sizeKb = Math.round(s.size / 1024);
 
+      const safeName = escapeHtml(s.name);
+      const safeExt = escapeHtml(cleanExt);
       card.innerHTML = `
-        <div class="sample-ext-icon ${cleanExt}">${cleanExt}</div>
+        <div class="sample-ext-icon ${safeExt}">${safeExt}</div>
         <div class="sample-info">
-          <span class="sample-name" title="${s.name}">${s.name}</span>
+          <span class="sample-name" title="${safeName}">${safeName}</span>
           <span class="sample-sub">${sizeKb} KB • Click to test</span>
         </div>
       `;
@@ -559,11 +571,12 @@
       const closest = getClosestExistingMaster(fa.raw_name || currentLedger, state.knownMasters);
       let closestHtml = '';
       if (closest && closest.score >= 40) {
+        const safeMaster = escapeHtml(closest.master);
         closestHtml = `
           <div class="closest-suggestion-bar">
             <span class="spark">⚡ Most Relevant Tally Account:</span>
-            <button type="button" class="btn-use-match" id="btnUseFileAccountMatch" data-master="${closest.master}">
-              Use "${closest.master}" (${closest.score}%)
+            <button type="button" class="btn-use-match" id="btnUseFileAccountMatch" data-master="${safeMaster}">
+              Use "${safeMaster}" (${closest.score}%)
             </button>
           </div>
         `;
@@ -889,8 +902,8 @@
           <select class="vtype-select ${v.voucher_type}" data-field="voucher_type">
             ${typeOptions}
           </select>
-          <input type="date" class="vcard-date-input" value="${displayDate}" data-field="date" title="Voucher Date">
-          <input type="text" class="vcard-ref-input" value="${v.reference || ''}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
+          <input type="date" class="vcard-date-input" value="${escapeHtml(displayDate)}" data-field="date" title="Voucher Date">
+          <input type="text" class="vcard-ref-input" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
         </div>
         <div class="vcard-header-right">
           ${doubleEntryToggleHtml}
@@ -908,7 +921,7 @@
         <div class="vcard-meta-row single-field compact-narration-row">
           <div class="meta-field full-width">
             <label>REMARKS / NARRATION</label>
-            <input type="text" class="narration-input" value="${v.narration || ''}" placeholder="Transaction details, invoice number, party remarks..." data-field="narration">
+            <input type="text" class="narration-input" value="${escapeHtml(v.narration || '')}" placeholder="Transaction details, invoice number, party remarks..." data-field="narration">
           </div>
         </div>
 
@@ -1028,11 +1041,12 @@
     } else if (isNew) {
       let closestChipHtml = '';
       if (closest && closest.score >= 40) {
+        const safeMaster = escapeHtml(closest.master);
         closestChipHtml = `
           <div class="closest-suggestion-bar">
             <span class="spark">⚡ Closest Master:</span>
-            <button type="button" class="btn-use-match" data-master="${closest.master}" title="Click to use existing master '${closest.master}' instead of creating a new ledger">
-              Use "${closest.master}" (${closest.score}%)
+            <button type="button" class="btn-use-match" data-master="${safeMaster}" title="Click to use existing master '${safeMaster}' instead of creating a new ledger">
+              Use "${safeMaster}" (${closest.score}%)
             </button>
           </div>
         `;
@@ -1066,7 +1080,7 @@
       <td>
         <div class="ledger-input-wrap">
           <input type="text" class="line-ledger-input ${isFileAccount ? 'file-account-synced-input' : 'has-autocomplete'}" 
-                 value="${entry.ledger || ''}" 
+                 value="${escapeHtml(entry.ledger || '')}" 
                  ${isFileAccount ? 'readonly title="Managed by the Tally Account for This File bar above"' : ''}
                  placeholder="${isNew ? 'Enter new ledger name...' : 'Type or search existing Tally master...'}" 
                  data-e-field="ledger">
@@ -1487,13 +1501,13 @@
       const isOk = r.status === 'SUCCESS';
       const statusBadge = isOk
         ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Created</span>`
-        : `<span style="color: var(--accent-rose); font-weight: 700;" title="${r.message}">✘ Failed</span>`;
+        : `<span style="color: var(--accent-rose); font-weight: 700;" title="${escapeHtml(r.message)}">✘ Failed</span>`;
 
       tr.innerHTML = `
-        <td>#${r.index}</td>
-        <td>${r.date}</td>
-        <td><strong>${r.voucher_type}</strong></td>
-        <td>${r.party_ledger}</td>
+        <td>#${escapeHtml(r.index)}</td>
+        <td>${escapeHtml(r.date)}</td>
+        <td><strong>${escapeHtml(r.voucher_type)}</strong></td>
+        <td>${escapeHtml(r.party_ledger)}</td>
         <td>₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
         <td><span style="font-size: 0.7rem; font-weight: 700; color: ${r.is_optional ? '#22D3EE' : '#CBD5E1'}">${r.is_optional ? 'Optional' : 'Regular'}</span></td>
         <td>${statusBadge}</td>
@@ -1541,7 +1555,7 @@
       const item = document.createElement('div');
       item.className = 'autocomplete-item';
       item.innerHTML = `
-        <span>${m}</span>
+        <span>${escapeHtml(m)}</span>
         <span class="autocomplete-sub">Master</span>
       `;
       item.addEventListener('mousedown', (e) => {
@@ -1563,7 +1577,7 @@
   function showToast(message, type = 'info') {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<span class="toast-msg">${message}</span>`;
+    toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>`;
     el.toastContainer.appendChild(toast);
 
     setTimeout(() => {

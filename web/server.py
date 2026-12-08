@@ -104,6 +104,20 @@ def check_tally_status() -> Dict[str, Any]:
     }
 
 
+MAX_POST_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
+def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
+    """Resolve rel_path strictly inside base_dir to prevent path traversal."""
+    if not rel_path or "\x00" in rel_path:
+        return None
+    base_resolved = base_dir.resolve()
+    target = (base_resolved / rel_path.lstrip("/\\")).resolve()
+    if not target.is_relative_to(base_resolved):
+        return None
+    return target
+
+
 class TallyApiHandler(BaseHTTPRequestHandler):
     server_version = "TallyAI-Server/1.0"
 
@@ -112,14 +126,20 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         sys.stdout.write(f"[WebUI] {self.address_string()} - {args[0]} {args[1]} {args[2]}\n")
         sys.stdout.flush()
 
+    def _send_cors_headers(self):
+        origin = (self.headers.get("Origin") or "").strip()
+        if re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
     def _send_json(self, data: Any, status: int = 200):
         body = json.dumps(data, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -128,9 +148,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self._send_cors_headers()
         self.end_headers()
 
     def do_GET(self):
@@ -143,8 +161,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/static/"):
             rel_path = path[len("/static/"):]
-            local_file = WORKSPACE_ROOT / "web" / "static" / rel_path
-            if local_file.is_file():
+            static_root = WORKSPACE_ROOT / "web" / "static"
+            local_file = _safe_resolve(static_root, rel_path)
+            if local_file and local_file.is_file():
                 mime, _ = mimetypes.guess_type(str(local_file))
                 return self._serve_file(local_file, mime or "application/octet-stream")
 
@@ -175,7 +194,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        content_length = int(self.headers.get("Content-Length", 0))
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return self._send_error("Invalid Content-Length", status=400)
+        if content_length < 0:
+            return self._send_error("Invalid Content-Length", status=400)
+        if content_length > MAX_POST_BYTES:
+            return self._send_error("Request body too large (max 50 MB)", status=413)
         post_data = self.rfile.read(content_length)
 
         try:
@@ -256,8 +282,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
     def _handle_load_sample(self, body: Dict):
         sample_name = body.get("sample_name", "").strip()
         ocr_engine = body.get("ocr_engine", "auto")
-        sample_path = SAMPLE_DIR / sample_name
-        if not sample_path.is_file():
+        sample_path = _safe_resolve(SAMPLE_DIR, sample_name)
+        if not sample_path or not sample_path.is_file():
             return self._send_error(f"Sample file not found: {sample_name}")
 
         return self._process_file_path(sample_path, ocr_engine=ocr_engine)
@@ -671,7 +697,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         return self._send_json({"success": res.get("status") == "SUCCESS", "result": res})
 
 
-def run_web_server(port: int = 8080, host: str = "0.0.0.0"):
+def run_web_server(port: int = 8080, host: str = "127.0.0.1"):
     server_address = (host, port)
     httpd = ThreadingHTTPServer(server_address, TallyApiHandler)
     url = f"http://localhost:{port}"
@@ -690,6 +716,6 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Tally AI Web UI")
     parser.add_argument("--port", type=int, default=8080, help="Web port (default: 8080)")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Listen host (default: 0.0.0.0)")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Listen host (default: 127.0.0.1)")
     args = parser.parse_args()
     run_web_server(port=args.port, host=args.host)
