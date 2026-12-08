@@ -98,7 +98,9 @@ jobs:
           $pk = Get-Content "pqc_keys/pqc_mldsa65.pub" -Raw
           $sk = Get-Content "pqc_keys/pqc_mldsa65.key" -Raw
           $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
-          python scripts/pqc_sign.py sign --files $exe.FullName "dist/tallybridge-server.exe" --sk-b64 $sk --pk-b64 $pk --out pqc-manifest.json
+          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          $filesToSign = @($exe.FullName, $msi.FullName, "dist/tallybridge-server.exe") | Where-Object { $_ }
+          python scripts/pqc_sign.py sign --files $filesToSign --sk-b64 $sk --pk-b64 $pk --out pqc-manifest.json
           Remove-Item -Recurse -Force pqc_keys
 
       - name: Upload PQC manifest to GitHub Release

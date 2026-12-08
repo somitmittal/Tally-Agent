@@ -1,6 +1,6 @@
 [package]
 name = "tallybridge-ai"
-version = "1.0.0"
+version = "1.0.1"
 description = "TallyBridge AI - Bank Statement & Invoice Automation for TallyPrime"
 authors = ["Somit Mittal"]
 edition = "2021"
