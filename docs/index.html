@@ -187,24 +187,43 @@
   </div>
 
   <script>
-    (async function () {
+    (function () {
       const btn = document.getElementById('downloadExeBtn');
       const meta = document.getElementById('releaseMeta');
-      try {
+      let resolvedExeUrl = null;
+
+      async function resolveLatestExe() {
+        if (resolvedExeUrl) return resolvedExeUrl;
         const res = await fetch('https://api.github.com/repos/somitmittal/Tally-Agent/releases/latest');
         if (!res.ok) throw new Error('No published release yet');
         const data = await res.json();
         const exeAsset = (data.assets || []).find(a => a.name.toLowerCase().endsWith('.exe'));
         if (exeAsset) {
-          btn.href = exeAsset.browser_download_url;
+          resolvedExeUrl = exeAsset.browser_download_url;
+          btn.href = resolvedExeUrl;
+          btn.setAttribute('download', exeAsset.name);
           const mb = (exeAsset.size / (1024 * 1024)).toFixed(1);
           meta.textContent = `Latest: ${data.tag_name} • ${exeAsset.name} (${mb} MB)`;
-        } else {
-          meta.textContent = `Latest release: ${data.tag_name} (check Releases page for installer)`;
+          return resolvedExeUrl;
         }
-      } catch (_) {
-        meta.textContent = 'Windows .exe installer will appear here automatically once a release tag (e.g. v1.0.0) is published.';
+        meta.textContent = `Latest release: ${data.tag_name} (check Releases page for installer)`;
+        return null;
       }
+
+      resolveLatestExe().catch(() => {
+        meta.textContent = 'Windows .exe installer will appear here automatically once a release is published.';
+      });
+
+      btn.addEventListener('click', async function (e) {
+        if (resolvedExeUrl) return;
+        e.preventDefault();
+        try {
+          const url = await resolveLatestExe();
+          window.location.href = url || 'https://github.com/somitmittal/Tally-Agent/releases/latest';
+        } catch (_) {
+          window.location.href = 'https://github.com/somitmittal/Tally-Agent/releases/latest';
+        }
+      });
     })();
   </script>
 </body>
