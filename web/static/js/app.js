@@ -11,6 +11,8 @@
     currentStep: 1,
     tallyOnline: false,
     isMock: true,
+    companyOpen: true,
+    noCompanyWarned: false,
     tallyEndpoint: '',
     companyName: 'Primary Company',
     knownMasters: [],
@@ -20,6 +22,7 @@
     searchQuery: '',
     lastIngestionResult: null,
     ocrEngine: 'baidu',
+    fileAccount: null,
   };
 
   // DOM Elements
@@ -66,7 +69,14 @@
     hudBalanceBadge: document.getElementById('hudBalanceBadge'),
     btnAddVoucher: document.getElementById('btnAddVoucher'),
     btnAutoBalanceAll: document.getElementById('btnAutoBalanceAll'),
-    btnExportJson: document.getElementById('btnExportJson'),
+    btnExportExcel: document.getElementById('btnExportExcel'),
+
+    // File-Level Tally Account Bar
+    fileAccountBar: document.getElementById('fileAccountBar'),
+    fileAccountSub: document.getElementById('fileAccountSub'),
+    fileAccountInput: document.getElementById('fileAccountInput'),
+    fileAccountStatusRow: document.getElementById('fileAccountStatusRow'),
+    btnFileAccountToggleMode: document.getElementById('btnFileAccountToggleMode'),
 
     // Filter & Search
     filterSearchInput: document.getElementById('filterSearchInput'),
@@ -145,14 +155,25 @@
         const d = json.data;
         state.tallyOnline = d.online;
         state.isMock = d.is_mock;
+        state.companyOpen = d.company_open !== undefined ? d.company_open : true;
         state.tallyEndpoint = d.endpoint;
         state.companyName = d.company || 'Primary Company';
         state.knownMasters = d.masters || [];
 
         // Update UI
-        el.statusDot.className = `status-dot ${d.online ? 'online' : 'offline'}`;
+        const needsCompany = d.online && !d.is_mock && !state.companyOpen;
+        el.statusDot.className = `status-dot ${!d.online ? 'offline' : (needsCompany ? 'warning' : 'online')}`;
         el.statusEndpoint.textContent = d.online ? `Tally: ${d.endpoint}` : 'Tally: Offline';
-        el.statusCompany.textContent = `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
+        el.statusCompany.textContent = needsCompany
+          ? '⚠ Open a company in TallyPrime'
+          : `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
+
+        if (needsCompany && !state.noCompanyWarned) {
+          state.noCompanyWarned = true;
+          showToast('Tally is online on port 9000, but no company is open. Please create or open a company in TallyPrime.', 'error');
+        } else if (!needsCompany) {
+          state.noCompanyWarned = false;
+        }
         
         if (d.is_mock) {
           el.mockTag.textContent = 'MOCK SERVER';
@@ -256,7 +277,59 @@
     el.btnBackToUpload.addEventListener('click', () => setStep(1));
     el.btnAddVoucher.addEventListener('click', addNewVoucher);
     el.btnAutoBalanceAll.addEventListener('click', autoBalanceAllVouchers);
-    el.btnExportJson.addEventListener('click', exportVouchersJson);
+    el.btnExportExcel.addEventListener('click', exportVouchersExcel);
+
+    // File-Level Tally Account Bar
+    if (el.fileAccountInput) {
+      el.fileAccountInput.addEventListener('input', (e) => {
+        const val = e.target.value;
+        showAutocomplete(el.fileAccountInput, state.knownMasters, (chosen) => {
+          applyFileAccountLedger(chosen, true);
+          showToast(`Tally Account for entire file set to: "${chosen}"`, 'success');
+        });
+        // Live sync typed value without re-rendering full list on every keystroke
+        if (state.fileAccount) {
+          state.fileAccount.ledger = val;
+        }
+      });
+      el.fileAccountInput.addEventListener('change', (e) => {
+        const val = e.target.value.trim();
+        if (val) {
+          const exact = (state.knownMasters || []).find(
+            m => m.trim().toLowerCase() === val.toLowerCase()
+          );
+          applyFileAccountLedger(exact || val, !!exact);
+        }
+      });
+    }
+
+    if (el.btnFileAccountToggleMode) {
+      el.btnFileAccountToggleMode.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!state.fileAccount) return;
+        const isExact = (state.knownMasters || []).some(
+          m => m.trim().toLowerCase() === (state.fileAccount.ledger || '').trim().toLowerCase()
+        );
+        if (!isExact) {
+          const closest = getClosestExistingMaster(state.fileAccount.raw_name || state.fileAccount.ledger, state.knownMasters);
+          if (closest && closest.master) {
+            applyFileAccountLedger(closest.master, true);
+            showToast(`Mapped file account to existing Tally master: "${closest.master}"`, 'success');
+          } else {
+            el.fileAccountInput.focus();
+            showAutocomplete(el.fileAccountInput, state.knownMasters, (chosen) => {
+              applyFileAccountLedger(chosen, true);
+              showToast(`Tally Account for entire file set to: "${chosen}"`, 'success');
+            });
+          }
+        } else {
+          const raw = state.fileAccount.raw_name || state.fileAccount.ledger;
+          applyFileAccountLedger(raw, false);
+          showToast(`Switched file account to Create New Ledger: "${raw}"`, 'info');
+        }
+      });
+    }
 
     // Filters & Search
     el.filterSearchInput.addEventListener('input', (e) => {
@@ -410,6 +483,7 @@
     if (json.known_masters) {
       state.knownMasters = json.known_masters;
     }
+    state.fileAccount = json.file_account || null;
     el.currentDocFilename.textContent = json.filename;
     if (el.hudEngineBadge) {
       const isBaidu = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
@@ -417,14 +491,101 @@
       el.hudEngineBadge.style.color = isBaidu ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isBaidu ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
     }
-    if (json.known_masters) {
-      state.knownMasters = json.known_masters;
-    }
-    el.currentDocFilename.textContent = json.filename;
     showToast(`Successfully extracted ${state.vouchers.length} vouchers!`, 'success');
     setStep(2);
+    renderFileAccountBar();
     recalculateVouchers();
     renderVouchers();
+  }
+
+  function applyFileAccountLedger(newLedger, isMatched) {
+    if (!state.fileAccount) return;
+    state.fileAccount.ledger = newLedger;
+    state.fileAccount.is_matched = !!isMatched;
+    state.fileAccount.matched_master = isMatched ? newLedger : null;
+    state.fileAccount.create_as_new = !isMatched;
+
+    let updatedCount = 0;
+    state.vouchers.forEach(v => {
+      (v.entries || []).forEach(entry => {
+        if (entry.is_file_account) {
+          entry.ledger = newLedger;
+          entry.is_matched = !!isMatched;
+          entry.matched_master = isMatched ? newLedger : null;
+          entry.create_as_new = !isMatched;
+          updatedCount++;
+        }
+      });
+    });
+
+    renderFileAccountBar();
+    recalculateVouchers();
+    renderVouchers();
+    return updatedCount;
+  }
+
+  function renderFileAccountBar() {
+    if (!el.fileAccountBar) return;
+    if (!state.fileAccount || !state.fileAccount.ledger) {
+      el.fileAccountBar.classList.add('hidden');
+      return;
+    }
+
+    el.fileAccountBar.classList.remove('hidden');
+    const fa = state.fileAccount;
+    const currentLedger = fa.ledger || '';
+    el.fileAccountInput.value = currentLedger;
+
+    const syncedCount = state.vouchers.reduce(
+      (acc, v) => acc + (v.entries || []).filter(e => e.is_file_account).length,
+      0
+    );
+    if (el.fileAccountSub) {
+      el.fileAccountSub.textContent = `Applied to ${syncedCount} record${syncedCount === 1 ? '' : 's'} in this file`;
+    }
+
+    const isExactMatch = (state.knownMasters || []).some(
+      m => m.trim().toLowerCase() === currentLedger.trim().toLowerCase()
+    );
+
+    if (isExactMatch) {
+      el.fileAccountStatusRow.innerHTML = `
+        <span class="status-tag tag-existing">✔ Existing Tally Ledger</span>
+      `;
+      if (el.btnFileAccountToggleMode) {
+        el.btnFileAccountToggleMode.textContent = '+ Create as New Ledger';
+      }
+    } else {
+      const closest = getClosestExistingMaster(fa.raw_name || currentLedger, state.knownMasters);
+      let closestHtml = '';
+      if (closest && closest.score >= 40) {
+        closestHtml = `
+          <div class="closest-suggestion-bar">
+            <span class="spark">⚡ Most Relevant Tally Account:</span>
+            <button type="button" class="btn-use-match" id="btnUseFileAccountMatch" data-master="${closest.master}">
+              Use "${closest.master}" (${closest.score}%)
+            </button>
+          </div>
+        `;
+      }
+      el.fileAccountStatusRow.innerHTML = `
+        <span class="status-tag tag-new">🆕 New Ledger (will create in Tally)</span>
+        ${closestHtml}
+      `;
+      const btnUse = document.getElementById('btnUseFileAccountMatch');
+      if (btnUse) {
+        btnUse.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const chosen = btnUse.dataset.master;
+          applyFileAccountLedger(chosen, true);
+          showToast(`Applied "${chosen}" as the Tally Account for all ${syncedCount} records!`, 'success');
+        });
+      }
+      if (el.btnFileAccountToggleMode) {
+        el.btnFileAccountToggleMode.textContent = '🔍 Select Existing Ledger';
+      }
+    }
   }
 
   // ==========================================================================
@@ -710,6 +871,17 @@
       displayDate = `${v.date.substring(0, 4)}-${v.date.substring(4, 6)}-${v.date.substring(6, 8)}`;
     }
 
+    // Determine if this voucher can use Clean Single-Row Mode (1 file-account line + 1 counterparty line)
+    const fileAcctEntries = (v.entries || []).filter(e => e.is_file_account);
+    const isSimpleBankVoucher = (v.entries || []).length === 2 && fileAcctEntries.length === 1;
+    const isCompactMode = isSimpleBankVoucher && !v._showDoubleEntry;
+
+    const doubleEntryToggleHtml = isSimpleBankVoucher
+      ? `<button type="button" class="btn-toggle-double-entry" data-toggle-de="${index}" title="${isCompactMode ? 'Show both Dr & Cr lines (including bank account)' : 'Switch to clean 1-line view'}">
+           ${isCompactMode ? '👁 Double-Entry' : '✨ Clean View'}
+         </button>`
+      : '';
+
     card.innerHTML = `
       <div class="vcard-header">
         <div class="vcard-header-left">
@@ -721,6 +893,7 @@
           <input type="text" class="vcard-ref-input" value="${v.reference || ''}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
         </div>
         <div class="vcard-header-right">
+          ${doubleEntryToggleHtml}
           ${balanceHtml}
           <button class="btn-delete-voucher" title="Delete voucher" data-delete-v="${index}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -732,9 +905,9 @@
       </div>
 
       <div class="vcard-body">
-        <div class="vcard-meta-row single-field">
+        <div class="vcard-meta-row single-field compact-narration-row">
           <div class="meta-field full-width">
-            <label>NARRATION / REMARKS (From Document)</label>
+            <label>REMARKS / NARRATION</label>
             <input type="text" class="narration-input" value="${v.narration || ''}" placeholder="Transaction details, invoice number, party remarks..." data-field="narration">
           </div>
         </div>
@@ -742,8 +915,8 @@
         <table class="line-items-table">
           <thead>
             <tr>
-              <th style="width: 50%;">Ledger Account & Tally Mapping</th>
-              <th style="width: 20%;">Tally Group</th>
+              <th style="width: 50%;">${isCompactMode ? 'Party / Expense / Income Ledger' : 'Ledger Account & Tally Mapping'}</th>
+              <th style="width: 20%;">Category (Tally Group)</th>
               <th style="width: 11%;">Dr / Cr</th>
               <th style="width: 15%; text-align: right;">Amount (₹)</th>
               <th style="width: 4%;"></th>
@@ -759,15 +932,16 @@
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
-          <span>Add Entry Line</span>
+          <span>${isCompactMode ? 'Split Transaction (Add Line)' : 'Add Entry Line'}</span>
         </button>
       </div>
     `;
 
-    // Render Line Items
+    // Render Line Items (skip the redundant file-account row in clean mode)
     const tbody = card.querySelector('.line-items-body');
     v.entries.forEach((e, eIdx) => {
-      const row = createEntryRowElement(e, index, eIdx);
+      if (isCompactMode && e.is_file_account) return;
+      const row = createEntryRowElement(e, index, eIdx, isCompactMode);
       tbody.appendChild(row);
     });
 
@@ -777,7 +951,7 @@
     return card;
   }
 
-  function createEntryRowElement(entry, vIdx, eIdx) {
+  function createEntryRowElement(entry, vIdx, eIdx, isCompactMode = false) {
     const tr = document.createElement('tr');
     tr.dataset.vIndex = vIdx;
     tr.dataset.eIndex = eIdx;
@@ -803,8 +977,10 @@
     }
     const isNew = entry.create_as_new;
 
-    // Closest match from known masters
-    const closest = getClosestExistingMaster(rawName, state.knownMasters);
+    const isFileAccount = !!entry.is_file_account;
+
+    // Closest match from known masters (only for non-file-account counterparty lines)
+    const closest = isFileAccount ? null : getClosestExistingMaster(rawName, state.knownMasters);
 
     // Tally Groups
     const tallyGroups = [
@@ -826,7 +1002,9 @@
 
     // Group column display
     let groupColHtml = '';
-    if (isNew) {
+    if (isFileAccount) {
+      groupColHtml = `<span class="parent-group-pill" title="File-level Bank / Primary Account Group">${currentGroup}</span>`;
+    } else if (isNew) {
       const opts = tallyGroups.map(g => `<option value="${g}" ${g === currentGroup ? 'selected' : ''}>${g}</option>`).join('');
       groupColHtml = `
         <select class="parent-group-select" data-e-group="${eIdx}" title="Select Tally Group for this new ledger">
@@ -839,7 +1017,15 @@
 
     // Ledger column sub-bar
     let subBarHtml = '';
-    if (isNew) {
+    if (isFileAccount) {
+      subBarHtml = `
+        <div class="ledger-mode-bar mode-file-account">
+          <div class="mode-info">
+            <span class="status-tag tag-file-account">🏦 File Tally Account • Synced from top bar</span>
+          </div>
+        </div>
+      `;
+    } else if (isNew) {
       let closestChipHtml = '';
       if (closest && closest.score >= 40) {
         closestChipHtml = `
@@ -855,11 +1041,11 @@
       subBarHtml = `
         <div class="ledger-mode-bar mode-new">
           <div class="mode-info">
-            <span class="status-tag tag-new">🆕 New Ledger (will create in Tally)</span>
+            <span class="status-tag tag-new">🆕 New Ledger</span>
             ${closestChipHtml}
           </div>
           <button type="button" class="btn-toggle-mode" data-action="switch-to-existing" title="Select an existing ledger from your Tally Chart of Accounts">
-            🔍 Select Existing Ledger
+            🔍 Pick Existing
           </button>
         </div>
       `;
@@ -867,10 +1053,10 @@
       subBarHtml = `
         <div class="ledger-mode-bar mode-existing">
           <div class="mode-info">
-            <span class="status-tag tag-existing">✔ Existing Tally Ledger</span>
+            <span class="status-tag tag-existing">✔ Matched in Tally</span>
           </div>
           <button type="button" class="btn-toggle-mode" data-action="switch-to-new" title="Create this as a brand new ledger in Tally instead">
-            + Create as New Ledger
+            + Create New
           </button>
         </div>
       `;
@@ -879,8 +1065,9 @@
     tr.innerHTML = `
       <td>
         <div class="ledger-input-wrap">
-          <input type="text" class="line-ledger-input has-autocomplete" 
+          <input type="text" class="line-ledger-input ${isFileAccount ? 'file-account-synced-input' : 'has-autocomplete'}" 
                  value="${entry.ledger || ''}" 
+                 ${isFileAccount ? 'readonly title="Managed by the Tally Account for This File bar above"' : ''}
                  placeholder="${isNew ? 'Enter new ledger name...' : 'Type or search existing Tally master...'}" 
                  data-e-field="ledger">
           ${subBarHtml}
@@ -916,10 +1103,21 @@
     const crBtn = tr.querySelector('.drcr-btn.cr');
     const amtInput = tr.querySelector('.line-amount-input');
 
+    const syncHiddenFileAccount = () => {
+      if (!isCompactMode) return;
+      const v = state.vouchers[vIdx];
+      if (!v) return;
+      const hiddenBank = (v.entries || []).find(item => item.is_file_account);
+      if (hiddenBank) {
+        hiddenBank.amount = -entry.amount;
+      }
+    };
+
     drBtn.addEventListener('click', () => {
       drBtn.classList.add('active');
       crBtn.classList.remove('active');
       entry.amount = -Math.abs(parseFloat(amtInput.value) || 0.0);
+      syncHiddenFileAccount();
       recalculateVouchers();
       updateVoucherCardUI(vIdx);
     });
@@ -928,6 +1126,7 @@
       crBtn.classList.add('active');
       drBtn.classList.remove('active');
       entry.amount = Math.abs(parseFloat(amtInput.value) || 0.0);
+      syncHiddenFileAccount();
       recalculateVouchers();
       updateVoucherCardUI(vIdx);
     });
@@ -936,29 +1135,39 @@
       const val = parseFloat(e.target.value) || 0.0;
       const isCurrentlyDr = drBtn.classList.contains('active');
       entry.amount = isCurrentlyDr ? -Math.abs(val) : Math.abs(val);
+      syncHiddenFileAccount();
       recalculateVouchers();
       updateVoucherCardUI(vIdx);
     });
 
     // Ledger Autocomplete & Input
     const ledgerInput = tr.querySelector('.line-ledger-input');
-    ledgerInput.addEventListener('input', (e) => {
-      entry.ledger = e.target.value;
-      showAutocomplete(ledgerInput, state.knownMasters, (chosen) => {
-        entry.ledger = chosen;
-        entry.create_as_new = false;
-        entry.is_matched = true;
-        entry.matched_master = chosen;
-        ledgerInput.value = chosen;
+    if (isFileAccount) {
+      ledgerInput.addEventListener('click', () => {
+        if (el.fileAccountInput) {
+          el.fileAccountInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.fileAccountInput.focus();
+        }
+      });
+    } else {
+      ledgerInput.addEventListener('input', (e) => {
+        entry.ledger = e.target.value;
+        showAutocomplete(ledgerInput, state.knownMasters, (chosen) => {
+          entry.ledger = chosen;
+          entry.create_as_new = false;
+          entry.is_matched = true;
+          entry.matched_master = chosen;
+          ledgerInput.value = chosen;
+          recalculateVouchers();
+          renderVouchers();
+          showToast(`Selected Tally Master: "${chosen}"`, 'info');
+        });
+      });
+      ledgerInput.addEventListener('change', () => {
         recalculateVouchers();
         renderVouchers();
-        showToast(`Selected Tally Master: "${chosen}"`, 'info');
       });
-    });
-    ledgerInput.addEventListener('change', () => {
-      recalculateVouchers();
-      renderVouchers();
-    });
+    }
 
     // Closest Match Button
     const btnUseMatch = tr.querySelector('.btn-use-match');
@@ -1074,6 +1283,15 @@
       renderVouchers();
     });
 
+    // Toggle Clean View / Double-Entry View
+    const toggleDeBtn = card.querySelector('.btn-toggle-double-entry');
+    if (toggleDeBtn) {
+      toggleDeBtn.addEventListener('click', () => {
+        v._showDoubleEntry = !v._showDoubleEntry;
+        renderVouchers();
+      });
+    }
+
     // Balance Fix Button
     const fixBtn = card.querySelector('.btn-fix-balance');
     if (fixBtn) {
@@ -1171,13 +1389,39 @@
     showToast('New voucher draft created.', 'info');
   }
 
-  function exportVouchersJson() {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state.vouchers, null, 2));
-    const dlAnchor = document.createElement('a');
-    dlAnchor.setAttribute('href', dataStr);
-    dlAnchor.setAttribute('download', `tally_vouchers_${Date.now()}.json`);
-    dlAnchor.click();
-    showToast('Vouchers exported as JSON.', 'success');
+  async function exportVouchersExcel() {
+    if (!state.vouchers.length) {
+      showToast('No vouchers available to export.', 'error');
+      return;
+    }
+    try {
+      const res = await fetch('/api/export/excel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vouchers: state.vouchers,
+          filename: state.currentFilename || 'tally_vouchers',
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to export Excel file.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const dlAnchor = document.createElement('a');
+      const base = (state.currentFilename || 'tally_vouchers').replace(/\.[^/.]+$/, '');
+      dlAnchor.href = url;
+      dlAnchor.download = `${base}_tally_vouchers.xlsx`;
+      document.body.appendChild(dlAnchor);
+      dlAnchor.click();
+      dlAnchor.remove();
+      URL.revokeObjectURL(url);
+      showToast('Vouchers exported as Excel (.xlsx)!', 'success');
+    } catch (err) {
+      showToast(`Excel export error: ${err.message}`, 'error');
+    }
   }
 
   // ==========================================================================

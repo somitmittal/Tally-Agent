@@ -8,19 +8,22 @@ Provides REST APIs for document upload, AI parsing, review staging, and Tally vo
 import base64
 from http import HTTPStatus
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import mimetypes
 import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import threading
 import traceback
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
-# Ensure workspace root is in sys.path
-WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
+# Resolve bundle root (supports both source execution and PyInstaller frozen binary)
+IS_FROZEN = getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+WORKSPACE_ROOT = Path(sys._MEIPASS) if IS_FROZEN else Path(__file__).resolve().parent.parent
 if str(WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT))
 
@@ -37,7 +40,11 @@ from pipeline import (
 )
 from tally_client import TallyClient
 
-UPLOAD_DIR = WORKSPACE_ROOT / ".web_uploads"
+if IS_FROZEN:
+    _app_data_base = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
+    UPLOAD_DIR = _app_data_base / "TallyBridgeAI" / "uploads"
+else:
+    UPLOAD_DIR = WORKSPACE_ROOT / ".web_uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 SAMPLE_DIR = WORKSPACE_ROOT / "sample_data"
 
@@ -45,10 +52,22 @@ SAMPLE_DIR = WORKSPACE_ROOT / "sample_data"
 _mock_server_instance: Optional[MockTallyServer] = None
 _tally_host: str = "http://127.0.0.1"
 _tally_port: int = 9000
-_use_in_process_mock: bool = True
+_use_in_process_mock: bool = False
 
-# Install in-process mock by default so testing is instantaneous out-of-the-box
-install_in_process_mock()
+
+def _init_tally_mode():
+    """Prefer live Tally on port 9000 if reachable; otherwise enable in-process mock."""
+    global _use_in_process_mock
+    live_client = TallyClient(host=_tally_host, port=_tally_port)
+    if live_client.is_connected(timeout=1):
+        _use_in_process_mock = False
+        uninstall_in_process_mock()
+    else:
+        _use_in_process_mock = True
+        install_in_process_mock()
+
+
+_init_tally_mode()
 
 
 def get_tally_client(company: Optional[str] = None) -> TallyClient:
@@ -57,6 +76,7 @@ def get_tally_client(company: Optional[str] = None) -> TallyClient:
 
 def check_tally_status() -> Dict[str, Any]:
     global _mock_server_instance, _use_in_process_mock
+    is_mock = _use_in_process_mock or (_mock_server_instance is not None)
     client = get_tally_client()
     online = client.is_connected(timeout=1)
     company_info = {}
@@ -69,14 +89,18 @@ def check_tally_status() -> Dict[str, Any]:
         except Exception:
             pass
 
+    if is_mock and not masters:
+        masters = sorted(list(_mock_masters))
+
     return {
         "online": online,
-        "is_mock": _use_in_process_mock or (_mock_server_instance is not None),
+        "is_mock": is_mock,
+        "company_open": bool(company_info.get("name")) or is_mock,
         "endpoint": f"{_tally_host}:{_tally_port}",
-        "company": company_info.get("name") or "Primary Company",
+        "company": company_info.get("name") or ("Mock Company" if is_mock else "No Company Open"),
         "financial_year": company_info.get("year") or "",
         "masters_count": len(masters),
-        "masters": sorted(masters) if masters else sorted(list(_mock_masters)),
+        "masters": sorted(masters),
     }
 
 
@@ -132,9 +156,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._handle_get_samples()
 
         if path == "/api/masters":
+            is_mock = _use_in_process_mock or (_mock_server_instance is not None)
             client = get_tally_client()
-            masters = client.fetch_master_ledgers() or sorted(list(_mock_masters))
-            return self._send_json({"success": True, "masters": masters})
+            try:
+                masters = client.fetch_master_ledgers() or []
+            except Exception:
+                masters = []
+            if is_mock and not masters:
+                masters = list(_mock_masters)
+            return self._send_json({"success": True, "masters": sorted(masters)})
 
         # Fallback 404
         self.send_response(404)
@@ -170,6 +200,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         if path == "/api/create_ledger":
             return self._handle_create_ledger(body)
+
+        if path == "/api/export/excel":
+            return self._handle_export_excel(body)
 
         self.send_response(404)
         self.end_headers()
@@ -262,11 +295,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 f"Unsupported format '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}"
             )
 
+        is_mock = _use_in_process_mock or (_mock_server_instance is not None)
+        tally_ledgers: List[str] = []
         try:
             # 1. Fetch current Tally master ledgers
             client = get_tally_client()
-            tally_ledgers = client.fetch_master_ledgers() or list(_mock_masters)
+            tally_ledgers = client.fetch_master_ledgers() or []
         except Exception:
+            tally_ledgers = []
+        if is_mock and not tally_ledgers:
             tally_ledgers = list(_mock_masters)
 
         # 2. Extract with AI Parser
@@ -284,7 +321,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not raw_vouchers:
             return self._send_error("No financial transactions or vouchers could be extracted from this document.")
 
-        # 3. Match against Tally Masters
+        # 3. Match against Tally Masters (resolving 1 primary Tally account for the whole file)
+        file_account = UniversalAIParser.resolve_file_account(raw_vouchers, tally_ledgers)
         matched_vouchers = UniversalAIParser.match_ledgers(raw_vouchers, tally_ledgers)
 
         # Sort chronologically
@@ -354,6 +392,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "new_ledgers_count": len(new_ledgers_seen),
             },
             "vouchers": matched_vouchers,
+            "file_account": file_account,
             "known_masters": sorted(tally_ledgers),
         })
 
@@ -390,6 +429,101 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "vouchers": validated,
         })
 
+    def _handle_export_excel(self, body: Dict):
+        vouchers = body.get("vouchers", [])
+        if not vouchers:
+            return self._send_error("No vouchers provided to export.", status=400)
+
+        try:
+            import openpyxl
+            from openpyxl.styles import Alignment, Font, PatternFill
+        except ImportError:
+            return self._send_error("openpyxl is required for Excel export.", status=500)
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Tally Vouchers"
+
+        headers = [
+            "Voucher #",
+            "Date",
+            "Voucher Type",
+            "Reference",
+            "Ledger Account",
+            "Tally Group",
+            "Dr / Cr",
+            "Debit (INR)",
+            "Credit (INR)",
+            "Narration / Remarks",
+            "Balance Status",
+        ]
+        ws.append(headers)
+
+        header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+        header_font = Font(bold=True, color="FFFFFF")
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center" if col_idx in (1, 2, 3, 7, 11) else "left")
+
+        for idx, v in enumerate(vouchers, 1):
+            raw_date = str(v.get("date") or "")
+            if len(raw_date) == 8 and raw_date.isdigit():
+                fmt_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
+            else:
+                fmt_date = raw_date
+            v_type = v.get("voucher_type", "")
+            ref = v.get("reference", "")
+            narration = v.get("narration", "")
+            bal_status = "Balanced" if validate_voucher_balance(v) else "Unbalanced"
+
+            for entry in v.get("entries", []):
+                amt = float(entry.get("amount") or 0.0)
+                is_dr = amt < 0
+                abs_amt = round(abs(amt), 2)
+                ws.append([
+                    idx,
+                    fmt_date,
+                    v_type,
+                    ref,
+                    entry.get("ledger", ""),
+                    entry.get("parent_group", ""),
+                    "Dr" if is_dr else "Cr",
+                    abs_amt if is_dr else 0.0,
+                    abs_amt if not is_dr else 0.0,
+                    narration,
+                    bal_status,
+                ])
+                row_num = ws.max_row
+                ws.cell(row=row_num, column=8).number_format = "#,##0.00"
+                ws.cell(row=row_num, column=9).number_format = "#,##0.00"
+
+        ws.freeze_panes = "A2"
+        for col in ws.columns:
+            max_len = max((len(str(cell.value or "")) for cell in col), default=10)
+            ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 3, 12), 45)
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        xlsx_bytes = buf.getvalue()
+
+        base_name = Path(body.get("filename") or "tally_vouchers").stem
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", base_name).strip("_") or "tally_vouchers"
+
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.send_header(
+            "Content-Disposition",
+            f'attachment; filename="{safe_name}_tally_vouchers.xlsx"',
+        )
+        self.send_header("Content-Length", str(len(xlsx_bytes)))
+        self.end_headers()
+        self.wfile.write(xlsx_bytes)
+
     def _handle_push_to_tally(self, body: Dict):
         vouchers = body.get("vouchers", [])
         if not vouchers:
@@ -398,7 +532,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         push_as_optional = body.get("is_optional", True)
         auto_create = body.get("auto_create_masters", True)
         edu_mode = body.get("edu_mode", False)
-        company_name = body.get("company_name", "").strip() or None
+        company_name = (body.get("company_name") or "").strip()
+        if company_name in ("", "No Company Open", "Mock Company", "Primary Company"):
+            company_name = None
 
         client = get_tally_client(company=company_name)
 
@@ -415,6 +551,12 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             active_masters = set(client.fetch_master_ledgers())
         except Exception:
             active_masters = set(_mock_masters)
+
+        if not _use_in_process_mock and not company_info.get("name") and not company_name:
+            return self._send_error(
+                "Tally is reachable on port 9000, but no company is open in TallyPrime. "
+                "Please open/select a company in TallyPrime and try again."
+            )
 
         company_year = company_info.get("year")
 

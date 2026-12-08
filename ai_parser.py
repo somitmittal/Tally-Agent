@@ -234,8 +234,7 @@ class UniversalAIParser:
         desc_kws = ["description", "particulars", "narration", "remarks", "details", "party"]
         amt_kws = ["debit", "credit", "withdrawal", "deposit", "amount", "balance", "dr", "cr", "dr.", "cr."]
 
-        if ext in [".csv", ".tsv"]:
-            delimiter = "\t" if ext == ".tsv" else ","
+        if ext in [".csv", ".tsv", ".txt"]:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 lines = f.read().splitlines()
 
@@ -249,8 +248,17 @@ class UniversalAIParser:
                     header_idx = i
                     break
 
+            sample_line = lines[header_idx] if header_idx < len(lines) else ""
+            if ext == ".tsv" or "\t" in sample_line:
+                delimiter = "\t"
+            elif "|" in sample_line:
+                delimiter = "|"
+            else:
+                delimiter = ","
+
             table_str = "\n".join(lines[header_idx:])
             df = pd.read_csv(io.StringIO(table_str), sep=delimiter, on_bad_lines="skip")
+            df.columns = [str(c).strip() for c in df.columns]
             df = df.dropna(how="all")
             return df.to_json(orient="records", date_format="iso")
 
@@ -555,9 +563,11 @@ class UniversalAIParser:
                 break
 
         if response is None:
-            if ext in [".xlsx", ".xls", ".csv", ".tsv"]:
-                print(f"[*] Notice: LLM API returned rate limit/credit error. Using high-precision deterministic tabular banking parser...")
-                return self._fallback_parse_tabular(path, ext)
+            if ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
+                print(f"[*] Notice: LLM API unavailable ({last_error}). Using high-precision deterministic tabular banking parser...")
+                tab_vouchers = self._fallback_parse_tabular(path, ext)
+                if tab_vouchers:
+                    return tab_vouchers
             elif ext == ".pdf":
                 pdf_vouchers = self._fallback_parse_pdf_text(path, max_pages=max_pdf_pages, password=pdf_password)
                 if pdf_vouchers:
@@ -1453,12 +1463,120 @@ class UniversalAIParser:
         return best_cand, best_score
 
     @classmethod
+    def resolve_file_account(
+        cls, vouchers: List[Dict], tally_masters: List[str], threshold: int = 80
+    ) -> Optional[Dict]:
+        """
+        Identify the single primary/statement Tally account for an entire ingested file
+        (e.g., the Bank Account in a bank statement) and match it once against Tally masters.
+        Returns None if the file has no shared primary account (e.g. mixed standalone invoices).
+        """
+        if not vouchers:
+            return None
+
+        bank_keywords = (
+            "bank", "hdfc", "sbi", "state bank", "icici", "axis", "kotak",
+            "pnb", "punjab national", "baroda", "canara", "union bank",
+            "indusind", "current a/c", "savings a/c",
+        )
+        non_bank_noise = ("card", "bill", "billpay", "emi", "fee", "tax", "charge", "loan", "transaction")
+
+        def _is_bank_like(name: str) -> bool:
+            low = name.lower().strip()
+            return any(k in low for k in bank_keywords) and not any(k in low for k in non_bank_noise)
+
+        counts: Dict[str, int] = {}
+        display_names: Dict[str, str] = {}
+        for v in vouchers:
+            seen_in_voucher = set()
+            for entry in v.get("entries", []):
+                raw = (entry.get("raw_ledger_name") or entry.get("ledger") or "").strip()
+                if not raw:
+                    continue
+                low = raw.lower()
+                if low in seen_in_voucher or low == "bank transaction":
+                    continue
+                seen_in_voucher.add(low)
+                counts[low] = counts.get(low, 0) + 1
+                display_names.setdefault(low, raw)
+
+        if not counts:
+            return None
+
+        total_v = len(vouchers)
+        best_low = None
+        best_rank = (-1, -1)
+
+        for low, cnt in counts.items():
+            is_bank = _is_bank_like(low)
+            if total_v == 1:
+                if not is_bank:
+                    continue
+            else:
+                if cnt < max(2, int(total_v * 0.5)) and not (is_bank and cnt >= 1):
+                    continue
+                if cnt < max(1, int(total_v * 0.5)):
+                    continue
+            rank = (1 if is_bank else 0, cnt)
+            if rank > best_rank:
+                best_rank = rank
+                best_low = low
+
+        if not best_low:
+            return None
+
+        raw_account = display_names[best_low]
+        if tally_masters:
+            matched_ledger, score = cls._fuzzy_match_single(raw_account, tally_masters)
+            if score >= threshold:
+                return {
+                    "raw_name": raw_account,
+                    "ledger": matched_ledger,
+                    "is_matched": True,
+                    "matched_master": matched_ledger,
+                    "suggested_master": None,
+                    "match_score": score,
+                }
+            return {
+                "raw_name": raw_account,
+                "ledger": raw_account,
+                "is_matched": False,
+                "matched_master": None,
+                "suggested_master": matched_ledger if score >= 40 else None,
+                "match_score": score,
+            }
+
+        return {
+            "raw_name": raw_account,
+            "ledger": raw_account,
+            "is_matched": False,
+            "matched_master": None,
+            "suggested_master": None,
+            "match_score": 0,
+        }
+
+    @classmethod
     def match_ledgers(
         cls, vouchers: List[Dict], tally_masters: List[str], threshold: int = 80
     ) -> List[Dict]:
+        file_acct = cls.resolve_file_account(vouchers, tally_masters, threshold=threshold)
+        file_acct_raw_low = file_acct["raw_name"].lower().strip() if file_acct else None
+
         for v in vouchers:
             for entry in v["entries"]:
                 raw_name = entry.get("raw_ledger_name") or entry.get("ledger", "")
+                if file_acct and raw_name.lower().strip() == file_acct_raw_low:
+                    entry["is_file_account"] = True
+                    entry["ledger"] = file_acct["ledger"]
+                    entry["is_matched"] = file_acct["is_matched"]
+                    entry["matched_master"] = file_acct["matched_master"]
+                    entry["suggested_master"] = None
+                    entry["match_score"] = file_acct["match_score"]
+                    entry["confidence"] = file_acct["match_score"] if tally_masters else 100
+                    entry["needs_review"] = not file_acct["is_matched"] if tally_masters else False
+                    continue
+
+                entry["is_file_account"] = False
                 if tally_masters:
                     matched_ledger, score = cls._fuzzy_match_single(
                         raw_name, tally_masters

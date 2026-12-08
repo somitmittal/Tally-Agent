@@ -2381,3 +2381,165 @@ body {
   border-color: #CBD5E1;
   color: #B45309;
 }
+
+/* ==========================================================================
+   FILE-LEVEL TALLY ACCOUNT BAR (1 ACCOUNT PER FILE)
+   ========================================================================== */
+.file-account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(16, 185, 129, 0.05));
+  border: 1px solid rgba(99, 102, 241, 0.25);
+  border-radius: var(--radius-lg);
+  padding: 14px 20px;
+  margin-bottom: 16px;
+}
+
+.file-account-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-account-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.file-account-label-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-account-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--accent-primary);
+}
+
+.file-account-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.file-account-control {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  max-width: 640px;
+  min-width: 280px;
+}
+
+.file-account-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.file-account-input {
+  width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  color: var(--text-main);
+  font-size: 0.9rem;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.file-account-input:focus {
+  border-color: var(--accent-primary);
+}
+
+.file-account-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-account-synced-input {
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.status-tag.tag-file-account {
+  color: #A5B4FC;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .file-account-bar {
+  background: linear-gradient(135deg, #EEF2FF, #ECFDF5);
+  border-color: #C7D2FE;
+}
+
+:root[data-theme="light"] .file-account-input {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+  color: #0F172A;
+}
+
+:root[data-theme="light"] .status-tag.tag-file-account {
+  color: #3730A3;
+  background: #E0E7FF;
+  border-color: #C7D2FE;
+}
+
+.btn-toggle-double-entry {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.btn-toggle-double-entry:hover {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: rgba(99, 102, 241, 0.35);
+  color: var(--text-main);
+}
+
+:root[data-theme="light"] .btn-toggle-double-entry {
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+  color: #475569;
+}
+
+:root[data-theme="light"] .btn-toggle-double-entry:hover {
+  background: #EEF2FF;
+  border-color: #C7D2FE;
+  color: #3730A3;
+}
+
+.compact-narration-row {
+  margin-bottom: 10px;
+}
+
+.compact-narration-row .narration-input {
+  font-size: 0.82rem;
+  padding: 6px 10px;
+  opacity: 0.9;
+}
+
+.status-dot.warning {
+  background: #F59E0B;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
