@@ -104,7 +104,7 @@ def check_tally_status() -> Dict[str, Any]:
     }
 
 
-MAX_POST_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_POST_BYTES = 200 * 1024 * 1024  # 200 MB
 
 
 def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
@@ -201,7 +201,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if content_length < 0:
             return self._send_error("Invalid Content-Length", status=400)
         if content_length > MAX_POST_BYTES:
-            return self._send_error("Request body too large (max 50 MB)", status=413)
+            return self._send_error("Request body too large (max 200 MB)", status=413)
         post_data = self.rfile.read(content_length)
 
         try:
