@@ -86,6 +86,25 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: TallyBridge AI v__VERSION__
-          releaseBody: "Windows desktop installer (NSIS .exe) with built-in TallyPrime XML bridge & offline OCR."
+          releaseBody: "Windows desktop installer (NSIS .exe) with built-in TallyPrime XML bridge, offline OCR, and Hybrid Classical (Ed25519) + Post-Quantum (FIPS 204 ML-DSA-65) signatures."
           releaseDraft: false
           prerelease: false
+
+      - name: Hybrid PQC (ML-DSA-65) sign & verify Windows installer
+        shell: pwsh
+        run: |
+          pip install dilithium-py
+          python scripts/pqc_sign.py keygen --out-dir pqc_keys
+          $pk = Get-Content "pqc_keys/pqc_mldsa65.pub" -Raw
+          $sk = Get-Content "pqc_keys/pqc_mldsa65.key" -Raw
+          $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          python scripts/pqc_sign.py sign --files $exe.FullName "dist/tallybridge-server.exe" --sk-b64 $sk --pk-b64 $pk --out pqc-manifest.json
+          Remove-Item -Recurse -Force pqc_keys
+
+      - name: Upload PQC manifest to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = gh release view --repo ${{ github.repository }} --json tagName -q .tagName
+          gh release upload $tag pqc-manifest.json --clobber --repo ${{ github.repository }}
