@@ -44,7 +44,7 @@
       "endpoints": [
         "https://github.com/somitmittal/Tally-Agent/releases/latest/download/latest.json"
       ],
-      "pubkey": ""
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkxRjNDRDdBQjU4MENBMkQKUldRdHlvQzFlczN6a1VwSTVJdXJLV3dZQ1BIbWt6eXJvVHBOM0l3Rlh4dVRaWGRrWEVqdzh5TGgK"
     }
   }
 }
