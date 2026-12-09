@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=2.5">
+  <link rel="stylesheet" href="/static/css/style.css?v=3.2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -53,19 +53,10 @@
           <div class="status-info">
             <div class="status-headline">
               <span class="status-name" id="statusEndpoint">Tally: Offline</span>
-              <span class="mock-tag" id="mockTag">MOCK</span>
             </div>
             <span class="company-name" id="statusCompany">Company: Disconnected</span>
           </div>
         </div>
-
-        <button class="btn-toggle-mock" id="btnToggleMock" title="Toggle Mock Tally Server for offline testing">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
-            <line x1="12" y1="2" x2="12" y2="12"></line>
-          </svg>
-          <span id="mockToggleText">Mock: ON</span>
-        </button>
 
         <button class="btn-theme-toggle" id="btnThemeToggle" title="Toggle Light / Dark mode">
           <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -84,20 +75,125 @@
           </svg>
           <span id="themeToggleText">Light</span>
         </button>
+
+        <!-- Signed-In User Profile Menu -->
+        <div class="user-menu-wrap hidden" id="userMenuWrap">
+          <button type="button" class="user-profile-pill" id="userProfilePill" aria-haspopup="true" aria-expanded="false" title="Account & History">
+            <img class="user-avatar hidden" id="userAvatar" alt="User avatar" referrerpolicy="no-referrer">
+            <span class="user-avatar-fallback" id="userAvatarFallback">U</span>
+            <div class="user-meta">
+              <span class="user-name" id="userNameLabel">User</span>
+              <span class="user-email" id="userEmailLabel"></span>
+            </div>
+            <svg class="user-menu-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div class="user-dropdown hidden" id="userProfileDropdown" role="menu">
+            <div class="user-dropdown-header">
+              <img class="user-dropdown-avatar hidden" id="dropdownAvatar" alt="User avatar" referrerpolicy="no-referrer">
+              <span class="user-dropdown-avatar-fallback" id="dropdownAvatarFallback">U</span>
+              <div class="user-dropdown-identity">
+                <span class="user-dropdown-name" id="dropdownUserName">User</span>
+                <span class="user-dropdown-email" id="dropdownUserEmail"></span>
+              </div>
+            </div>
+            <div class="user-dropdown-divider"></div>
+            <button type="button" class="user-dropdown-item" id="btnMenuProfile" role="menuitem">
+              <span class="dropdown-item-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+              </span>
+              <span class="dropdown-item-text">
+                <span class="dropdown-item-title">Profile</span>
+                <span class="dropdown-item-sub">Google account details</span>
+              </span>
+            </button>
+            <button type="button" class="user-dropdown-item" id="btnMenuHistory" role="menuitem">
+              <span class="dropdown-item-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+              </span>
+              <span class="dropdown-item-text">
+                <span class="dropdown-item-title">History</span>
+                <span class="dropdown-item-sub">Day-wise processed files</span>
+              </span>
+            </button>
+            <div class="user-dropdown-divider"></div>
+            <button type="button" class="user-dropdown-item danger" id="btnLogout" role="menuitem">
+              <span class="dropdown-item-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                  <polyline points="16 17 21 12 16 7"></polyline>
+                  <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+              </span>
+              <span class="dropdown-item-text">
+                <span class="dropdown-item-title">Sign out</span>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
     <!-- MAIN WORKSPACE -->
     <main class="main-content">
+
+      <!-- ==============================================
+           STEP 0: GOOGLE SIGN-IN GATE
+           ============================================== -->
+      <section class="view-panel auth-gate-panel" id="viewAuth">
+        <div class="auth-card">
+          <div class="auth-card-badge">
+            <span class="sparkle">🔐</span> Workspace Authentication Required
+          </div>
+          <h1 class="auth-title">Sign in to TallyBridge AI</h1>
+          <p class="auth-desc">
+            Authenticate with your Google account before uploading bank statements, invoices, or posting vouchers to Tally Prime.
+          </p>
+
+          <div class="auth-highlights">
+            <div class="auth-highlight-item">
+              <span class="hl-icon">⚡</span>
+              <span>Offline Local Document &amp; PDF Extraction</span>
+            </div>
+            <div class="auth-highlight-item">
+              <span class="hl-icon">🛡️</span>
+              <span>Audit-Safe Optional Vouchers by Default</span>
+            </div>
+            <div class="auth-highlight-item">
+              <span class="hl-icon">🔄</span>
+              <span>Live Tally XML Gateway Sync</span>
+            </div>
+          </div>
+
+          <div class="auth-actions-box">
+            <div id="authErrorBanner" class="auth-error-banner hidden"></div>
+
+            <a href="/api/auth/google/login" id="btnGoogleSignIn" class="btn-google-signin" style="text-decoration: none;">
+              <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+              </svg>
+              <span>Sign in with Google</span>
+            </a>
+          </div>
+        </div>
+      </section>
       
       <!-- ==============================================
            STEP 1: UPLOAD & EXTRACTION SCREEN
            ============================================== -->
-      <section class="view-panel" id="viewUpload">
+      <section class="view-panel hidden" id="viewUpload">
         <div class="hero-header">
-          <div class="hero-pill">
-            <span class="sparkle">✨</span> Universal AI Accounting Parser
-          </div>
           <h1 class="hero-title">Transform Documents into Verified Tally Vouchers</h1>
           <p class="hero-desc">
             Upload any bank statement, vendor invoice, or scan. We'll automatically extract double-entry transactions, match ledgers against your Tally chart of accounts, and let you create optional vouchers with 100% audit control.
@@ -106,17 +202,17 @@
 
         <!-- ENGINE SELECTOR -->
         <div class="engine-selector-container">
-          <span class="engine-selector-label">OCR & AI Processing Engine:</span>
+          <span class="engine-selector-label">Processing Mode:</span>
           <div class="engine-selector-pills">
             <button type="button" class="engine-pill active" data-engine="baidu" id="engineBtnBaidu" title="100% Offline, instantaneous on CPU, privacy-first">
               <span class="pill-icon">⚡</span>
-              <span class="pill-title">Baidu PP-OCRv4</span>
-              <span class="pill-badge offline">100% OFFLINE</span>
+              <span class="pill-title">Local</span>
+              <span class="pill-badge offline">OFFLINE</span>
             </button>
-            <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud Multimodal Vision LLM (OpenRouter / OpenAI)">
+            <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud Multimodal AI Processing">
               <span class="pill-icon">☁️</span>
-              <span class="pill-title">Multimodal Cloud LLM</span>
-              <span class="pill-badge cloud">OPENROUTER</span>
+              <span class="pill-title">Cloud</span>
+              <span class="pill-badge cloud">AI</span>
             </button>
           </div>
         </div>
@@ -161,17 +257,6 @@
               </label>
             </div>
           </details>
-        </div>
-
-        <!-- QUICK SAMPLE STARTERS -->
-        <div class="samples-section">
-          <div class="section-title-row">
-            <span class="sample-title-icon">⚡</span>
-            <h3>Or test instantly with verified sample documents:</h3>
-          </div>
-          <div class="sample-cards-grid" id="sampleCardsContainer">
-            <!-- Populated via JS -->
-          </div>
         </div>
       </section>
 
@@ -234,7 +319,7 @@
               <span class="meta-label">DOCUMENT</span>
               <span class="meta-filename" id="currentDocFilename">bank_statement.pdf</span>
             </div>
-            <span class="engine-badge-hud" id="hudEngineBadge">⚡ Baidu PP-OCRv4</span>
+            <span class="engine-badge-hud" id="hudEngineBadge">⚡ Local</span>
           </div>
 
           <!-- METRICS HUD -->
@@ -453,6 +538,105 @@
         </div>
       </div>
 
+      <!-- ==============================================
+           FULL-SCREEN VIEW: USER PROFILE
+           ============================================== -->
+      <section class="view-panel hidden" id="viewProfile">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <button type="button" class="btn-back" id="btnBackFromProfile">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+              <span>Back to Workspace</span>
+            </button>
+            <div class="fullpage-title-block">
+              <h1>Google Profile & Account</h1>
+              <p>Identity & authentication details synced from your Google sign-in</p>
+            </div>
+          </div>
+        </div>
+        <div class="fullpage-card" id="profilePageBody">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+
+      <!-- ==============================================
+           FULL-SCREEN VIEW: DOCUMENT PROCESSING HISTORY
+           ============================================== -->
+      <section class="view-panel hidden" id="viewHistory">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <button type="button" class="btn-back" id="btnBackFromHistory">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+              <span>Back to Workspace</span>
+            </button>
+            <div class="fullpage-title-block">
+              <h1>Document Processing History</h1>
+              <p>Day-wise audit log of all files ingested and segregated by format</p>
+            </div>
+          </div>
+          <div class="fullpage-header-right">
+            <button type="button" class="btn-secondary" id="btnClearHistory">Clear History</button>
+          </div>
+        </div>
+
+        <div class="history-summary-strip">
+          <div class="history-stat-card">
+            <span class="history-stat-label">TOTAL FILES</span>
+            <span class="history-stat-val" id="histStatAll">0</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">PDF STATEMENTS</span>
+            <span class="history-stat-val" id="histStatPdf">0</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">IMAGES / SCANS</span>
+            <span class="history-stat-val" id="histStatImage">0</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">EXCEL SHEETS</span>
+            <span class="history-stat-val" id="histStatExcel">0</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">CSV FILES</span>
+            <span class="history-stat-val" id="histStatCsv">0</span>
+          </div>
+        </div>
+
+        <div class="fullpage-card history-table-card">
+          <div class="history-filter-tabs fullpage-tabs" id="historyTypeTabs">
+            <button type="button" class="filter-tab active" data-ftype="all">All (<span id="histCountAll">0</span>)</button>
+            <button type="button" class="filter-tab" data-ftype="pdf">PDF (<span id="histCountPdf">0</span>)</button>
+            <button type="button" class="filter-tab" data-ftype="image">Images (<span id="histCountImage">0</span>)</button>
+            <button type="button" class="filter-tab" data-ftype="excel">Excel (<span id="histCountExcel">0</span>)</button>
+            <button type="button" class="filter-tab" data-ftype="csv">CSV (<span id="histCountCsv">0</span>)</button>
+          </div>
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Type</th>
+                  <th>Vouchers</th>
+                  <th>Total Amount</th>
+                  <th>Engine</th>
+                  <th>Tally Account</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- TOAST NOTIFICATION CONTAINER -->
@@ -462,6 +646,6 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=2.5"></script>
+  <script src="/static/js/app.js?v=3.3"></script>
 </body>
 </html>

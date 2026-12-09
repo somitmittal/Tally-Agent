@@ -6,7 +6,10 @@ Provides REST APIs for document upload, AI parsing, review staging, and Tally vo
 """
 
 import base64
+import hashlib
+import hmac
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -14,12 +17,17 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import secrets
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, urlencode, urlparse
+from urllib.request import Request, urlopen
+import webbrowser
 
 # Resolve bundle root (supports both source execution and PyInstaller frozen binary)
 IS_FROZEN = getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
@@ -39,6 +47,12 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(WORKSPACE_ROOT / ".env")
+except Exception:
+    pass
 
 if IS_FROZEN:
     _app_data_base = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
@@ -105,6 +119,297 @@ def check_tally_status() -> Dict[str, Any]:
 
 
 MAX_POST_BYTES = 200 * 1024 * 1024  # 200 MB
+SESSION_COOKIE_NAME = "tallybridge_session"
+SESSION_TTL_SECONDS = 7 * 24 * 3600  # 7 days
+_AUTH_CONFIG_PATH = UPLOAD_DIR / "auth_config.json"
+_SESSION_SECRET_PATH = UPLOAD_DIR / ".session_secret"
+
+
+def _get_session_secret() -> bytes:
+    env_secret = os.environ.get("TALLYBRIDGE_SESSION_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+    if _SESSION_SECRET_PATH.is_file():
+        try:
+            return _SESSION_SECRET_PATH.read_text(encoding="utf-8").strip().encode("utf-8")
+        except Exception:
+            pass
+    new_secret = secrets.token_hex(32)
+    try:
+        _SESSION_SECRET_PATH.write_text(new_secret, encoding="utf-8")
+    except Exception:
+        pass
+    return new_secret.encode("utf-8")
+
+
+_SESSION_SECRET = _get_session_secret()
+_REVOKED_TOKENS: set = set()
+_OAUTH_STATES: Dict[str, Dict[str, Any]] = {}
+_PENDING_DESKTOP_LOGINS: Dict[str, Dict[str, Any]] = {}
+
+
+def _get_google_oauth_creds(flow: str = "web") -> tuple:
+    """
+    Resolve Google OAuth Client ID and Secret for either 'web' (browser) or 'desktop' (Tauri).
+    Checks flow-specific env vars first, then falls back to GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET.
+    """
+    if flow == "desktop":
+        cid = os.environ.get("GOOGLE_DESKTOP_CLIENT_ID", "").strip() or _get_google_client_id()
+        csec = os.environ.get("GOOGLE_DESKTOP_CLIENT_SECRET", "").strip() or os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+    else:
+        cid = os.environ.get("GOOGLE_WEB_CLIENT_ID", "").strip() or _get_google_client_id()
+        csec = os.environ.get("GOOGLE_WEB_CLIENT_SECRET", "").strip() or os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+
+    if not csec and _AUTH_CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(_AUTH_CONFIG_PATH.read_text(encoding="utf-8"))
+            csec = str(cfg.get("google_client_secret", "")).strip()
+        except Exception:
+            pass
+    return cid, csec
+
+
+def _create_oauth_state(flow: str = "web", login_id: str = "") -> str:
+    now = time.time()
+    for k in [k for k, meta in _OAUTH_STATES.items() if meta.get("exp", 0) < now]:
+        _OAUTH_STATES.pop(k, None)
+    state = secrets.token_urlsafe(24)
+    _OAUTH_STATES[state] = {"exp": now + 600, "flow": flow, "login_id": login_id}
+    return state
+
+
+def _consume_oauth_state(state: str) -> Optional[Dict[str, Any]]:
+    meta = _OAUTH_STATES.pop(state, None)
+    if not meta or meta.get("exp", 0) <= time.time():
+        return None
+    return meta
+
+
+def _exchange_google_code(code: str, redirect_uri: str, client_id: str, client_secret: str) -> Dict[str, Any]:
+    """Exchange Google OAuth authorization code for tokens and fetch user profile."""
+    token_payload = urlencode({
+        "code": code,
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+    }).encode("utf-8")
+
+    token_req = Request(
+        "https://oauth2.googleapis.com/token",
+        data=token_payload,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urlopen(token_req, timeout=12) as resp:
+            tok_data = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        raise ValueError(f"Google token exchange failed (HTTP {e.code}): {err_body}")
+    except URLError as e:
+        raise ValueError(f"Unable to reach Google OAuth server: {e.reason}")
+
+    access_token = tok_data.get("access_token", "")
+    if not access_token:
+        raise ValueError("Google OAuth did not return an access token.")
+
+    info_req = Request(
+        "https://openidconnect.googleapis.com/v1/userinfo",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    try:
+        with urlopen(info_req, timeout=10) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as e:
+        raise ValueError(f"Failed to fetch Google user profile (HTTP {e.code}).")
+    except URLError as e:
+        raise ValueError(f"Unable to reach Google UserInfo endpoint: {e.reason}")
+
+    if not info.get("email_verified", False):
+        raise ValueError("Google account email is not verified.")
+
+    return {
+        "sub": info.get("sub", ""),
+        "email": info.get("email", ""),
+        "name": info.get("name") or info.get("email", "Google User"),
+        "given_name": info.get("given_name", ""),
+        "family_name": info.get("family_name", ""),
+        "picture": info.get("picture", ""),
+        "locale": info.get("locale", ""),
+        "hd": info.get("hd", ""),
+        "email_verified": bool(info.get("email_verified", False)),
+        "provider": "google",
+    }
+
+
+def _get_google_client_id() -> str:
+    env_cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    if env_cid:
+        return env_cid
+    if _AUTH_CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(_AUTH_CONFIG_PATH.read_text(encoding="utf-8"))
+            return str(cfg.get("google_client_id", "")).strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _save_google_client_id(client_id: str) -> None:
+    cfg = {}
+    if _AUTH_CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(_AUTH_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            cfg = {}
+    cfg["google_client_id"] = client_id.strip()
+    _AUTH_CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+
+def _sign_session(user: Dict[str, Any]) -> str:
+    now = int(time.time())
+    payload = {
+        "sub": user.get("sub", ""),
+        "email": user.get("email", ""),
+        "name": user.get("name", ""),
+        "given_name": user.get("given_name", ""),
+        "family_name": user.get("family_name", ""),
+        "picture": user.get("picture", ""),
+        "locale": user.get("locale", ""),
+        "hd": user.get("hd", ""),
+        "email_verified": bool(user.get("email_verified", True)),
+        "provider": user.get("provider", "google"),
+        "signed_in_at": user.get("signed_in_at") or now,
+        "exp": now + SESSION_TTL_SECONDS,
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_SESSION_SECRET, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_session(token: str) -> Optional[Dict[str, Any]]:
+    if not token or "." not in token:
+        return None
+    try:
+        b64, sig = token.split(".", 1)
+        expected = hmac.new(_SESSION_SECRET, b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        padded = b64 + "=" * (-len(b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def _verify_google_id_token(id_token: str, expected_client_id: str) -> Dict[str, Any]:
+    """Verify Google ID Token via Google's tokeninfo endpoint."""
+    url = f"https://oauth2.googleapis.com/tokeninfo?id_token={quote(id_token)}"
+    try:
+        with urlopen(url, timeout=10) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as e:
+        raise ValueError(f"Google token rejected (HTTP {e.code}).")
+    except URLError as e:
+        raise ValueError(f"Unable to reach Google OAuth verification service: {e.reason}")
+
+    aud = str(info.get("aud", "")).strip()
+    if expected_client_id and aud != expected_client_id:
+        raise ValueError("Google token audience (aud) does not match configured Client ID.")
+
+    email_verified = str(info.get("email_verified", "")).lower() == "true"
+    if not email_verified:
+        raise ValueError("Google account email is not verified.")
+
+    exp = int(info.get("exp", 0))
+    if exp and exp < int(time.time()):
+        raise ValueError("Google ID token has expired.")
+
+    return {
+        "sub": info.get("sub", ""),
+        "email": info.get("email", ""),
+        "name": info.get("name") or info.get("email", "Google User"),
+        "given_name": info.get("given_name", ""),
+        "family_name": info.get("family_name", ""),
+        "picture": info.get("picture", ""),
+        "locale": info.get("locale", ""),
+        "hd": info.get("hd", ""),
+        "email_verified": email_verified,
+        "provider": "google",
+    }
+
+
+_USER_HISTORY_PATH = UPLOAD_DIR / "user_history.json"
+_HISTORY_LOCK = threading.Lock()
+
+
+def _classify_file_type(ext: str) -> str:
+    ext = (ext or "").lower()
+    if ext == ".pdf":
+        return "pdf"
+    if ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}:
+        return "image"
+    if ext in {".xlsx", ".xls"}:
+        return "excel"
+    if ext in {".csv", ".tsv", ".txt"}:
+        return "csv"
+    return "other"
+
+
+def _user_history_key(user: Optional[Dict[str, Any]]) -> str:
+    if not user:
+        return "anonymous"
+    return (user.get("sub") or user.get("email") or "anonymous").strip().lower()
+
+
+def _load_all_history() -> Dict[str, List[Dict[str, Any]]]:
+    if not _USER_HISTORY_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(_USER_HISTORY_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_all_history(data: Dict[str, List[Dict[str, Any]]]) -> None:
+    try:
+        _USER_HISTORY_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _record_user_history(user: Optional[Dict[str, Any]], item: Dict[str, Any]) -> None:
+    key = _user_history_key(user)
+    with _HISTORY_LOCK:
+        all_hist = _load_all_history()
+        items = all_hist.get(key, [])
+        items.insert(0, item)
+        all_hist[key] = items[:200]
+        _save_all_history(all_hist)
+
+
+def _get_user_history(user: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    key = _user_history_key(user)
+    with _HISTORY_LOCK:
+        items = list(_load_all_history().get(key, []))
+    counts = {"all": len(items), "pdf": 0, "image": 0, "excel": 0, "csv": 0, "other": 0}
+    for it in items:
+        ft = it.get("file_type", "other")
+        counts[ft if ft in counts else "other"] += 1
+    return {"items": items, "counts": counts}
+
+
+def _clear_user_history(user: Optional[Dict[str, Any]]) -> None:
+    key = _user_history_key(user)
+    with _HISTORY_LOCK:
+        all_hist = _load_all_history()
+        all_hist[key] = []
+        _save_all_history(all_hist)
 
 
 def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
@@ -131,17 +436,64 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
-    def _send_json(self, data: Any, status: int = 200):
+    def _send_json(self, data: Any, status: int = 200, extra_headers: Optional[List[tuple]] = None):
         body = json.dumps(data, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def _current_user(self) -> Optional[Dict[str, Any]]:
+        cookie_hdr = self.headers.get("Cookie", "")
+        if not cookie_hdr:
+            return None
+        c = SimpleCookie()
+        try:
+            c.load(cookie_hdr)
+        except Exception:
+            return None
+        morsel = c.get(SESSION_COOKIE_NAME)
+        if not morsel or not morsel.value or morsel.value in _REVOKED_TOKENS:
+            return None
+        return _verify_session(morsel.value)
+
+    def _require_auth(self) -> Optional[Dict[str, Any]]:
+        user = self._current_user()
+        if not user:
+            self._send_error("Sign in with Google to upload documents and post vouchers.", status=401)
+            return None
+        return user
+
+    def _session_cookie_header(self, token: str, max_age: int = SESSION_TTL_SECONDS) -> tuple:
+        expires = "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" if max_age <= 0 else ""
+        return (
+            "Set-Cookie",
+            f"{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{expires}",
+        )
+
+    def _get_google_redirect_uri(self) -> str:
+        env_uri = os.environ.get("GOOGLE_REDIRECT_URI", "").strip()
+        if env_uri:
+            return env_uri
+        host = (self.headers.get("Host") or "localhost:8080").strip()
+        return f"http://{host}/api/auth/google/callback"
+
+    def _redirect(self, location: str, extra_headers: Optional[List[tuple]] = None):
+        self.send_response(302)
+        self.send_header("Location", location)
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
+        self.end_headers()
 
     def _send_error(self, message: str, status: int = 400):
         self._send_json({"success": False, "error": message}, status=status)
@@ -167,12 +519,109 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 mime, _ = mimetypes.guess_type(str(local_file))
                 return self._serve_file(local_file, mime or "application/octet-stream")
 
+        # Auth Endpoints
+        if path == "/api/auth/me":
+            user = self._current_user()
+            web_id, web_sec = _get_google_oauth_creds("web")
+            desk_id, desk_sec = _get_google_oauth_creds("desktop")
+            return self._send_json({
+                "success": True,
+                "authenticated": user is not None,
+                "user": user,
+                "oauth_configured": bool((web_id and web_sec) or (desk_id and desk_sec)),
+            })
+
+        if path == "/api/auth/google/login":
+            cid, csec = _get_google_oauth_creds("web")
+            if not cid or not csec:
+                return self._redirect("/?auth_error=" + quote("Google OAuth is not configured on the server (set GOOGLE_WEB_CLIENT_ID/SECRET or GOOGLE_CLIENT_ID/SECRET in .env)."))
+            redirect_uri = self._get_google_redirect_uri()
+            oauth_state = _create_oauth_state(flow="web")
+            auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+                "client_id": cid,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "openid email profile",
+                "state": oauth_state,
+                "access_type": "offline",
+                "prompt": "select_account",
+            })
+            return self._redirect(auth_url)
+
+        if path == "/api/auth/google/poll":
+            qs = parse_qs(parsed.query)
+            login_id = (qs.get("login_id") or [""])[0].strip()
+            entry = _PENDING_DESKTOP_LOGINS.get(login_id)
+            if not entry:
+                return self._send_json({"success": True, "authenticated": False})
+            if entry.get("exp", 0) < time.time():
+                _PENDING_DESKTOP_LOGINS.pop(login_id, None)
+                return self._send_json({"success": True, "authenticated": False, "expired": True})
+            user = entry.get("user")
+            if user:
+                _PENDING_DESKTOP_LOGINS.pop(login_id, None)
+                token = _sign_session(user)
+                return self._send_json(
+                    {"success": True, "authenticated": True, "user": user},
+                    extra_headers=[self._session_cookie_header(token)],
+                )
+            return self._send_json({"success": True, "authenticated": False})
+
+        if path == "/api/auth/google/callback":
+            qs = parse_qs(parsed.query)
+            err = (qs.get("error") or [""])[0]
+            if err:
+                return self._redirect("/?auth_error=" + quote(f"Google authorization cancelled or denied ({err})."))
+            code = (qs.get("code") or [""])[0]
+            oauth_state = (qs.get("state") or [""])[0]
+            state_meta = _consume_oauth_state(oauth_state) if oauth_state else None
+            if not code or not state_meta:
+                return self._redirect("/?auth_error=" + quote("Invalid or expired Google OAuth state. Please try again."))
+
+            flow = state_meta.get("flow", "web")
+            login_id = state_meta.get("login_id", "")
+            cid, csec = _get_google_oauth_creds(flow)
+            if not cid or not csec:
+                return self._redirect("/?auth_error=" + quote("Google OAuth is not configured on the server."))
+            try:
+                user = _exchange_google_code(code, self._get_google_redirect_uri(), cid, csec)
+            except Exception as e:
+                return self._redirect("/?auth_error=" + quote(str(e)))
+
+            if flow == "desktop" and login_id:
+                _PENDING_DESKTOP_LOGINS[login_id] = {"user": user, "exp": time.time() + 300}
+                html_ok = (
+                    "<!DOCTYPE html><html><head><meta charset='utf-8'><title>TallyBridge AI — Signed In</title>"
+                    "<style>body{font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;display:flex;"
+                    "align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}"
+                    ".box{background:#111827;border:1px solid #334155;border-radius:16px;padding:36px 40px;max-width:420px;}"
+                    "h2{color:#34d399;margin:0 0 10px;}p{color:#94a3b8;font-size:15px;line-height:1.5;}</style></head>"
+                    "<body><div class='box'><h2>&#10004; Signed in to TallyBridge AI</h2>"
+                    "<p>Google authorization succeeded for <strong>" + user.get("email", "") + "</strong>.<br>"
+                    "You can close this browser tab and return to the TallyBridge AI desktop app.</p></div></body></html>"
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html_ok)))
+                self.end_headers()
+                self.wfile.write(html_ok)
+                return
+
+            token = _sign_session(user)
+            return self._redirect("/", extra_headers=[self._session_cookie_header(token)])
+
         # API Endpoints
         if path == "/api/status":
             return self._send_json({"success": True, "data": check_tally_status()})
 
         if path == "/api/samples":
             return self._handle_get_samples()
+
+        if path == "/api/user/history":
+            user = self._require_auth()
+            if not user:
+                return
+            return self._send_json({"success": True, **_get_user_history(user)})
 
         if path == "/api/masters":
             is_mock = _use_in_process_mock or (_mock_server_instance is not None)
@@ -209,25 +658,127 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         except Exception:
             return self._send_error("Invalid JSON body", status=400)
 
+        if path == "/api/auth/google/start-desktop":
+            cid, csec = _get_google_oauth_creds("desktop")
+            if not cid or not csec:
+                return self._send_error(
+                    "Google Desktop OAuth is not configured (set GOOGLE_DESKTOP_CLIENT_ID and GOOGLE_DESKTOP_CLIENT_SECRET in .env).",
+                    status=400,
+                )
+            login_id = secrets.token_urlsafe(24)
+            _PENDING_DESKTOP_LOGINS[login_id] = {"user": None, "exp": time.time() + 300}
+            oauth_state = _create_oauth_state(flow="desktop", login_id=login_id)
+            redirect_uri = self._get_google_redirect_uri()
+            auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+                "client_id": cid,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "openid email profile",
+                "state": oauth_state,
+                "access_type": "offline",
+                "prompt": "select_account",
+            })
+            try:
+                webbrowser.open(auth_url)
+            except Exception:
+                pass
+            return self._send_json({"success": True, "login_id": login_id, "auth_url": auth_url})
+
+        if path == "/api/auth/config":
+            cid = str(body.get("google_client_id", "")).strip()
+            if cid and not cid.endswith(".apps.googleusercontent.com"):
+                return self._send_error("Invalid Google Client ID. It should end with '.apps.googleusercontent.com'.")
+            _save_google_client_id(cid)
+            return self._send_json({"success": True, "google_client_id": _get_google_client_id()})
+
+        if path == "/api/auth/google":
+            credential = str(body.get("credential", "")).strip()
+            if not credential:
+                return self._send_error("Missing Google ID credential.")
+            cid = _get_google_client_id()
+            if not cid:
+                return self._send_error("Google Client ID is not configured on this server.")
+            try:
+                user = _verify_google_id_token(credential, cid)
+            except Exception as e:
+                return self._send_error(str(e), status=401)
+            token = _sign_session(user)
+            return self._send_json(
+                {"success": True, "authenticated": True, "user": user},
+                extra_headers=[self._session_cookie_header(token)],
+            )
+
+        if path == "/api/auth/demo":
+            cid = _get_google_client_id()
+            if cid and os.environ.get("ALLOW_DEMO_AUTH", "").lower() not in ["1", "true", "yes"]:
+                return self._send_error("Demo sign-in is disabled when Google Client ID is configured.", status=403)
+            user = {
+                "sub": "local-demo-user",
+                "email": "local@tallybridge.ai",
+                "name": "Local Workspace User",
+                "picture": "",
+                "provider": "demo",
+            }
+            token = _sign_session(user)
+            return self._send_json(
+                {"success": True, "authenticated": True, "user": user},
+                extra_headers=[self._session_cookie_header(token)],
+            )
+
+        if path == "/api/auth/logout":
+            cookie_hdr = self.headers.get("Cookie", "")
+            if cookie_hdr:
+                c = SimpleCookie()
+                try:
+                    c.load(cookie_hdr)
+                    morsel = c.get(SESSION_COOKIE_NAME)
+                    if morsel and morsel.value:
+                        _REVOKED_TOKENS.add(morsel.value)
+                except Exception:
+                    pass
+            return self._send_json(
+                {"success": True, "authenticated": False},
+                extra_headers=[self._session_cookie_header("", max_age=0)],
+            )
+
+        if path == "/api/user/history/clear":
+            user = self._require_auth()
+            if not user:
+                return
+            _clear_user_history(user)
+            return self._send_json({"success": True, "items": [], "counts": {"all": 0, "pdf": 0, "image": 0, "excel": 0, "csv": 0, "other": 0}})
+
         if path == "/api/mock/toggle":
             return self._handle_toggle_mock(body)
 
         if path == "/api/sample/load":
+            if not self._require_auth():
+                return
             return self._handle_load_sample(body)
 
         if path == "/api/parse":
+            if not self._require_auth():
+                return
             return self._handle_parse_file(body)
 
         if path == "/api/validate":
+            if not self._require_auth():
+                return
             return self._handle_validate(body)
 
         if path == "/api/push":
+            if not self._require_auth():
+                return
             return self._handle_push_to_tally(body)
 
         if path == "/api/create_ledger":
+            if not self._require_auth():
+                return
             return self._handle_create_ledger(body)
 
         if path == "/api/export/excel":
+            if not self._require_auth():
+                return
             return self._handle_export_excel(body)
 
         self.send_response(404)
@@ -286,7 +837,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not sample_path or not sample_path.is_file():
             return self._send_error(f"Sample file not found: {sample_name}")
 
-        return self._process_file_path(sample_path, ocr_engine=ocr_engine)
+        return self._process_file_path(sample_path, ocr_engine=ocr_engine, source="sample")
 
     def _handle_parse_file(self, body: Dict):
         filename = body.get("filename", "uploaded_doc").strip()
@@ -312,9 +863,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         with open(saved_path, "wb") as f:
             f.write(file_bytes)
 
-        return self._process_file_path(saved_path, pdf_password=pdf_password, ocr_engine=ocr_engine)
+        return self._process_file_path(saved_path, pdf_password=pdf_password, ocr_engine=ocr_engine, source="upload")
 
-    def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto"):
+    def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto", source: str = "upload"):
         ext = file_path.suffix.lower()
         if ext not in SUPPORTED_EXTENSIONS:
             return self._send_error(
@@ -403,11 +954,30 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     else:
                         new_ledgers_seen.add(led)
 
+        engine_label = "Baidu PP-OCRv4 (Offline)" if ocr_engine.lower() in ["baidu", "rapidocr", "offline"] else "Universal AI"
+        file_size = file_path.stat().st_size
+        current_user = self._current_user()
+        if current_user:
+            _record_user_history(current_user, {
+                "id": secrets.token_hex(6),
+                "filename": file_path.name,
+                "ext": ext,
+                "file_type": _classify_file_type(ext),
+                "size_bytes": file_size,
+                "vouchers_count": len(matched_vouchers),
+                "total_debit": round(total_dr, 2),
+                "total_credit": round(total_cr, 2),
+                "engine_used": engine_label,
+                "file_account": (file_account or {}).get("ledger") if isinstance(file_account, dict) else None,
+                "source": source,
+                "timestamp": int(time.time()),
+            })
+
         return self._send_json({
             "success": True,
             "filename": file_path.name,
-            "file_size": file_path.stat().st_size,
-            "engine_used": "Baidu PP-OCRv4 (Offline)" if ocr_engine.lower() in ["baidu", "rapidocr", "offline"] else "Universal AI",
+            "file_size": file_size,
+            "engine_used": engine_label,
             "vouchers_count": len(matched_vouchers),
             "stats": {
                 "total_debit": round(total_dr, 2),

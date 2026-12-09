@@ -33,6 +33,13 @@
     lastIngestionResult: null,
     ocrEngine: 'baidu',
     fileAccount: null,
+    authenticated: false,
+    user: null,
+    googleClientId: '',
+    demoAllowed: false,
+    userHistory: [],
+    userHistoryCounts: { all: 0, pdf: 0, image: 0, excel: 0, csv: 0, other: 0 },
+    historyFilter: 'all',
   };
 
   // DOM Elements
@@ -41,9 +48,6 @@
     statusDot: document.getElementById('statusDot'),
     statusEndpoint: document.getElementById('statusEndpoint'),
     statusCompany: document.getElementById('statusCompany'),
-    mockTag: document.getElementById('mockTag'),
-    btnToggleMock: document.getElementById('btnToggleMock'),
-    mockToggleText: document.getElementById('mockToggleText'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     themeToggleText: document.getElementById('themeToggleText'),
     engineBtnBaidu: document.getElementById('engineBtnBaidu'),
@@ -52,13 +56,47 @@
     step2: document.getElementById('stepIndicator2'),
     step3: document.getElementById('stepIndicator3'),
 
-    // Views
+    // Views & Auth
+    viewAuth: document.getElementById('viewAuth'),
+    userMenuWrap: document.getElementById('userMenuWrap'),
+    userProfilePill: document.getElementById('userProfilePill'),
+    userProfileDropdown: document.getElementById('userProfileDropdown'),
+    btnMenuProfile: document.getElementById('btnMenuProfile'),
+    btnMenuHistory: document.getElementById('btnMenuHistory'),
+    userAvatar: document.getElementById('userAvatar'),
+    userAvatarFallback: document.getElementById('userAvatarFallback'),
+    userNameLabel: document.getElementById('userNameLabel'),
+    userEmailLabel: document.getElementById('userEmailLabel'),
+    dropdownAvatar: document.getElementById('dropdownAvatar'),
+    dropdownAvatarFallback: document.getElementById('dropdownAvatarFallback'),
+    dropdownUserName: document.getElementById('dropdownUserName'),
+    dropdownUserEmail: document.getElementById('dropdownUserEmail'),
+    btnLogout: document.getElementById('btnLogout'),
+    viewProfile: document.getElementById('viewProfile'),
+    profilePageBody: document.getElementById('profilePageBody'),
+    btnBackFromProfile: document.getElementById('btnBackFromProfile'),
+    viewHistory: document.getElementById('viewHistory'),
+    historyTypeTabs: document.getElementById('historyTypeTabs'),
+    historyTableBody: document.getElementById('historyTableBody'),
+    btnBackFromHistory: document.getElementById('btnBackFromHistory'),
+    btnClearHistory: document.getElementById('btnClearHistory'),
+    histCountAll: document.getElementById('histCountAll'),
+    histCountPdf: document.getElementById('histCountPdf'),
+    histCountImage: document.getElementById('histCountImage'),
+    histCountExcel: document.getElementById('histCountExcel'),
+    histCountCsv: document.getElementById('histCountCsv'),
+    histStatAll: document.getElementById('histStatAll'),
+    histStatPdf: document.getElementById('histStatPdf'),
+    histStatImage: document.getElementById('histStatImage'),
+    histStatExcel: document.getElementById('histStatExcel'),
+    histStatCsv: document.getElementById('histStatCsv'),
+    authErrorBanner: document.getElementById('authErrorBanner'),
+    btnGoogleSignIn: document.getElementById('btnGoogleSignIn'),
     viewUpload: document.getElementById('viewUpload'),
     viewReview: document.getElementById('viewReview'),
     dropZone: document.getElementById('dropZone'),
     fileInput: document.getElementById('fileInput'),
     pdfPassword: document.getElementById('pdfPassword'),
-    sampleCardsContainer: document.getElementById('sampleCardsContainer'),
 
     // Parsing Overlay
     parsingOverlay: document.getElementById('parsingOverlay'),
@@ -123,11 +161,303 @@
   async function init() {
     initTheme();
     hideParsingOverlay();
-    setStep(1);
     setupEventListeners();
+    setupAuthEventListeners();
+    await checkAuthSession();
     await fetchTallyStatus();
-    await fetchSamples();
     setInterval(fetchTallyStatus, 8000);
+  }
+
+  function setupAuthEventListeners() {
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get('auth_error');
+    if (authErr && el.authErrorBanner) {
+      el.authErrorBanner.textContent = authErr;
+      el.authErrorBanner.classList.remove('hidden');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    if (el.btnGoogleSignIn) {
+      el.btnGoogleSignIn.addEventListener('click', (e) => {
+        const isTauri = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
+        if (!isTauri) {
+          return; // Normal browser: follow /api/auth/google/login redirect
+        }
+        e.preventDefault();
+        startDesktopGoogleAuth();
+      });
+    }
+    if (el.btnLogout) {
+      el.btnLogout.addEventListener('click', signOut);
+    }
+  }
+
+  async function startDesktopGoogleAuth() {
+    if (el.authErrorBanner) el.authErrorBanner.classList.add('hidden');
+    showToast('Opening Google Sign-In in your browser...', 'info');
+    try {
+      const res = await fetch('/api/auth/google/start-desktop', { method: 'POST' });
+      const data = await res.json();
+      if (!data.success || !data.login_id) {
+        if (el.authErrorBanner) {
+          el.authErrorBanner.textContent = data.error || 'Failed to start Google Sign-In.';
+          el.authErrorBanner.classList.remove('hidden');
+        }
+        return;
+      }
+
+      const loginId = data.login_id;
+      const startTime = Date.now();
+      const pollTimer = setInterval(async () => {
+        if (Date.now() - startTime > 300000) {
+          clearInterval(pollTimer);
+          return;
+        }
+        try {
+          const pRes = await fetch(`/api/auth/google/poll?login_id=${encodeURIComponent(loginId)}`);
+          const pData = await pRes.json();
+          if (pData.authenticated && pData.user) {
+            clearInterval(pollTimer);
+            state.authenticated = true;
+            state.user = pData.user;
+            renderAuthState();
+            showToast(`Signed in as ${pData.user.email}`, 'success');
+          } else if (pData.expired) {
+            clearInterval(pollTimer);
+          }
+        } catch (err) {
+          // keep polling
+        }
+      }, 1500);
+    } catch (err) {
+      showToast('Failed to start Google Sign-In.', 'error');
+    }
+  }
+
+  async function checkAuthSession() {
+    try {
+      const res = await fetch('/api/auth/me');
+      const data = await res.json();
+      state.authenticated = Boolean(data.authenticated);
+      state.user = data.user || null;
+    } catch (err) {
+      state.authenticated = false;
+      state.user = null;
+    }
+    renderAuthState();
+  }
+
+  function renderAuthState() {
+    if (state.authenticated && state.user) {
+      el.viewAuth.classList.add('hidden');
+      if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
+      el.userNameLabel.textContent = state.user.name || 'Signed-in User';
+      el.userEmailLabel.textContent = state.user.email || '';
+
+      if (el.dropdownUserName) el.dropdownUserName.textContent = state.user.name || 'Signed-in User';
+      if (el.dropdownUserEmail) el.dropdownUserEmail.textContent = state.user.email || '';
+
+      if (state.user.picture) {
+        el.userAvatar.src = state.user.picture;
+        el.userAvatar.classList.remove('hidden');
+        el.userAvatarFallback.classList.add('hidden');
+        if (el.dropdownAvatar) {
+          el.dropdownAvatar.src = state.user.picture;
+          el.dropdownAvatar.classList.remove('hidden');
+        }
+        if (el.dropdownAvatarFallback) el.dropdownAvatarFallback.classList.add('hidden');
+      } else {
+        const initial = (state.user.name || 'U').charAt(0).toUpperCase();
+        el.userAvatar.classList.add('hidden');
+        el.userAvatarFallback.classList.remove('hidden');
+        el.userAvatarFallback.textContent = initial;
+        if (el.dropdownAvatar) el.dropdownAvatar.classList.add('hidden');
+        if (el.dropdownAvatarFallback) {
+          el.dropdownAvatarFallback.classList.remove('hidden');
+          el.dropdownAvatarFallback.textContent = initial;
+        }
+      }
+      setStep(state.currentStep || 1);
+      return;
+    }
+
+    // Not authenticated: lock workspace and show Google Sign-In Gate
+    if (el.userMenuWrap) el.userMenuWrap.classList.add('hidden');
+    if (el.userProfileDropdown) el.userProfileDropdown.classList.add('hidden');
+    if (el.viewProfile) el.viewProfile.classList.add('hidden');
+    if (el.viewHistory) el.viewHistory.classList.add('hidden');
+    el.viewUpload.classList.add('hidden');
+    el.viewReview.classList.add('hidden');
+    el.viewAuth.classList.remove('hidden');
+  }
+
+  function closeUserMenu() {
+    if (el.userProfileDropdown) el.userProfileDropdown.classList.add('hidden');
+    if (el.userProfilePill) el.userProfilePill.setAttribute('aria-expanded', 'false');
+  }
+
+  function showFullScreenAccountView(viewEl) {
+    el.viewUpload.classList.add('hidden');
+    el.viewReview.classList.add('hidden');
+    if (el.viewProfile) el.viewProfile.classList.add('hidden');
+    if (el.viewHistory) el.viewHistory.classList.add('hidden');
+    if (viewEl) viewEl.classList.remove('hidden');
+  }
+
+  function openProfileModal() {
+    closeUserMenu();
+    if (!state.user || !el.viewProfile || !el.profilePageBody) return;
+    const u = state.user;
+    const initial = escapeHtml((u.name || 'U').charAt(0).toUpperCase());
+    const avatarHtml = u.picture
+      ? `<img class="profile-modal-avatar" src="${escapeHtml(u.picture)}" alt="Avatar" referrerpolicy="no-referrer">`
+      : `<span class="profile-modal-avatar-fallback">${initial}</span>`;
+
+    const signedInStr = u.signed_in_at
+      ? new Date(u.signed_in_at * 1000).toLocaleString()
+      : 'Active session';
+
+    el.profilePageBody.innerHTML = `
+      <div class="profile-hero">
+        ${avatarHtml}
+        <div class="profile-hero-info">
+          <div class="profile-hero-name">${escapeHtml(u.name || 'Google User')}</div>
+          <div class="profile-hero-email">
+            <span>${escapeHtml(u.email || '')}</span>
+            ${u.email_verified !== false ? '<span class="verified-pill">✔ Verified</span>' : ''}
+          </div>
+        </div>
+      </div>
+      <div class="profile-fields-grid">
+        <div class="profile-field">
+          <span class="profile-field-label">FIRST NAME</span>
+          <span class="profile-field-val">${escapeHtml(u.given_name || (u.name || '').split(' ')[0] || '—')}</span>
+        </div>
+        <div class="profile-field">
+          <span class="profile-field-label">LAST NAME</span>
+          <span class="profile-field-val">${escapeHtml(u.family_name || (u.name || '').split(' ').slice(1).join(' ') || '—')}</span>
+        </div>
+        ${u.hd ? `<div class="profile-field"><span class="profile-field-label">WORKSPACE DOMAIN</span><span class="profile-field-val">${escapeHtml(u.hd)}</span></div>` : ''}
+        <div class="profile-field">
+          <span class="profile-field-label">SIGNED IN AT</span>
+          <span class="profile-field-val">${escapeHtml(signedInStr)}</span>
+        </div>
+      </div>
+    `;
+    showFullScreenAccountView(el.viewProfile);
+  }
+
+  async function openHistoryModal() {
+    closeUserMenu();
+    if (!el.viewHistory) return;
+    showFullScreenAccountView(el.viewHistory);
+    if (el.historyTableBody) {
+      el.historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Loading processing history...</td></tr>';
+    }
+    try {
+      const res = await fetch('/api/user/history');
+      const data = await res.json();
+      if (data.success) {
+        state.userHistory = data.items || [];
+        state.userHistoryCounts = data.counts || { all: 0, pdf: 0, image: 0, excel: 0, csv: 0, other: 0 };
+      }
+    } catch (err) {
+      showToast('Failed to load history.', 'error');
+    }
+    renderHistoryModal();
+  }
+
+  function formatHistoryDayLabel(ts) {
+    if (!ts) return 'Unknown Date';
+    const d = new Date(ts * 1000);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+    const itemKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const dateStr = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    if (itemKey === todayKey) return `Today — ${dateStr}`;
+    if (itemKey === yestKey) return `Yesterday — ${dateStr}`;
+    return dateStr;
+  }
+
+  function renderHistoryModal() {
+    const c = state.userHistoryCounts || {};
+    if (el.histCountAll) el.histCountAll.textContent = c.all || 0;
+    if (el.histCountPdf) el.histCountPdf.textContent = c.pdf || 0;
+    if (el.histCountImage) el.histCountImage.textContent = c.image || 0;
+    if (el.histCountExcel) el.histCountExcel.textContent = c.excel || 0;
+    if (el.histCountCsv) el.histCountCsv.textContent = c.csv || 0;
+    if (el.histStatAll) el.histStatAll.textContent = c.all || 0;
+    if (el.histStatPdf) el.histStatPdf.textContent = c.pdf || 0;
+    if (el.histStatImage) el.histStatImage.textContent = c.image || 0;
+    if (el.histStatExcel) el.histStatExcel.textContent = c.excel || 0;
+    if (el.histStatCsv) el.histStatCsv.textContent = c.csv || 0;
+
+    if (!el.historyTableBody) return;
+    const filter = state.historyFilter || 'all';
+    const items = (state.userHistory || []).filter(it => filter === 'all' || it.file_type === filter);
+
+    if (!items.length) {
+      el.historyTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No ${filter === 'all' ? '' : escapeHtml(filter.toUpperCase()) + ' '}files processed yet.</td></tr>`;
+      return;
+    }
+
+    // Group items day-wise while preserving chronological order (newest first)
+    const dayGroups = [];
+    const dayMap = new Map();
+    items.forEach(it => {
+      const label = formatHistoryDayLabel(it.timestamp);
+      if (!dayMap.has(label)) {
+        const grp = { label, items: [] };
+        dayMap.set(label, grp);
+        dayGroups.push(grp);
+      }
+      dayMap.get(label).items.push(it);
+    });
+
+    el.historyTableBody.innerHTML = dayGroups.map(grp => {
+      const dayHeader = `
+        <tr class="history-day-row">
+          <td colspan="7">
+            <div class="history-day-header">
+              <span>📅 ${escapeHtml(grp.label)}</span>
+              <span class="history-day-count">${grp.items.length} file${grp.items.length === 1 ? '' : 's'}</span>
+            </div>
+          </td>
+        </tr>
+      `;
+      const rows = grp.items.map(it => {
+        const tm = it.timestamp ? new Date(it.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+        const amt = parseFloat(it.total_debit || it.total_credit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+        const fType = (it.file_type || 'other').toUpperCase();
+        return `
+          <tr>
+            <td><strong>${escapeHtml(it.filename)}</strong></td>
+            <td><span class="history-type-badge type-${escapeHtml(it.file_type || 'other')}">${escapeHtml(fType)}</span></td>
+            <td>${escapeHtml(it.vouchers_count || 0)}</td>
+            <td>₹${escapeHtml(amt)}</td>
+            <td>${escapeHtml(it.engine_used || '—')}</td>
+            <td>${escapeHtml(it.file_account || '—')}</td>
+            <td style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(tm)}</td>
+          </tr>
+        `;
+      }).join('');
+      return dayHeader + rows;
+    }).join('');
+  }
+
+  async function signOut() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      // ignore
+    }
+    state.authenticated = false;
+    state.user = null;
+    state.vouchers = [];
+    state.currentStep = 1;
+    renderAuthState();
+    showToast('Signed out.', 'info');
   }
 
   function initTheme() {
@@ -184,69 +514,10 @@
         } else if (!needsCompany) {
           state.noCompanyWarned = false;
         }
-        
-        if (d.is_mock) {
-          el.mockTag.textContent = 'MOCK SERVER';
-          el.mockTag.style.display = 'inline-block';
-          el.btnToggleMock.classList.add('active');
-          el.mockToggleText.textContent = 'Mock: ON';
-        } else {
-          el.mockTag.textContent = 'LIVE TALLY';
-          el.mockTag.style.display = 'inline-block';
-          el.btnToggleMock.classList.remove('active');
-          el.mockToggleText.textContent = 'Mock: OFF';
-        }
       }
     } catch (err) {
       console.warn('Status check failed:', err);
     }
-  }
-
-  async function toggleMock() {
-    try {
-      const res = await fetch('/api/mock/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
-      const json = await res.json();
-      if (json.success) {
-        showToast(json.mock_active ? 'Mock Tally Server enabled.' : 'Switched to Live Tally mode.', 'info');
-        await fetchTallyStatus();
-      }
-    } catch (e) {
-      showToast('Failed to toggle mock server.', 'error');
-    }
-  }
-
-  async function fetchSamples() {
-    try {
-      const res = await fetch('/api/samples');
-      const json = await res.json();
-      if (json.success && json.samples) {
-        renderSamples(json.samples);
-      }
-    } catch (e) {
-      console.warn('Failed to fetch samples:', e);
-    }
-  }
-
-  function renderSamples(samples) {
-    el.sampleCardsContainer.innerHTML = '';
-    samples.forEach(s => {
-      const card = document.createElement('div');
-      card.className = 'sample-card';
-      const cleanExt = s.ext.replace('.', '');
-      const sizeKb = Math.round(s.size / 1024);
-
-      const safeName = escapeHtml(s.name);
-      const safeExt = escapeHtml(cleanExt);
-      card.innerHTML = `
-        <div class="sample-ext-icon ${safeExt}">${safeExt}</div>
-        <div class="sample-info">
-          <span class="sample-name" title="${safeName}">${safeName}</span>
-          <span class="sample-sub">${sizeKb} KB • Click to test</span>
-        </div>
-      `;
-      card.addEventListener('click', () => loadSampleFile(s.name));
-      el.sampleCardsContainer.appendChild(card);
-    });
   }
 
   // ==========================================================================
@@ -273,8 +544,7 @@
       }
     });
 
-    // Mock & Theme Toggles
-    el.btnToggleMock.addEventListener('click', toggleMock);
+    // Theme Toggle
     if (el.btnThemeToggle) {
       el.btnThemeToggle.addEventListener('click', toggleTheme);
     }
@@ -286,6 +556,51 @@
     }
 
     // Navigation & Studio
+    if (el.userProfilePill && el.userProfileDropdown) {
+      el.userProfilePill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = !el.userProfileDropdown.classList.contains('hidden');
+        if (isOpen) closeUserMenu();
+        else {
+          el.userProfileDropdown.classList.remove('hidden');
+          el.userProfilePill.setAttribute('aria-expanded', 'true');
+        }
+      });
+    }
+    if (el.btnMenuProfile) el.btnMenuProfile.addEventListener('click', openProfileModal);
+    if (el.btnMenuHistory) el.btnMenuHistory.addEventListener('click', openHistoryModal);
+    if (el.btnBackFromProfile) el.btnBackFromProfile.addEventListener('click', () => setStep(state.currentStep || 1));
+    if (el.btnBackFromHistory) el.btnBackFromHistory.addEventListener('click', () => setStep(state.currentStep || 1));
+    if (el.historyTypeTabs) {
+      el.historyTypeTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('.filter-tab');
+        if (!btn) return;
+        el.historyTypeTabs.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        state.historyFilter = btn.dataset.ftype || 'all';
+        renderHistoryModal();
+      });
+    }
+    if (el.btnClearHistory) {
+      el.btnClearHistory.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/user/history/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          const data = await res.json();
+          if (data.success) {
+            state.userHistory = [];
+            state.userHistoryCounts = data.counts;
+            renderHistoryModal();
+            showToast('Processing history cleared.', 'info');
+          }
+        } catch (err) {
+          showToast('Failed to clear history.', 'error');
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#userMenuWrap')) closeUserMenu();
+    });
+
     el.btnBackToUpload.addEventListener('click', () => setStep(1));
     el.btnAddVoucher.addEventListener('click', addNewVoucher);
     el.btnAutoBalanceAll.addEventListener('click', autoBalanceAllVouchers);
@@ -379,11 +694,21 @@
 
   function setStep(step) {
     state.currentStep = step;
+    if (el.viewProfile) el.viewProfile.classList.add('hidden');
+    if (el.viewHistory) el.viewHistory.classList.add('hidden');
     [el.step1, el.step2, el.step3].forEach((s, idx) => {
       if (idx + 1 === step) s.classList.add('active');
       else s.classList.remove('active');
     });
 
+    if (!state.authenticated) {
+      el.viewUpload.classList.add('hidden');
+      el.viewReview.classList.add('hidden');
+      el.viewAuth.classList.remove('hidden');
+      return;
+    }
+
+    el.viewAuth.classList.add('hidden');
     if (step === 1) {
       el.viewUpload.classList.remove('hidden');
       el.viewReview.classList.add('hidden');
@@ -398,18 +723,18 @@
     if (engine === 'baidu') {
       if (el.engineBtnBaidu) el.engineBtnBaidu.classList.add('active');
       if (el.engineBtnLlm) el.engineBtnLlm.classList.remove('active');
-      showToast('Engine: Baidu PP-OCRv4 (100% Offline)', 'info');
+      showToast('Processing Mode: Local (Offline)', 'info');
     } else {
       if (el.engineBtnLlm) el.engineBtnLlm.classList.add('active');
       if (el.engineBtnBaidu) el.engineBtnBaidu.classList.remove('active');
-      showToast('Engine: Multimodal Cloud LLM', 'info');
+      showToast('Processing Mode: Cloud', 'info');
     }
   }
 
   function showParsingOverlay(filename) {
-    const isBaidu = state.ocrEngine === 'baidu';
-    el.parsingTitle.textContent = isBaidu ? 'Processing with Baidu PP-OCRv4...' : 'Processing with Cloud LLM...';
-    el.parsingFilename.textContent = `Analyzing: ${filename} (${isBaidu ? 'Offline Mode' : 'Cloud Mode'})`;
+    const isLocal = state.ocrEngine === 'baidu';
+    el.parsingTitle.textContent = isLocal ? 'Processing Locally...' : 'Processing in Cloud...';
+    el.parsingFilename.textContent = `Analyzing: ${filename} (${isLocal ? 'Local Mode' : 'Cloud Mode'})`;
     el.parsingOverlay.classList.remove('hidden');
     el.stepParse1.className = 'step-row done';
     el.stepParse2.className = 'step-row in-progress';
@@ -498,10 +823,10 @@
     state.fileAccount = json.file_account || null;
     el.currentDocFilename.textContent = json.filename;
     if (el.hudEngineBadge) {
-      const isBaidu = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
-      el.hudEngineBadge.textContent = isBaidu ? '⚡ Baidu PP-OCRv4' : '☁️ Cloud LLM';
-      el.hudEngineBadge.style.color = isBaidu ? 'var(--accent-emerald)' : 'var(--accent-primary)';
-      el.hudEngineBadge.style.borderColor = isBaidu ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
+      const isLocal = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
+      el.hudEngineBadge.textContent = isLocal ? '⚡ Local' : '☁️ Cloud';
+      el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
+      el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
     }
     showToast(`Successfully extracted ${state.vouchers.length} vouchers!`, 'success');
     setStep(2);
