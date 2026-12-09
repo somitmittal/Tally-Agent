@@ -93,6 +93,11 @@
     authErrorBanner: document.getElementById('authErrorBanner'),
     btnGoogleSignIn: document.getElementById('btnGoogleSignIn'),
     viewUpload: document.getElementById('viewUpload'),
+    resumeDraftBanner: document.getElementById('resumeDraftBanner'),
+    resumeDraftTitle: document.getElementById('resumeDraftTitle'),
+    resumeDraftSub: document.getElementById('resumeDraftSub'),
+    btnResumeDraft: document.getElementById('btnResumeDraft'),
+    btnDiscardDraft: document.getElementById('btnDiscardDraft'),
     viewReview: document.getElementById('viewReview'),
     dropZone: document.getElementById('dropZone'),
     fileInput: document.getElementById('fileInput'),
@@ -134,19 +139,22 @@
     // Commit Footer
     checkIsOptional: document.getElementById('checkIsOptional'),
     checkAutoCreateMasters: document.getElementById('checkAutoCreateMasters'),
-    checkEduMode: document.getElementById('checkEduMode'),
     btnCommitToTally: document.getElementById('btnCommitToTally'),
     btnCommitText: document.getElementById('btnCommitText'),
     commitCountLabel: document.getElementById('commitCountLabel'),
 
     // Results Modal
     resultsModal: document.getElementById('resultsModal'),
+    resultsBadgeIcon: document.getElementById('resultsBadgeIcon'),
+    resultsModalTitle: document.getElementById('resultsModalTitle'),
+    resultsModalSubtitle: document.getElementById('resultsModalSubtitle'),
     btnCloseResultsModal: document.getElementById('btnCloseResultsModal'),
     resSuccessCount: document.getElementById('resSuccessCount'),
     resMastersCount: document.getElementById('resMastersCount'),
     resModeBadge: document.getElementById('resModeBadge'),
     resFailCount: document.getElementById('resFailCount'),
     resultsTableBody: document.getElementById('resultsTableBody'),
+    btnReviewFailed: document.getElementById('btnReviewFailed'),
     btnDownloadAuditLog: document.getElementById('btnDownloadAuditLog'),
     btnFinishProcess: document.getElementById('btnFinishProcess'),
 
@@ -277,6 +285,7 @@
         }
       }
       setStep(state.currentStep || 1);
+      renderResumeDraftBanner();
       return;
     }
 
@@ -504,9 +513,13 @@
         const needsCompany = d.online && !d.is_mock && !state.companyOpen;
         el.statusDot.className = `status-dot ${!d.online ? 'offline' : (needsCompany ? 'warning' : 'online')}`;
         el.statusEndpoint.textContent = d.online ? `Tally: ${d.endpoint}` : 'Tally: Offline';
-        el.statusCompany.textContent = needsCompany
-          ? '⚠ Open a company in TallyPrime'
-          : `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
+        if (!d.online) {
+          el.statusCompany.textContent = 'Not Connected (Open Tally Prime)';
+        } else if (needsCompany) {
+          el.statusCompany.textContent = '⚠ Open a company in TallyPrime';
+        } else {
+          el.statusCompany.textContent = `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
+        }
 
         if (needsCompany && !state.noCompanyWarned) {
           state.noCompanyWarned = true;
@@ -680,8 +693,37 @@
     el.btnCloseResultsModal.addEventListener('click', () => el.resultsModal.classList.add('hidden'));
     el.btnFinishProcess.addEventListener('click', () => {
       el.resultsModal.classList.add('hidden');
+      const allSucceeded = state.vouchers.length > 0 && state.vouchers.every(v => v._pushStatus === 'SUCCESS');
+      if (allSucceeded) {
+        clearDraftState();
+        state.vouchers = [];
+        state.currentFilename = '';
+        state.fileAccount = null;
+      }
       setStep(1);
     });
+    if (el.btnResumeDraft) {
+      el.btnResumeDraft.addEventListener('click', resumeSavedDraft);
+    }
+    if (el.btnDiscardDraft) {
+      el.btnDiscardDraft.addEventListener('click', () => {
+        clearDraftState();
+        state.vouchers = [];
+        state.currentFilename = '';
+        state.fileAccount = null;
+        renderResumeDraftBanner();
+        showToast('Saved draft discarded.', 'info');
+      });
+    }
+    if (el.btnReviewFailed) {
+      el.btnReviewFailed.addEventListener('click', () => {
+        el.resultsModal.classList.add('hidden');
+        const firstFailed = document.querySelector('.voucher-card.failed-card');
+        if (firstFailed) {
+          firstFailed.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    }
     el.btnDownloadAuditLog.addEventListener('click', downloadAuditLog);
 
     // Close autocomplete on click outside
@@ -712,10 +754,114 @@
     if (step === 1) {
       el.viewUpload.classList.remove('hidden');
       el.viewReview.classList.add('hidden');
+      renderResumeDraftBanner();
     } else {
       el.viewUpload.classList.add('hidden');
       el.viewReview.classList.remove('hidden');
     }
+  }
+
+  // ==========================================================================
+  // WORKSPACE DRAFT PERSISTENCE (SURVIVES BACK / REFRESH / PARTIAL FAILURES)
+  // ==========================================================================
+  function getDraftStorageKey() {
+    const email = (state.user && state.user.email) ? state.user.email.toLowerCase() : 'guest';
+    return `tallybridge_draft_${email}`;
+  }
+
+  function saveDraftState() {
+    if (!state.authenticated || !state.vouchers || !state.vouchers.length) return;
+    try {
+      const payload = {
+        filename: state.currentFilename || 'Document',
+        ocrEngine: state.ocrEngine,
+        fileAccount: state.fileAccount,
+        vouchers: state.vouchers,
+        savedAt: Date.now(),
+      };
+      localStorage.setItem(getDraftStorageKey(), JSON.stringify(payload));
+    } catch (err) {
+      // Ignore storage quota errors
+    }
+  }
+
+  function loadDraftState() {
+    if (!state.authenticated) return null;
+    try {
+      const raw = localStorage.getItem(getDraftStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.vouchers) || parsed.vouchers.length === 0) return null;
+      return parsed;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function clearDraftState() {
+    try {
+      localStorage.removeItem(getDraftStorageKey());
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  function renderResumeDraftBanner() {
+    if (!el.resumeDraftBanner) return;
+    const draft = (state.vouchers && state.vouchers.length > 0)
+      ? {
+          filename: state.currentFilename || 'Document',
+          vouchers: state.vouchers,
+          savedAt: Date.now(),
+        }
+      : loadDraftState();
+
+    if (!draft || !draft.vouchers || draft.vouchers.length === 0) {
+      el.resumeDraftBanner.classList.add('hidden');
+      return;
+    }
+
+    const total = draft.vouchers.length;
+    const posted = draft.vouchers.filter(v => v._pushStatus === 'SUCCESS').length;
+    const failed = draft.vouchers.filter(v => v._pushStatus === 'FAILED').length;
+    const pending = total - posted - failed;
+
+    if (posted === total) {
+      el.resumeDraftBanner.classList.add('hidden');
+      return;
+    }
+
+    const parts = [`${total} total`];
+    if (posted > 0) parts.push(`${posted} posted`);
+    if (failed > 0) parts.push(`${failed} failed`);
+    if (pending > 0 && (posted > 0 || failed > 0)) parts.push(`${pending} pending`);
+
+    el.resumeDraftTitle.textContent = `Resume "${draft.filename}"`;
+    el.resumeDraftSub.textContent = `${parts.join(' • ')} — your edits and failed-record errors are preserved.`;
+    el.resumeDraftBanner.classList.remove('hidden');
+  }
+
+  function resumeSavedDraft() {
+    if (!state.vouchers || state.vouchers.length === 0) {
+      const draft = loadDraftState();
+      if (!draft) return;
+      state.vouchers = draft.vouchers;
+      state.currentFilename = draft.filename || 'Document';
+      state.fileAccount = draft.fileAccount || null;
+      if (draft.ocrEngine) state.ocrEngine = draft.ocrEngine;
+    }
+    el.currentDocFilename.textContent = state.currentFilename;
+    if (el.hudEngineBadge) {
+      const isLocal = state.ocrEngine === 'baidu';
+      el.hudEngineBadge.textContent = isLocal ? '⚡ Local' : '☁️ Cloud';
+      el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
+      el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
+    }
+    setStep(2);
+    renderFileAccountBar();
+    recalculateVouchers();
+    renderVouchers();
+    saveDraftState();
   }
 
   function setEngine(engine) {
@@ -821,6 +967,7 @@
       state.knownMasters = json.known_masters;
     }
     state.fileAccount = json.file_account || null;
+    state.currentFilename = json.filename || '';
     el.currentDocFilename.textContent = json.filename;
     if (el.hudEngineBadge) {
       const isLocal = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
@@ -833,6 +980,7 @@
     renderFileAccountBar();
     recalculateVouchers();
     renderVouchers();
+    saveDraftState();
   }
 
   function applyFileAccountLedger(newLedger, isMatched) {
@@ -1148,6 +1296,7 @@
       el.hudBalanceBadge.innerHTML = '<span class="badge-icon">⚠</span> UNBALANCED';
       el.btnCommitToTally.disabled = false;
     }
+    saveDraftState();
   }
 
   function renderVouchers() {
@@ -1191,7 +1340,8 @@
 
   function createVoucherCardElement(v, index) {
     const card = document.createElement('div');
-    card.className = `voucher-card ${v.is_balanced ? '' : 'unbalanced-card'}`;
+    const pushStateClass = v._pushStatus === 'FAILED' ? 'failed-card' : (v._pushStatus === 'SUCCESS' ? 'posted-card' : '');
+    card.className = `voucher-card ${v.is_balanced ? '' : 'unbalanced-card'} ${pushStateClass}`.trim();
     card.dataset.index = index;
 
     // Header HTML
@@ -1202,6 +1352,29 @@
       ? `<span class="vcard-balance-badge balanced">✔ Balanced</span>`
       : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${v.diff.toFixed(2)}</span>
          <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
+
+    const postedBadgeHtml = v._pushStatus === 'SUCCESS'
+      ? `<span class="vcard-posted-badge">✔ Posted</span>`
+      : '';
+
+    const errorBannerHtml = v._pushStatus === 'FAILED'
+      ? `<div class="vcard-push-error-banner">
+           <div class="vcard-push-error-msg">
+             <div>
+               <span class="error-source-pill ${v._pushErrorSource === 'USER' ? 'source-user' : 'source-tally'}">
+                 ${v._pushErrorSource === 'USER' ? '👤 User / Data Error' : '🖥️ Tally Error'}
+               </span>
+               <div><strong>${escapeHtml(v._pushError || 'Failed to create voucher in Tally.')}</strong></div>
+               ${v._pushErrorHint ? `<div class="error-hint-sub">💡 ${escapeHtml(v._pushErrorHint)}</div>` : ''}
+             </div>
+           </div>
+           <button type="button" class="btn-retry-voucher" data-retry-v="${index}">↻ Retry Voucher</button>
+         </div>`
+      : (v._pushStatus === 'SUCCESS'
+        ? `<div class="vcard-push-success-banner">
+             <span>✔ Successfully created in Tally — marked as posted and skipped on retry.</span>
+           </div>`
+        : '');
 
     // Format Date for input (YYYY-MM-DD or raw YYYYMMDD)
     let displayDate = v.date;
@@ -1231,6 +1404,7 @@
           <input type="text" class="vcard-ref-input" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
         </div>
         <div class="vcard-header-right">
+          ${postedBadgeHtml}
           ${doubleEntryToggleHtml}
           ${balanceHtml}
           <button class="btn-delete-voucher" title="Delete voucher" data-delete-v="${index}">
@@ -1243,6 +1417,7 @@
       </div>
 
       <div class="vcard-body">
+        ${errorBannerHtml}
         <div class="vcard-meta-row single-field compact-narration-row">
           <div class="meta-field full-width">
             <label>REMARKS / NARRATION</label>
@@ -1638,6 +1813,14 @@
         autoBalanceSingleVoucher(index);
       });
     }
+
+    // Retry Single Failed Voucher
+    const retryBtn = card.querySelector('.btn-retry-voucher');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        retrySingleVoucher(index, retryBtn);
+      });
+    }
   }
 
   function updateVoucherCardUI(index) {
@@ -1772,25 +1955,34 @@
       return;
     }
 
+    // If some vouchers already succeeded and others failed, retry only the pending/failed ones
+    const targetIndices = [];
+    state.vouchers.forEach((v, idx) => {
+      if (v._pushStatus !== 'SUCCESS') targetIndices.push(idx);
+    });
+    const indicesToPush = targetIndices.length > 0 ? targetIndices : state.vouchers.map((_, idx) => idx);
+    const vouchersToPush = indicesToPush.map(idx => state.vouchers[idx]);
+
     const isOptional = el.checkIsOptional.checked;
     const autoCreate = el.checkAutoCreateMasters.checked;
-    const eduMode = el.checkEduMode.checked;
+    const eduMode = false;
 
     // Button loading state
     el.btnCommitToTally.disabled = true;
     const originalText = el.btnCommitText.innerHTML;
-    el.btnCommitText.innerHTML = `Posting ${state.vouchers.length} Vouchers...`;
+    el.btnCommitText.innerHTML = `Posting ${vouchersToPush.length} Vouchers...`;
 
     try {
       const res = await fetch('/api/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          vouchers: state.vouchers,
+          vouchers: vouchersToPush,
           is_optional: isOptional,
           auto_create_masters: autoCreate,
           edu_mode: eduMode,
           company_name: state.companyName,
+          filename: state.currentFilename,
         }),
       });
 
@@ -1798,12 +1990,28 @@
       el.btnCommitToTally.disabled = false;
       el.btnCommitText.innerHTML = originalText;
 
-      if (json.success !== undefined) {
-        state.lastIngestionResult = json;
-        showResultsModal(json);
-      } else {
-        showToast(json.error || 'Failed to post to Tally.', 'error');
+      if (!res.ok || !Array.isArray(json.results)) {
+        const prefix = json.error_source === 'USER' ? '👤 User / Data Error: ' : '🖥️ Tally Error: ';
+        const hint = json.error_hint ? ` — ${json.error_hint}` : '';
+        showToast(`${prefix}${json.error || 'Failed to post to Tally.'}${hint}`, 'error');
+        return;
       }
+
+      // Map per-record status & error back onto each voucher card
+      (json.results || []).forEach((r, i) => {
+        const vIdx = indicesToPush[i];
+        const v = state.vouchers[vIdx];
+        if (!v) return;
+        v._pushStatus = r.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED';
+        v._pushError = r.status === 'SUCCESS' ? '' : (r.message || 'Rejected by Tally XML Gateway.');
+        v._pushErrorSource = r.error_source || 'TALLY';
+        v._pushErrorHint = r.error_hint || '';
+      });
+
+      renderVouchers();
+      saveDraftState();
+      state.lastIngestionResult = json;
+      showResultsModal(json);
     } catch (err) {
       el.btnCommitToTally.disabled = false;
       el.btnCommitText.innerHTML = originalText;
@@ -1811,22 +2019,123 @@
     }
   }
 
+  async function retrySingleVoucher(vIdx, btnEl) {
+    const v = state.vouchers[vIdx];
+    if (!v) return;
+
+    const isOptional = el.checkIsOptional.checked;
+    const autoCreate = el.checkAutoCreateMasters.checked;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Retrying...';
+    }
+
+    try {
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vouchers: [v],
+          is_optional: isOptional,
+          auto_create_masters: autoCreate,
+          edu_mode: false,
+          company_name: state.companyName,
+          filename: state.currentFilename,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !Array.isArray(json.results)) {
+        v._pushStatus = 'FAILED';
+        v._pushError = json.error || 'Failed to post voucher to Tally.';
+        v._pushErrorSource = json.error_source || 'TALLY';
+        v._pushErrorHint = json.error_hint || '';
+        showToast(v._pushError, 'error');
+      } else {
+        const r = (json.results || [])[0] || {};
+        if (r.status === 'SUCCESS') {
+          v._pushStatus = 'SUCCESS';
+          v._pushError = '';
+          v._pushErrorSource = '';
+          v._pushErrorHint = '';
+          showToast(`Voucher #${vIdx + 1} posted to Tally!`, 'success');
+        } else {
+          v._pushStatus = 'FAILED';
+          v._pushError = r.message || 'Rejected by Tally XML Gateway.';
+          v._pushErrorSource = r.error_source || 'TALLY';
+          v._pushErrorHint = r.error_hint || '';
+          showToast(`Voucher #${vIdx + 1} failed: ${v._pushError}`, 'error');
+        }
+      }
+    } catch (err) {
+      v._pushStatus = 'FAILED';
+      v._pushError = err.message;
+      showToast(`Retry failed: ${err.message}`, 'error');
+    }
+    renderVouchers();
+    saveDraftState();
+  }
+
   function showResultsModal(data) {
-    el.resSuccessCount.textContent = data.success_count;
+    const okCount = Number(data.success_count || 0);
+    const failCount = Number(data.failure_count || 0);
+
+    if (el.resultsBadgeIcon && el.resultsModalTitle && el.resultsModalSubtitle) {
+      if (okCount === 0 && failCount > 0) {
+        el.resultsBadgeIcon.className = 'results-badge-icon error';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
+        el.resultsModalTitle.textContent = 'Voucher Creation Failed';
+        const firstErr = ((data.results || []).find(r => r.status !== 'SUCCESS') || {}).message || 'All vouchers failed to post.';
+        el.resultsModalSubtitle.textContent = firstErr;
+      } else if (okCount > 0 && failCount > 0) {
+        el.resultsBadgeIcon.className = 'results-badge-icon warn';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
+        el.resultsModalTitle.textContent = `Partially Created (${okCount} of ${okCount + failCount} Vouchers)`;
+        el.resultsModalSubtitle.textContent = `${okCount} succeeded (shown first below), ${failCount} failed — fix failed cards and retry`;
+      } else {
+        el.resultsBadgeIcon.className = 'results-badge-icon';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
+        el.resultsModalTitle.textContent = 'Vouchers Successfully Created!';
+        el.resultsModalSubtitle.textContent = 'Ingested into Tally XML Gateway';
+      }
+    }
+
+    if (el.btnReviewFailed) {
+      if (failCount > 0) el.btnReviewFailed.classList.remove('hidden');
+      else el.btnReviewFailed.classList.add('hidden');
+    }
+
+    el.resSuccessCount.textContent = okCount;
     el.resMastersCount.textContent = data.new_masters_created || 0;
-    el.resFailCount.textContent = data.failure_count;
+    el.resFailCount.textContent = failCount;
     el.resModeBadge.textContent = data.is_optional ? 'OPTIONAL' : 'REGULAR';
     el.resModeBadge.style.color = data.is_optional ? 'var(--accent-cyan)' : 'var(--accent-purple)';
 
     const tbody = el.resultsTableBody;
     tbody.innerHTML = '';
 
-    (data.results || []).forEach(r => {
+    const sortedResults = [...(data.results || [])].sort((a, b) => {
+      const aOk = a.status === 'SUCCESS' ? 0 : 1;
+      const bOk = b.status === 'SUCCESS' ? 0 : 1;
+      if (aOk !== bOk) return aOk - bOk;
+      return (a.index || 0) - (b.index || 0);
+    });
+
+    sortedResults.forEach(r => {
       const tr = document.createElement('tr');
       const isOk = r.status === 'SUCCESS';
+      tr.className = isOk ? 'res-row-success' : 'res-row-failed';
       const statusBadge = isOk
         ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Created</span>`
-        : `<span style="color: var(--accent-rose); font-weight: 700;" title="${escapeHtml(r.message)}">✘ Failed</span>`;
+        : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed</span>`;
+      const detailsHtml = isOk
+        ? `<span class="result-ok-text">Posted</span>`
+        : `<div class="result-error-text">
+             <span class="error-source-pill ${r.error_source === 'USER' ? 'source-user' : 'source-tally'}">
+               ${r.error_source === 'USER' ? '👤 User / Data Error' : '🖥️ Tally Error'}
+             </span>
+             <div>${escapeHtml(r.message || 'Unknown Tally error')}</div>
+             ${r.error_hint ? `<div class="error-hint-sub">💡 ${escapeHtml(r.error_hint)}</div>` : ''}
+           </div>`;
 
       tr.innerHTML = `
         <td>#${escapeHtml(r.index)}</td>
@@ -1836,6 +2145,7 @@
         <td>₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
         <td><span style="font-size: 0.7rem; font-weight: 700; color: ${r.is_optional ? '#22D3EE' : '#CBD5E1'}">${r.is_optional ? 'Optional' : 'Regular'}</span></td>
         <td>${statusBadge}</td>
+        <td>${detailsHtml}</td>
       `;
       tbody.appendChild(tr);
     });

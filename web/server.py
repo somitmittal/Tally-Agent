@@ -70,15 +70,10 @@ _use_in_process_mock: bool = False
 
 
 def _init_tally_mode():
-    """Prefer live Tally on port 9000 if reachable; otherwise enable in-process mock."""
+    """Always connect to live Tally on port 9000; never silently enable mock server."""
     global _use_in_process_mock
-    live_client = TallyClient(host=_tally_host, port=_tally_port)
-    if live_client.is_connected(timeout=1):
-        _use_in_process_mock = False
-        uninstall_in_process_mock()
-    else:
-        _use_in_process_mock = True
-        install_in_process_mock()
+    _use_in_process_mock = False
+    uninstall_in_process_mock()
 
 
 _init_tally_mode()
@@ -111,7 +106,7 @@ def check_tally_status() -> Dict[str, Any]:
         "is_mock": is_mock,
         "company_open": bool(company_info.get("name")) or is_mock,
         "endpoint": f"{_tally_host}:{_tally_port}",
-        "company": company_info.get("name") or ("Mock Company" if is_mock else "No Company Open"),
+        "company": company_info.get("name") or ("Mock Company" if is_mock else ("No Company Open" if online else "Not Connected")),
         "financial_year": company_info.get("year") or "",
         "masters_count": len(masters),
         "masters": sorted(masters),
@@ -421,6 +416,45 @@ def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
     if not target.is_relative_to(base_resolved):
         return None
     return target
+
+
+def _classify_push_error(message: str) -> tuple:
+    """Classify a voucher/ingestion failure as USER (fixable input/data) or TALLY (gateway/app)."""
+    msg_low = (message or "").lower()
+    if any(k in msg_low for k in ["unreachable", "connection refused", "timed out", "timeout", "failed to connect", "reset by peer"]):
+        return (
+            "TALLY",
+            "Start Tally Prime and ensure Tally XML Server is listening on port 9000.",
+        )
+    if any(k in msg_low for k in ["no company is open", "open/select a company"]):
+        return (
+            "USER",
+            "Open or select a company inside Tally Prime, then retry.",
+        )
+    if any(k in msg_low for k in ["totals do not match", "unbalanced", "not balance", "difference"]):
+        return (
+            "USER",
+            "Debit and Credit amounts do not match. Balance the line items and retry.",
+        )
+    if any(k in msg_low for k in ["does not exist", "not found", "missing ledger", "ledger name cannot be blank"]):
+        return (
+            "USER",
+            "Select an existing Tally ledger on this row or enable 'Auto-create Missing Ledgers'.",
+        )
+    if any(k in msg_low for k in ["date", "educational", "books", "beginning", "period", "bounds", "out of range"]):
+        return (
+            "USER",
+            "Voucher date is outside Tally's active period or Educational Mode allowed dates (1st, 2nd, or 31st). Change the date and retry.",
+        )
+    if any(k in msg_low for k in ["voucher type", "vouchertype"]):
+        return (
+            "USER",
+            "Choose a valid Tally Voucher Type (Payment, Receipt, Contra, Journal, Sales, Purchase).",
+        )
+    return (
+        "TALLY",
+        "Tally Prime rejected this record. Check Tally Prime for blocking dialogs, permissions, or company settings.",
+    )
 
 
 class TallyApiHandler(BaseHTTPRequestHandler):
@@ -1137,8 +1171,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         # Pre-check connectivity
         if not client.is_connected(timeout=2):
             if not _use_in_process_mock:
-                return self._send_error(
-                    f"Tally XML Gateway unreachable at {client.endpoint}. Start Tally or enable Mock Tally Server."
+                err_msg = f"Tally XML Gateway unreachable at {client.endpoint}. Please open Tally Prime and enable XML Server on port 9000."
+                src, hint = _classify_push_error(err_msg)
+                return self._send_json(
+                    {"success": False, "error": err_msg, "error_source": src, "error_hint": hint},
+                    status=400,
                 )
 
         company_info = {}
@@ -1149,9 +1186,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             active_masters = set(_mock_masters)
 
         if not _use_in_process_mock and not company_info.get("name") and not company_name:
-            return self._send_error(
+            err_msg = (
                 "Tally is reachable on port 9000, but no company is open in TallyPrime. "
                 "Please open/select a company in TallyPrime and try again."
+            )
+            src, hint = _classify_push_error(err_msg)
+            return self._send_json(
+                {"success": False, "error": err_msg, "error_source": src, "error_hint": hint},
+                status=400,
             )
 
         company_year = company_info.get("year")
@@ -1200,6 +1242,45 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 ]
                 p_ledger = non_bank[0] if non_bank else (entry_ledger_names[0] if entry_ledger_names else "")
 
+            entries_raw = v.get("entries", [])
+            if not entries_raw or any(not (e.get("ledger") or "").strip() for e in entries_raw):
+                failure_count += 1
+                msg = "Missing ledger name on one or more entry lines."
+                src, hint = _classify_push_error(msg)
+                results.append({
+                    "index": idx,
+                    "reference": ref_no,
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": p_ledger,
+                    "date": v_date,
+                    "amount": sum(float(e.get("amount", 0.0)) for e in entries_raw if float(e.get("amount", 0.0)) > 0),
+                    "status": "FAILED",
+                    "message": msg,
+                    "error_source": src,
+                    "error_hint": hint,
+                    "is_optional": push_as_optional,
+                })
+                continue
+
+            if not validate_voucher_balance(v):
+                failure_count += 1
+                msg = "Voucher Debits and Credits are unbalanced."
+                src, hint = _classify_push_error(msg)
+                results.append({
+                    "index": idx,
+                    "reference": ref_no,
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": p_ledger,
+                    "date": v_date,
+                    "amount": sum(float(e.get("amount", 0.0)) for e in entries_raw if float(e.get("amount", 0.0)) > 0),
+                    "status": "FAILED",
+                    "message": msg,
+                    "error_source": src,
+                    "error_hint": hint,
+                    "is_optional": push_as_optional,
+                })
+                continue
+
             payload = {
                 "date": v_date,
                 "voucher_type": v.get("voucher_type", "Journal"),
@@ -1209,25 +1290,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "reference": str(ref_no),
                 "entries": [
                     {"ledger": e.get("ledger", ""), "amount": float(e.get("amount", 0.0))}
-                    for e in v.get("entries", [])
+                    for e in entries_raw
                 ],
             }
 
             res = client.post_voucher(payload, is_optional=push_as_optional)
 
-            # Auto fallback for educational mode if date fails
-            if res.get("status") != "SUCCESS":
-                err_text = res.get("message", "").lower()
-                if any(k in err_text for k in ["date", "educational", "bounds", "out of range"]):
-                    fallback_date = adjust_edu_mode_date(v_date, target_year=company_year)
-                    if fallback_date != v_date:
-                        payload["date"] = fallback_date
-                        retry_res = client.post_voucher(payload, is_optional=push_as_optional)
-                        if retry_res.get("status") == "SUCCESS":
-                            res = retry_res
-                            v_date = fallback_date
-
             is_ok = res.get("status") == "SUCCESS"
+            err_msg = "" if is_ok else (res.get("message", "") or "Tally rejected this voucher.")
+            err_src, err_hint = ("", "") if is_ok else _classify_push_error(err_msg)
             if is_ok:
                 success_count += 1
             else:
@@ -1241,7 +1312,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "date": v_date,
                 "amount": sum(float(e["amount"]) for e in payload["entries"] if float(e["amount"]) > 0),
                 "status": "SUCCESS" if is_ok else "FAILED",
-                "message": res.get("message", ""),
+                "message": err_msg if not is_ok else res.get("message", ""),
+                "error_source": err_src,
+                "error_hint": err_hint,
                 "is_optional": push_as_optional,
             })
 

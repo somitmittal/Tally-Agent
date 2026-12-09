@@ -48,7 +48,10 @@ class TallyClient:
                 headers=headers,
                 timeout=timeout,
             )
-            return response.status_code == 200
+            return (
+                response.status_code == 200
+                and any(tok in response.text for tok in ("<ENVELOPE", "<RESPONSE", "Tally"))
+            )
         except Exception:
             return False
 
