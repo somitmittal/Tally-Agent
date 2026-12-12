@@ -51,11 +51,23 @@ jobs:
               throw "Sidecar exe did not become ready on port 8080"
             }
 
-            $sample = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/sample/load" -ContentType "application/json" -Body '{"sample_name":"hdfc_statement.xlsx","ocr_engine":"baidu"}'
-            if (-not $sample.success -or $sample.vouchers_count -lt 1) {
-              throw "Sample ingestion failed in frozen Windows exe"
+            $auth = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/auth/me" -TimeoutSec 5
+            if (-not $auth.success -or $auth.authenticated) {
+              throw "Unexpected /api/auth/me response in frozen Windows exe"
             }
-            Write-Host "Windows sidecar exe smoke test PASSED ($($sample.vouchers_count) vouchers)"
+
+            $blocked = $false
+            try {
+              Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8080/api/sample/load" -ContentType "application/json" -Body '{"sample_name":"hdfc_statement.xlsx","ocr_engine":"baidu"}' | Out-Null
+            } catch {
+              if ($_.Exception.Response.StatusCode.value__ -eq 401) {
+                $blocked = $true
+              }
+            }
+            if (-not $blocked) {
+              throw "Expected 401 auth gate on unauthenticated /api/sample/load"
+            }
+            Write-Host "Windows sidecar exe smoke test PASSED (status OK + Google auth gate enforced)"
           } finally {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }

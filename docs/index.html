@@ -194,19 +194,22 @@
 
       async function resolveLatestExe() {
         if (resolvedExeUrl) return resolvedExeUrl;
-        const res = await fetch('https://api.github.com/repos/somitmittal/Tally-Agent/releases/latest');
+        const res = await fetch('https://api.github.com/repos/somitmittal/Tally-Agent/releases?per_page=10');
         if (!res.ok) throw new Error('No published release yet');
-        const data = await res.json();
-        const exeAsset = (data.assets || []).find(a => a.name.toLowerCase().endsWith('.exe'));
-        if (exeAsset) {
-          resolvedExeUrl = exeAsset.browser_download_url;
-          btn.href = resolvedExeUrl;
-          btn.setAttribute('download', exeAsset.name);
-          const mb = (exeAsset.size / (1024 * 1024)).toFixed(1);
-          meta.textContent = `Latest: ${data.tag_name} • ${exeAsset.name} (${mb} MB)`;
-          return resolvedExeUrl;
+        const releases = await res.json();
+        for (const rel of releases) {
+          if (rel.draft) continue;
+          const exeAsset = (rel.assets || []).find(a => a.name.toLowerCase().endsWith('.exe'));
+          if (exeAsset) {
+            resolvedExeUrl = exeAsset.browser_download_url;
+            btn.href = resolvedExeUrl;
+            btn.setAttribute('download', exeAsset.name);
+            const mb = (exeAsset.size / (1024 * 1024)).toFixed(1);
+            meta.textContent = `Latest: ${rel.tag_name} • ${exeAsset.name} (${mb} MB)`;
+            return resolvedExeUrl;
+          }
         }
-        meta.textContent = `Latest release: ${data.tag_name} (check Releases page for installer)`;
+        meta.textContent = 'Windows .exe installer is building — check back in a few minutes.';
         return null;
       }
 
