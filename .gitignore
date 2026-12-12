@@ -18,3 +18,7 @@ src-tauri/target/
 src-tauri/binaries/
 .web_uploads/
 
+.projectmem/events.jsonl
+.projectmem/watch.pid
+.projectmem/watch.log
+.projectmem/structure.json

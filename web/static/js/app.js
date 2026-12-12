@@ -48,6 +48,7 @@
     statusDot: document.getElementById('statusDot'),
     statusEndpoint: document.getElementById('statusEndpoint'),
     statusCompany: document.getElementById('statusCompany'),
+    companySelect: document.getElementById('companySelect'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     themeToggleText: document.getElementById('themeToggleText'),
     engineBtnBaidu: document.getElementById('engineBtnBaidu'),
@@ -515,9 +516,23 @@
         el.statusEndpoint.textContent = d.online ? `Tally: ${d.endpoint}` : 'Tally: Offline';
         if (!d.online) {
           el.statusCompany.textContent = 'Not Connected (Open Tally Prime)';
+          el.statusCompany.classList.remove('hidden');
+          if (el.companySelect) el.companySelect.classList.add('hidden');
         } else if (needsCompany) {
           el.statusCompany.textContent = '⚠ Open a company in TallyPrime';
+          el.statusCompany.classList.remove('hidden');
+          if (el.companySelect) el.companySelect.classList.add('hidden');
+        } else if (el.companySelect && Array.isArray(d.companies) && d.companies.length > 1) {
+          el.statusCompany.classList.add('hidden');
+          el.companySelect.classList.remove('hidden');
+          el.companySelect.innerHTML = d.companies.map(c => {
+            const sel = c === state.companyName ? 'selected' : '';
+            const label = c === state.companyName ? `${c} (${state.knownMasters.length} Ledgers)` : c;
+            return `<option value="${escapeHtml(c)}" ${sel}>${escapeHtml(label)}</option>`;
+          }).join('');
         } else {
+          el.statusCompany.classList.remove('hidden');
+          if (el.companySelect) el.companySelect.classList.add('hidden');
           el.statusCompany.textContent = `Company: ${state.companyName} (${state.knownMasters.length} Ledgers)`;
         }
 
@@ -560,6 +575,35 @@
     // Theme Toggle
     if (el.btnThemeToggle) {
       el.btnThemeToggle.addEventListener('click', toggleTheme);
+    }
+    if (el.companySelect) {
+      el.companySelect.addEventListener('change', async (e) => {
+        const chosen = e.target.value;
+        if (!chosen) return;
+        try {
+          const res = await fetch('/api/company/select', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ company: chosen }),
+          });
+          const json = await res.json();
+          if (json.success && json.data) {
+            state.companyName = json.data.company;
+            state.knownMasters = json.data.masters || [];
+            showToast(`Switched Tally company to "${state.companyName}" (${state.knownMasters.length} Ledgers)`, 'success');
+            await fetchTallyStatus();
+            if (state.vouchers && state.vouchers.length > 0 && state.currentStep === 2) {
+              renderFileAccountBar();
+              recalculateVouchers();
+              renderVouchers();
+            }
+          } else {
+            showToast(json.error || 'Failed to switch company.', 'error');
+          }
+        } catch (err) {
+          showToast('Error switching Tally company.', 'error');
+        }
+      });
     }
 
     // Engine Selector Buttons

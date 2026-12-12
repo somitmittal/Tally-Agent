@@ -74,14 +74,9 @@ class TallyClient:
         except requests.exceptions.RequestException as e:
             raise RuntimeError(f"Tally communication error: {str(e)}")
 
-    def get_company_info(self) -> Dict[str, str]:
-        """Queries Tally for active company name, financial year start, and books from dates."""
-        company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
-            if self.company
-            else ""
-        )
-        tdl_request = f"""<ENVELOPE>
+    def list_open_companies(self) -> List[Dict[str, str]]:
+        """Returns all currently open companies in Tally with their financial year metadata."""
+        tdl_request = """<ENVELOPE>
   <HEADER>
     <VERSION>1</VERSION>
     <TALLYREQUEST>Export</TALLYREQUEST>
@@ -92,7 +87,6 @@ class TallyClient:
     <DESC>
       <STATICVARIABLES>
         <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
-        {company_tag}
       </STATICVARIABLES>
       <TDL>
         <TDLMESSAGE>
@@ -105,24 +99,38 @@ class TallyClient:
     </DESC>
   </BODY>
 </ENVELOPE>"""
+        companies: List[Dict[str, str]] = []
+        seen = set()
         try:
             resp_xml = self.send_request(tdl_request)
             clean_resp = sanitize_tally_xml(resp_xml)
             root = ET.fromstring(clean_resp)
             for cmp_elem in root.findall(".//COMPANY"):
-                name = cmp_elem.get("NAME") or cmp_elem.findtext("NAME")
-                if name:
+                name = (cmp_elem.get("NAME") or cmp_elem.findtext("NAME") or "").strip()
+                if name and name not in seen:
+                    seen.add(name)
                     books_from = cmp_elem.findtext("BOOKSFROM") or cmp_elem.findtext("STARTINGAT") or ""
                     ending_at = cmp_elem.findtext("ENDINGAT") or ""
                     year = books_from[:4] if len(books_from) >= 4 else ""
-                    return {
+                    companies.append({
                         "name": name,
                         "books_from": books_from,
                         "ending_at": ending_at,
                         "year": year,
-                    }
+                    })
         except Exception:
             pass
+        return companies
+
+    def get_company_info(self) -> Dict[str, str]:
+        """Queries Tally for active company name, financial year start, and books from dates."""
+        companies = self.list_open_companies()
+        if companies:
+            if self.company:
+                for c in companies:
+                    if c["name"].lower() == self.company.lower():
+                        return c
+            return companies[0]
         return {"name": self.company or "", "books_from": "", "ending_at": "", "year": ""}
 
     def fetch_master_ledgers(self) -> List[str]:

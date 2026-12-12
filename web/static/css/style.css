@@ -3621,3 +3621,22 @@ body {
   background: linear-gradient(135deg, #EEF2FF, #FFFBEB);
   border-color: #A5B4FC;
 }
+
+.company-select {
+  margin-top: 2px;
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border-highlight);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 210px;
+}
+
+.company-select:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}

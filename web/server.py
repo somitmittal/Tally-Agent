@@ -67,6 +67,7 @@ _mock_server_instance: Optional[MockTallyServer] = None
 _tally_host: str = "http://127.0.0.1"
 _tally_port: int = 9000
 _use_in_process_mock: bool = False
+_selected_company: Optional[str] = None
 
 
 def _init_tally_mode():
@@ -80,21 +81,33 @@ _init_tally_mode()
 
 
 def get_tally_client(company: Optional[str] = None) -> TallyClient:
-    return TallyClient(host=_tally_host, port=_tally_port, company=company)
+    target_company = company if company is not None else _selected_company
+    return TallyClient(host=_tally_host, port=_tally_port, company=target_company)
 
 
 def check_tally_status() -> Dict[str, Any]:
-    global _mock_server_instance, _use_in_process_mock
+    global _mock_server_instance, _use_in_process_mock, _selected_company
     is_mock = _use_in_process_mock or (_mock_server_instance is not None)
-    client = get_tally_client()
-    online = client.is_connected(timeout=1)
-    company_info = {}
-    masters = []
+    probe_client = TallyClient(host=_tally_host, port=_tally_port)
+    online = probe_client.is_connected(timeout=1)
+    companies: List[Dict[str, str]] = []
+    company_info: Dict[str, str] = {}
+    masters: List[str] = []
 
     if online:
         try:
-            company_info = client.get_company_info()
-            masters = client.fetch_master_ledgers()
+            companies = probe_client.list_open_companies()
+            company_names = [c["name"] for c in companies]
+            if _selected_company and _selected_company in company_names:
+                company_info = next(c for c in companies if c["name"] == _selected_company)
+            elif companies:
+                company_info = companies[0]
+                _selected_company = company_info["name"]
+            else:
+                _selected_company = None
+
+            active_client = get_tally_client(company=company_info.get("name"))
+            masters = active_client.fetch_master_ledgers()
         except Exception:
             pass
 
@@ -107,6 +120,7 @@ def check_tally_status() -> Dict[str, Any]:
         "company_open": bool(company_info.get("name")) or is_mock,
         "endpoint": f"{_tally_host}:{_tally_port}",
         "company": company_info.get("name") or ("Mock Company" if is_mock else ("No Company Open" if online else "Not Connected")),
+        "companies": [c["name"] for c in companies],
         "financial_year": company_info.get("year") or "",
         "masters_count": len(masters),
         "masters": sorted(masters),
@@ -781,6 +795,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return
             _clear_user_history(user)
             return self._send_json({"success": True, "items": [], "counts": {"all": 0, "pdf": 0, "image": 0, "excel": 0, "csv": 0, "other": 0}})
+
+        if path == "/api/company/select":
+            global _selected_company
+            chosen = (body.get("company") or "").strip()
+            if not chosen:
+                return self._send_error("Company name is required.")
+            _selected_company = chosen
+            return self._send_json({"success": True, "data": check_tally_status()})
 
         if path == "/api/mock/toggle":
             return self._handle_toggle_mock(body)

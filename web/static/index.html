@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=4.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=4.1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -55,6 +55,7 @@
               <span class="status-name" id="statusEndpoint">Tally: Offline</span>
             </div>
             <span class="company-name" id="statusCompany">Company: Disconnected</span>
+            <select id="companySelect" class="company-select hidden" title="Switch active Tally company"></select>
           </div>
         </div>
 
@@ -652,6 +653,6 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=4.0"></script>
+  <script src="/static/js/app.js?v=4.1"></script>
 </body>
 </html>
