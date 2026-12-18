@@ -285,6 +285,9 @@
           el.dropdownAvatarFallback.textContent = initial;
         }
       }
+      if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
+      const suiteBar = document.getElementById('suiteNavBar');
+      if (suiteBar) suiteBar.classList.remove('hidden');
       setStep(state.currentStep || 1);
       renderResumeDraftBanner();
       return;
@@ -292,6 +295,12 @@
 
     // Not authenticated: lock workspace and show Google Sign-In Gate
     if (el.userMenuWrap) el.userMenuWrap.classList.add('hidden');
+    const suiteBar = document.getElementById('suiteNavBar');
+    if (suiteBar) suiteBar.classList.add('hidden');
+    ['viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory'].forEach(id => {
+      const node = document.getElementById(id);
+      if (node) node.classList.add('hidden');
+    });
     if (el.userProfileDropdown) el.userProfileDropdown.classList.add('hidden');
     if (el.viewProfile) el.viewProfile.classList.add('hidden');
     if (el.viewHistory) el.viewHistory.classList.add('hidden');
@@ -561,14 +570,20 @@
       dz.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover'); });
     });
     dz.addEventListener('drop', (e) => {
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        handleFileUpload(e.dataTransfer.files[0]);
+      const files = e.dataTransfer.files;
+      if (files && files.length > 1) {
+        handleBatchUpload(files);
+      } else if (files && files[0]) {
+        handleFileUpload(files[0]);
       }
     });
     dz.addEventListener('click', () => el.fileInput.click());
     el.fileInput.addEventListener('change', (e) => {
-      if (e.target.files && e.target.files[0]) {
-        handleFileUpload(e.target.files[0]);
+      const files = e.target.files;
+      if (files && files.length > 1) {
+        handleBatchUpload(files);
+      } else if (files && files[0]) {
+        handleFileUpload(files[0]);
       }
     });
 
@@ -1019,6 +1034,7 @@
       el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
     }
+    updateComplianceHud(json.compliance_audit);
     showToast(`Successfully extracted ${state.vouchers.length} vouchers!`, 'success');
     setStep(2);
     renderFileAccountBar();
@@ -1437,6 +1453,15 @@
          </button>`
       : '';
 
+    const flagsHtml = (v.compliance_flags && v.compliance_flags.length)
+      ? `<div class="compliance-flags-strip">${v.compliance_flags.map(f =>
+          `<span class="compliance-flag-pill ${escapeHtml(f.severity || 'info')}" title="${escapeHtml(f.code || '')}">${f.severity === 'error' ? '✖' : '⚠'} ${escapeHtml(f.message)}</span>`
+        ).join('')}</div>`
+      : '';
+
+    const saveRuleBtnHtml = `<button type="button" class="btn-save-rule-mini" data-save-rule="${index}" title="Save vendor/keyword -> Tally Ledger rule for future uploads">🧠 Save Rule</button>`;
+    const waQuickBtnHtml = `<button type="button" class="btn-save-rule-mini" data-wa-voucher="${index}" title="Share invoice / payment reminder on WhatsApp">💬 WhatsApp</button>`;
+
     card.innerHTML = `
       <div class="vcard-header">
         <div class="vcard-header-left">
@@ -1446,9 +1471,12 @@
           </select>
           <input type="date" class="vcard-date-input" value="${escapeHtml(displayDate)}" data-field="date" title="Voucher Date">
           <input type="text" class="vcard-ref-input" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
+          ${v.source_file ? `<span class="badge" title="Source file">${escapeHtml(v.source_file)}</span>` : ''}
         </div>
         <div class="vcard-header-right">
           ${postedBadgeHtml}
+          ${waQuickBtnHtml}
+          ${saveRuleBtnHtml}
           ${doubleEntryToggleHtml}
           ${balanceHtml}
           <button class="btn-delete-voucher" title="Delete voucher" data-delete-v="${index}">
@@ -1461,6 +1489,7 @@
       </div>
 
       <div class="vcard-body">
+        ${flagsHtml}
         ${errorBannerHtml}
         <div class="vcard-meta-row single-field compact-narration-row">
           <div class="meta-field full-width">
@@ -2267,6 +2296,581 @@
     }, 4000);
   }
 
+  // ==========================================================================
+  // SUITE MODULES: BATCH UPLOAD, COMPLIANCE HUD, GSTR-2B, MIS & LEDGER RULES
+  // ==========================================================================
+  const suiteState = {
+    activeSuite: 'bridge',
+    gstr2bFile: null,
+    booksFile: null,
+    reconData: null,
+    reconFilter: 'ALL',
+    rules: [],
+  };
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleBatchUpload(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (files.length === 1) return handleFileUpload(files[0]);
+
+    showParsingOverlay(`Batch (${files.length} files)`, state.ocrEngine);
+    try {
+      const payloadFiles = [];
+      for (const f of files) {
+        const b64 = await readFileAsBase64(f);
+        payloadFiles.push({ filename: f.name, file_data: b64 });
+      }
+      const pdfPassword = (document.getElementById('pdfPassword') || {}).value || '';
+      const resp = await fetch('/api/parse/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          files: payloadFiles,
+          pdf_password: pdfPassword || null,
+          ocr_engine: state.ocrEngine,
+        }),
+      });
+      const json = await resp.json();
+      hideParsingOverlay();
+      if (json.success) {
+        handleParseSuccess(json);
+      } else {
+        showToast(json.error || 'Batch parsing failed.', 'error');
+      }
+    } catch (err) {
+      hideParsingOverlay();
+      showToast(`Batch error: ${err.message}`, 'error');
+    }
+  }
+
+  function updateComplianceHud(audit) {
+    const scoreEl = document.getElementById('hudComplianceScore');
+    const warnEl = document.getElementById('hudComplianceWarnCount');
+    if (!scoreEl) return;
+    if (!audit) {
+      scoreEl.textContent = '🛡️ 100%';
+      if (warnEl) warnEl.classList.add('hidden');
+      return;
+    }
+    const score = audit.compliance_score ?? 100;
+    const totalFlags = (audit.error_count || 0) + (audit.warning_count || 0);
+    scoreEl.textContent = `🛡️ ${score}%`;
+    scoreEl.className = `metric-pill ${score >= 85 ? 'matched' : 'new'}`;
+    if (warnEl) {
+      if (totalFlags > 0) {
+        warnEl.textContent = `${totalFlags} Flag${totalFlags > 1 ? 's' : ''}`;
+        warnEl.classList.remove('hidden');
+      } else {
+        warnEl.classList.add('hidden');
+      }
+    }
+  }
+
+  function switchSuiteTab(suite) {
+    suiteState.activeSuite = suite;
+    document.querySelectorAll('.suite-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.suite === suite);
+    });
+    const stepper = document.querySelector('.stepper');
+    if (stepper) stepper.style.visibility = suite === 'bridge' ? 'visible' : 'hidden';
+
+    ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory'].forEach(id => {
+      const node = document.getElementById(id);
+      if (node) node.classList.add('hidden');
+    });
+
+    if (suite === 'bridge') {
+      setStep(state.vouchers && state.vouchers.length ? 2 : 1);
+    } else if (suite === 'gstr2b') {
+      document.getElementById('viewGstr2b').classList.remove('hidden');
+    } else if (suite === 'mis') {
+      document.getElementById('viewMis').classList.remove('hidden');
+      loadMisAnalytics();
+    } else if (suite === 'rules') {
+      document.getElementById('viewRules').classList.remove('hidden');
+      loadRulesList();
+    } else if (suite === 'statutory') {
+      document.getElementById('viewStatutory').classList.remove('hidden');
+      scanTdsCandidates();
+      scanEwayCandidates();
+    }
+  }
+
+  async function runGstr2bRecon() {
+    if (!suiteState.gstr2bFile) {
+      showToast('Please select a GSTR-2B file (JSON, Excel, or CSV) first.', 'error');
+      return;
+    }
+    try {
+      const g2bData = await readFileAsBase64(suiteState.gstr2bFile);
+      const body = {
+        gstr2b_filename: suiteState.gstr2bFile.name,
+        gstr2b_data: g2bData,
+        staged_vouchers: state.vouchers || [],
+      };
+      if (suiteState.booksFile) {
+        body.books_filename = suiteState.booksFile.name;
+        body.books_data = await readFileAsBase64(suiteState.booksFile);
+      }
+      const resp = await fetch('/api/gst/reconcile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await resp.json();
+      if (!json.success) {
+        showToast(json.error || 'Reconciliation failed.', 'error');
+        return;
+      }
+      suiteState.reconData = json;
+      renderReconResults(json);
+      showToast('GSTR-2B reconciliation complete!', 'success');
+    } catch (err) {
+      showToast(`Reconciliation error: ${err.message}`, 'error');
+    }
+  }
+
+  function renderReconResults(data) {
+    document.getElementById('reconResultsArea').classList.remove('hidden');
+    document.getElementById('btnExportReconExcel').classList.remove('hidden');
+    const s = data.summary || {};
+    const c = s.counts || {};
+    document.getElementById('reconMatchRate').textContent = `${s.match_rate_pct || 0}%`;
+    document.getElementById('reconMatchedCount').textContent = (c.MATCHED || 0) + (c.FUZZY_MATCH || 0);
+    document.getElementById('reconMismatchCount').textContent = c.AMOUNT_MISMATCH || 0;
+    document.getElementById('reconMissing2bCount').textContent = c.MISSING_IN_2B || 0;
+    document.getElementById('reconMissingBooksCount').textContent = c.MISSING_IN_BOOKS || 0;
+
+    const t = data.gstr3b_table4 || {};
+    const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    document.getElementById('t3b4a5').textContent = fmt(t.table_4a_5_all_other_itc);
+    document.getElementById('t3b4a3').textContent = fmt(t.table_4a_3_inward_rcm);
+    document.getElementById('t3b4d1').textContent = fmt(t.table_4d_1_ineligible_17_5);
+    document.getElementById('t3bNet').textContent = fmt(t.net_eligible_itc);
+    document.getElementById('t3bRisk').textContent = fmt(t.itc_at_risk);
+    document.getElementById('t3bUnclaimed').textContent = fmt(t.unclaimed_itc);
+
+    renderReconTable();
+  }
+
+  function renderReconTable() {
+    const tbody = document.getElementById('reconTableBody');
+    if (!tbody || !suiteState.reconData) return;
+    const rows = (suiteState.reconData.rows || []).filter(r =>
+      suiteState.reconFilter === 'ALL' || r.status === suiteState.reconFilter
+    );
+    const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    tbody.innerHTML = rows.length ? rows.map(r => `
+      <tr>
+        <td><span class="recon-status-pill ${escapeHtml(r.status)}">${escapeHtml(r.status.replace(/_/g, ' '))}</span></td>
+        <td style="font-family:var(--font-mono);font-size:0.75rem;">${escapeHtml(r.gstin || '-')}</td>
+        <td>${escapeHtml(r.party_name)}</td>
+        <td style="font-family:var(--font-mono);">${escapeHtml(r.invoice_no || '-')}</td>
+        <td>${escapeHtml(r.invoice_date || '-')}</td>
+        <td>${fmt(r.gstr2b_value)} <br><small class="text-dim-sm">Tax: ${fmt(r.gstr2b_tax)}</small></td>
+        <td>${fmt(r.books_value)} <br><small class="text-dim-sm">Tax: ${fmt(r.books_tax)}</small></td>
+        <td style="font-size:0.78rem;">${escapeHtml(r.note)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="8" style="text-align:center;padding:24px;">No records in this filter.</td></tr>';
+  }
+
+  async function loadMisAnalytics() {
+    const openingCash = Number((document.getElementById('misOpeningCash') || {}).value || 0);
+    try {
+      const resp = await fetch('/api/mis/analytics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vouchers: state.vouchers || [], include_tally: true, opening_cash: openingCash }),
+      });
+      const json = await resp.json();
+      if (!json.success) return;
+      const k = json.kpis || {};
+      const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      document.getElementById('misTotalInflow').textContent = fmt(k.total_inflow);
+      document.getElementById('misTotalOutflow').textContent = fmt(k.total_outflow);
+      document.getElementById('misNetCashflow').textContent = fmt(k.net_cashflow);
+      document.getElementById('misMonthlyBurn').textContent = fmt(k.avg_monthly_burn);
+      document.getElementById('misRunway').textContent = k.runway_months >= 99 ? '99+ mos' : `${k.runway_months} mos`;
+
+      // Cashflow Chart
+      const chart = document.getElementById('misCashflowChart');
+      const series = json.cashflow_series || [];
+      const maxVal = Math.max(1, ...series.map(s => Math.max(s.inflow, s.outflow)));
+      chart.innerHTML = series.length ? series.map(s => `
+        <div class="mis-bar-row">
+          <span style="font-family:var(--font-mono);">${escapeHtml(s.period)}</span>
+          <div class="mis-bar-track" title="Inflow: ${fmt(s.inflow)}"><div class="mis-bar-fill inflow" style="width:${Math.round((s.inflow / maxVal) * 100)}%"></div></div>
+          <div class="mis-bar-track" title="Outflow: ${fmt(s.outflow)}"><div class="mis-bar-fill outflow" style="width:${Math.round((s.outflow / maxVal) * 100)}%"></div></div>
+          <span style="text-align:right;font-family:var(--font-mono);color:${s.net >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)'};">${fmt(s.net)}</span>
+        </div>
+      `).join('') : '<p class="text-dim-sm">Upload bank statements / invoices or connect Tally to view monthly cash flow.</p>';
+
+      // Ageing
+      const ag = json.ageing || { receivables: {}, payables: {} };
+      const renderAgeRow = (label, b) => `
+        <div class="ageing-row">
+          <strong>${label}</strong>
+          <div class="ageing-cell"><span>0-30d</span><strong>${fmt(b['0_30'])}</strong></div>
+          <div class="ageing-cell"><span>31-60d</span><strong>${fmt(b['31_60'])}</strong></div>
+          <div class="ageing-cell"><span>61-90d</span><strong>${fmt(b['61_90'])}</strong></div>
+          <div class="ageing-cell"><span>90+d</span><strong>${fmt(b['90_plus'])}</strong></div>
+        </div>`;
+      document.getElementById('misAgeingBox').innerHTML =
+        renderAgeRow('Receivables (AR)', ag.receivables || {}) +
+        renderAgeRow('Payables (AP)', ag.payables || {});
+
+      const renderTop = (arr, emptyMsg) => arr && arr.length
+        ? arr.map(x => `<div class="mis-top-row"><span>${escapeHtml(x.ledger)}</span><strong style="font-family:var(--font-mono);">${fmt(x.amount)}</strong></div>`).join('')
+        : `<p class="text-dim-sm">${emptyMsg}</p>`;
+      document.getElementById('misTopExpenses').innerHTML = renderTop(json.top_expenses, 'No expense vouchers yet.');
+      document.getElementById('misTopIncomes').innerHTML = renderTop(json.top_incomes, 'No revenue vouchers yet.');
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function loadRulesList() {
+    try {
+      const resp = await fetch('/api/rules');
+      const json = await resp.json();
+      if (json.success) {
+        suiteState.rules = json.rules || [];
+        renderRulesTable();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function renderRulesTable() {
+    const tbody = document.getElementById('rulesTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = suiteState.rules.length ? suiteState.rules.map(r => `
+      <tr>
+        <td><strong>${escapeHtml(r.pattern)}</strong></td>
+        <td>${escapeHtml(r.ledger_name)}</td>
+        <td>${escapeHtml(r.voucher_type || 'Any')}</td>
+        <td style="font-family:var(--font-mono);font-size:0.75rem;">${escapeHtml(r.gstin || '-')}</td>
+        <td>${r.hits || 0}</td>
+        <td><button type="button" class="btn-secondary" data-del-rule="${escapeHtml(r.id)}" style="padding:4px 10px;font-size:0.75rem;">Delete</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;">No saved ledger rules yet. Add one above or click "🧠 Save Rule" on any voucher!</td></tr>';
+  }
+
+  async function saveRuleApi(pattern, ledgerName, voucherType, gstin) {
+    const resp = await fetch('/api/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pattern, ledger_name: ledgerName, voucher_type: voucherType || '', gstin: gstin || '' }),
+    });
+    const json = await resp.json();
+    if (json.success) {
+      suiteState.rules = json.rules || [];
+      renderRulesTable();
+      showToast(`Saved rule: "${pattern}" → "${ledgerName}"`, 'success');
+    } else {
+      showToast(json.error || 'Failed to save rule.', 'error');
+    }
+  }
+
+  function initSuiteModules() {
+    document.querySelectorAll('.suite-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchSuiteTab(btn.dataset.suite));
+    });
+
+    const g2bIn = document.getElementById('gstr2bFileInput');
+    if (g2bIn) g2bIn.addEventListener('change', (e) => {
+      suiteState.gstr2bFile = e.target.files[0] || null;
+      document.getElementById('gstr2bPickedName').textContent = suiteState.gstr2bFile ? suiteState.gstr2bFile.name : 'No file selected';
+    });
+
+    const bkIn = document.getElementById('booksFileInput');
+    if (bkIn) bkIn.addEventListener('change', (e) => {
+      suiteState.booksFile = e.target.files[0] || null;
+      document.getElementById('booksPickedName').textContent = suiteState.booksFile ? suiteState.booksFile.name : 'Auto: Staged Vouchers / Live Tally';
+    });
+
+    const btnRecon = document.getElementById('btnRunRecon');
+    if (btnRecon) btnRecon.addEventListener('click', runGstr2bRecon);
+
+    const btnCheckGstin = document.getElementById('btnCheckGstin');
+    if (btnCheckGstin) btnCheckGstin.addEventListener('click', async () => {
+      const val = (document.getElementById('gstinCheckInput').value || '').trim().toUpperCase();
+      const badge = document.getElementById('gstinCheckResult');
+      const resp = await fetch('/api/gst/validate-gstin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gstin: val }),
+      });
+      const res = await resp.json();
+      badge.classList.remove('hidden', 'ok', 'err');
+      if (res.valid) {
+        badge.classList.add('ok');
+        badge.textContent = `✔ Valid (${res.state_name})`;
+      } else {
+        badge.classList.add('err');
+        badge.textContent = `✖ ${res.error || 'Invalid GSTIN'}`;
+      }
+    });
+
+    document.querySelectorAll('#reconFilterTabs .filter-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#reconFilterTabs .filter-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        suiteState.reconFilter = btn.dataset.rstatus;
+        renderReconTable();
+      });
+    });
+
+    const btnExportRecon = document.getElementById('btnExportReconExcel');
+    if (btnExportRecon) btnExportRecon.addEventListener('click', async () => {
+      if (!suiteState.reconData || !suiteState.reconData.rows) return;
+      const resp = await fetch('/api/gst/reconcile/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: suiteState.reconData.rows }),
+      });
+      const json = await resp.json();
+      if (json.success && json.file_data) {
+        const a = document.createElement('a');
+        a.href = `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${json.file_data}`;
+        a.download = json.filename;
+        a.click();
+      }
+    });
+
+    const btnMis = document.getElementById('btnRefreshMis');
+    if (btnMis) btnMis.addEventListener('click', loadMisAnalytics);
+
+    const btnAddRule = document.getElementById('btnAddRule');
+    if (btnAddRule) btnAddRule.addEventListener('click', async () => {
+      const pat = document.getElementById('rulePatternInput').value.trim();
+      const led = document.getElementById('ruleLedgerInput').value.trim();
+      const vt = document.getElementById('ruleVtypeInput').value;
+      const gst = document.getElementById('ruleGstinInput').value.trim().toUpperCase();
+      if (!pat || !led) return showToast('Enter both Keyword/Pattern and Target Tally Ledger.', 'error');
+      await saveRuleApi(pat, led, vt, gst);
+      document.getElementById('rulePatternInput').value = '';
+      document.getElementById('ruleLedgerInput').value = '';
+      document.getElementById('ruleGstinInput').value = '';
+    });
+
+    const rulesBody = document.getElementById('rulesTableBody');
+    if (rulesBody) rulesBody.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-del-rule]');
+      if (!btn) return;
+      const resp = await fetch('/api/rules/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: btn.dataset.delRule }),
+      });
+      const json = await resp.json();
+      if (json.success) {
+        suiteState.rules = json.rules || [];
+        renderRulesTable();
+        showToast('Rule deleted.', 'info');
+      }
+    });
+
+    // Quick "Save Rule" button inside Voucher Review cards
+    if (el.vouchersList) el.vouchersList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-save-rule]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.saveRule);
+      const v = state.vouchers[idx];
+      if (!v) return;
+      const nonBank = (v.entries || []).find(en => !en.is_file_account && !/bank|cash|cgst|sgst|igst/i.test(en.ledger || ''));
+      const defaultLedger = (nonBank && nonBank.ledger) || '';
+      const defaultPattern = (v.narration || defaultLedger).split(/[\s/\-]+/).slice(0, 3).join(' ').trim();
+      const pat = window.prompt('Keyword or Vendor Name to match in future uploads:', defaultPattern);
+      if (!pat) return;
+      const led = window.prompt('Target Tally Ledger Name:', defaultLedger);
+      if (!led) return;
+      await saveRuleApi(pat, led, v.voucher_type || '', v.gstin || '');
+    });
+
+    // Quick "WhatsApp" button inside Voucher Review cards
+    if (el.vouchersList) el.vouchersList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-wa-voucher]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.waVoucher);
+      const v = state.vouchers[idx];
+      if (!v) return;
+      const nonBank = (v.entries || []).find(en => !en.is_file_account && !/bank|cash|cgst|sgst|igst/i.test(en.ledger || ''));
+      const party = (nonBank && nonBank.ledger) || 'Customer';
+      const amt = (v.entries || []).reduce((acc, en) => acc + (Number(en.amount) < 0 ? Math.abs(Number(en.amount)) : 0), 0);
+      document.getElementById('waPartyInput').value = party;
+      document.getElementById('waAmountInput').value = amt.toFixed(2);
+      document.getElementById('waRefInput').value = v.reference || '';
+      const tpl = v.voucher_type === 'Receipt' ? 'payment_receipt' : (v.voucher_type === 'Sales' ? 'invoice_share' : 'payment_reminder');
+      document.getElementById('waTemplateSelect').value = tpl;
+      switchSuiteTab('statutory');
+    });
+
+    // Mobile Camera Snap upload
+    const camInput = document.getElementById('cameraInput');
+    if (camInput) camInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileUpload(e.target.files[0]);
+      }
+    });
+
+    // WhatsApp Share / Copy
+    const btnWa = document.getElementById('btnGenerateWa');
+    if (btnWa) btnWa.addEventListener('click', async () => {
+      const res = await fetchWhatsAppPayload();
+      if (res && res.url) window.open(res.url, '_blank', 'noopener');
+    });
+    const btnCopyWa = document.getElementById('btnCopyWa');
+    if (btnCopyWa) btnCopyWa.addEventListener('click', async () => {
+      const res = await fetchWhatsAppPayload();
+      if (res && res.message && navigator.clipboard) {
+        await navigator.clipboard.writeText(res.message);
+        showToast('WhatsApp message copied to clipboard!', 'success');
+      }
+    });
+
+    // TDS & E-Way Bill handlers
+    const btnTds = document.getElementById('btnScanTds');
+    if (btnTds) btnTds.addEventListener('click', scanTdsCandidates);
+    const tdsBody = document.getElementById('tdsTableBody');
+    if (tdsBody) tdsBody.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-apply-tds]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.applyTds);
+      const sec = btn.dataset.tdsSection;
+      const v = state.vouchers[idx];
+      if (!v) return;
+      const resp = await fetch('/api/tds/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voucher: v, section_code: sec }),
+      });
+      const json = await resp.json();
+      if (json.success && json.voucher) {
+        state.vouchers[idx] = json.voucher;
+        recalculateVouchers();
+        renderVouchers();
+        scanTdsCandidates();
+        showToast(`TDS (${sec}) split into voucher #${idx + 1}!`, 'success');
+      } else {
+        showToast(json.error || 'Could not apply TDS.', 'error');
+      }
+    });
+
+    const btnEway = document.getElementById('btnScanEway');
+    if (btnEway) btnEway.addEventListener('click', scanEwayCandidates);
+    const ewayBox = document.getElementById('ewayListBox');
+    if (ewayBox) ewayBox.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-export-eway]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.exportEway);
+      const v = state.vouchers[idx];
+      if (!v) return;
+      const resp = await fetch('/api/eway/json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voucher: v,
+          from_gstin: document.getElementById('ewayFromGstin').value,
+          from_pincode: document.getElementById('ewayFromPin').value,
+          to_pincode: document.getElementById('ewayToPin').value,
+          vehicle_no: document.getElementById('ewayVehicle').value,
+          hsn_code: document.getElementById('ewayHsn').value,
+        }),
+      });
+      const json = await resp.json();
+      if (json.success && json.eway_json) {
+        const blob = new Blob([JSON.stringify(json.eway_json, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `EWayBill_${v.reference || idx + 1}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('NIC E-Way Bill JSON downloaded!', 'success');
+      }
+    });
+  }
+
+  async function fetchWhatsAppPayload() {
+    const resp = await fetch('/api/whatsapp/link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        party_name: document.getElementById('waPartyInput').value || 'Customer',
+        phone: document.getElementById('waPhoneInput').value || '',
+        amount: Number(document.getElementById('waAmountInput').value || 0),
+        reference: document.getElementById('waRefInput').value || '',
+        template_type: document.getElementById('waTemplateSelect').value || 'payment_reminder',
+      }),
+    });
+    const json = await resp.json();
+    if (json.success) {
+      const box = document.getElementById('waPreviewBox');
+      if (box) {
+        box.textContent = json.message;
+        box.classList.remove('hidden');
+      }
+    }
+    return json;
+  }
+
+  async function scanTdsCandidates() {
+    const tbody = document.getElementById('tdsTableBody');
+    if (!tbody) return;
+    const resp = await fetch('/api/tds/detect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vouchers: state.vouchers || [] }),
+    });
+    const json = await resp.json();
+    const list = (json && json.candidates) || [];
+    const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    tbody.innerHTML = list.length ? list.map(c => `
+      <tr>
+        <td>${escapeHtml(c.date)}</td>
+        <td><strong>${escapeHtml(c.party)}</strong></td>
+        <td style="font-family:var(--font-mono);">${fmt(c.gross_amount)}</td>
+        <td><span class="recon-status-pill FUZZY_MATCH">${escapeHtml(c.label)}</span></td>
+        <td style="font-family:var(--font-mono);color:var(--accent-amber);">${fmt(c.tds_amount)}</td>
+        <td style="font-family:var(--font-mono);">${fmt(c.net_payable)}</td>
+        <td><button type="button" class="btn-save-rule-mini" data-apply-tds="${c.voucher_index}" data-tds-section="${escapeHtml(c.section_code)}">Deduct &amp; Split TDS</button></td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" style="text-align:center;padding:20px;">No threshold-crossing TDS candidates detected in staged vouchers.</td></tr>';
+  }
+
+  async function scanEwayCandidates() {
+    const box = document.getElementById('ewayListBox');
+    if (!box) return;
+    const resp = await fetch('/api/eway/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vouchers: state.vouchers || [] }),
+    });
+    const json = await resp.json();
+    const items = (json && json.items) || [];
+    const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    box.innerHTML = items.length ? items.map(it => `
+      <div class="mis-top-row">
+        <span><strong>${escapeHtml(it.party)}</strong> (${escapeHtml(it.voucher_type)} • ${escapeHtml(it.reference || '-')}) — ${fmt(it.amount)}</span>
+        <button type="button" class="btn-save-rule-mini" data-export-eway="${it.voucher_index}">Download NIC JSON</button>
+      </div>
+    `).join('') : '<p class="text-dim-sm">No Sales/Purchase vouchers &ge; ₹50,000 staged yet.</p>';
+  }
+
   // Start app
-  window.addEventListener('DOMContentLoaded', init);
+  window.addEventListener('DOMContentLoaded', () => {
+    init();
+    initSuiteModules();
+  });
 })();

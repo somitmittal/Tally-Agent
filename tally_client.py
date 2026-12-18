@@ -385,3 +385,61 @@ class TallyClient:
                 else "Tally rejected voucher (check date bounds or educational mode restriction)."
             )
             return {"status": "FAILED", "message": err_msg.strip()}
+
+    def fetch_vouchers(self, limit: int = 300) -> List[Dict[str, Any]]:
+        """
+        Exports recent Day Book vouchers from Tally XML Gateway for MIS & Reconciliation.
+        Returns normalized voucher dicts; returns [] cleanly if Tally is offline or unsupported.
+        """
+        company_tag = (
+            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            if self.company
+            else ""
+        )
+        xml_payload = f"""<ENVELOPE>
+    <HEADER>
+        <VERSION>1</VERSION>
+        <TALLYREQUEST>Export</TALLYREQUEST>
+        <TYPE>Data</TYPE>
+        <ID>Day Book</ID>
+    </HEADER>
+    <BODY>
+        <DESC>
+            <STATICVARIABLES>
+                <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+                {company_tag}
+            </STATICVARIABLES>
+        </DESC>
+    </BODY>
+</ENVELOPE>"""
+        try:
+            resp = self.send_request(xml_payload, timeout=15)
+            clean_resp = sanitize_tally_xml(resp)
+            root = ET.fromstring(clean_resp)
+        except Exception:
+            return []
+
+        vouchers: List[Dict[str, Any]] = []
+        for v_node in root.findall(".//VOUCHER")[:limit]:
+            vtype = (v_node.findtext("VOUCHERTYPENAME") or v_node.get("VCHTYPE") or "").strip()
+            vdate = (v_node.findtext("DATE") or "").strip()
+            narration = (v_node.findtext("NARRATION") or "").strip()
+            ref = (v_node.findtext("REFERENCE") or v_node.findtext("VOUCHERNUMBER") or "").strip()
+            entries = []
+            for e_node in v_node.findall(".//ALLLEDGERENTRIES.LIST"):
+                lname = (e_node.findtext("LEDGERNAME") or "").strip()
+                try:
+                    amt = float(e_node.findtext("AMOUNT") or 0.0)
+                except ValueError:
+                    amt = 0.0
+                if lname:
+                    entries.append({"ledger": lname, "amount": round(amt, 2)})
+            if entries:
+                vouchers.append({
+                    "date": vdate,
+                    "voucher_type": vtype or "Journal",
+                    "narration": narration,
+                    "reference": ref,
+                    "entries": entries,
+                })
+        return vouchers

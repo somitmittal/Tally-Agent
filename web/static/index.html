@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#6366F1">
+  <link rel="manifest" href="/manifest.json">
   <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=4.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=5.1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -143,6 +145,27 @@
       </div>
     </header>
 
+    <!-- SUITE MODULE SWITCHER (Visible when signed in) -->
+    <div class="suite-nav-bar hidden" id="suiteNavBar">
+      <div class="suite-nav-pills">
+        <button type="button" class="suite-tab active" data-suite="bridge" id="suiteTabBridge">
+          <span>🌉</span> Voucher Bridge
+        </button>
+        <button type="button" class="suite-tab" data-suite="gstr2b" id="suiteTabGstr2b">
+          <span>🧾</span> GSTR-2B &amp; GST Audit
+        </button>
+        <button type="button" class="suite-tab" data-suite="mis" id="suiteTabMis">
+          <span>📊</span> MIS &amp; Cash Flow
+        </button>
+        <button type="button" class="suite-tab" data-suite="rules" id="suiteTabRules">
+          <span>🧠</span> Ledger Rules
+        </button>
+        <button type="button" class="suite-tab" data-suite="statutory" id="suiteTabStatutory">
+          <span>📱</span> WhatsApp, TDS &amp; E-Way
+        </button>
+      </div>
+    </div>
+
     <!-- MAIN WORKSPACE -->
     <main class="main-content">
 
@@ -235,7 +258,7 @@
         <!-- DROP ZONE -->
         <div class="drop-zone-container">
           <div class="drop-zone" id="dropZone">
-            <input type="file" id="fileInput" class="file-input-hidden" accept=".pdf,.xlsx,.xls,.csv,.tsv,.png,.jpg,.jpeg,.webp,.bmp,.tiff,.txt,.json">
+            <input type="file" id="fileInput" class="file-input-hidden" multiple accept=".pdf,.xlsx,.xls,.csv,.tsv,.png,.jpg,.jpeg,.webp,.bmp,.tiff,.txt,.json">
             <div class="drop-icon-wrapper">
               <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -253,6 +276,12 @@
               <span class="badge">CSV / TSV</span>
               <span class="badge">Image (PNG/JPG)</span>
               <span class="badge">Text / JSON</span>
+            </div>
+            <div style="margin-top: 12px;">
+              <input type="file" id="cameraInput" class="file-input-hidden" accept="image/*" capture="environment">
+              <button type="button" class="btn-secondary" id="btnCameraSnap" onclick="event.stopPropagation(); document.getElementById('cameraInput').click();">
+                📷 Snap Bill / Receipt (Mobile Camera)
+              </button>
             </div>
           </div>
 
@@ -364,6 +393,13 @@
               <div class="ledger-metrics-wrap">
                 <span class="metric-pill matched" id="hudMatchedLedgersCount" title="Mapped to existing Tally masters">✔ 0 Matched</span>
                 <span class="metric-pill new" id="hudNewLedgersCount" title="Unmatched ledgers that will be auto-created in Tally">+ 0 New</span>
+              </div>
+            </div>
+            <div class="metric-card" id="hudComplianceCard">
+              <span class="metric-label">GST &amp; AUDIT</span>
+              <div class="ledger-metrics-wrap">
+                <span class="metric-pill matched" id="hudComplianceScore" title="Rule 46, Duplicate, Sec 40A(3) &amp; Sec 17(5) score">🛡️ 100%</span>
+                <span class="metric-pill new hidden" id="hudComplianceWarnCount">0 Flags</span>
               </div>
             </div>
           </div>
@@ -644,6 +680,323 @@
         </div>
       </section>
 
+      <!-- ==============================================
+           SUITE VIEW: GSTR-2B & GST COMPLIANCE
+           ============================================== -->
+      <section class="view-panel hidden" id="viewGstr2b">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <div class="fullpage-title-block">
+              <h1>GSTR-2B vs. Purchase Register Reconciliation</h1>
+              <p>Smart FY/prefix invoice normalization, ±45-day period-lag matching, Sec 17(5) blocked ITC flags &amp; GSTR-3B Table 4 summary</p>
+            </div>
+          </div>
+          <div class="fullpage-header-right">
+            <button type="button" class="btn-secondary hidden" id="btnExportReconExcel">Export Recon Excel</button>
+          </div>
+        </div>
+
+        <!-- GSTIN Quick Checksum Validator -->
+        <div class="suite-card gstin-validator-bar">
+          <div class="gstin-val-left">
+            <strong>GSTIN Mod-36 Checksum &amp; State Validator</strong>
+            <span class="text-dim-sm">Verify supplier GSTINs offline before booking ITC</span>
+          </div>
+          <div class="gstin-val-controls">
+            <input type="text" id="gstinCheckInput" class="text-input" maxlength="15" placeholder="e.g. 27AABCU9603R1ZM" style="width: 220px; text-transform: uppercase;">
+            <button type="button" class="btn-secondary" id="btnCheckGstin">Validate GSTIN</button>
+            <span id="gstinCheckResult" class="gstin-check-badge hidden"></span>
+          </div>
+        </div>
+
+        <!-- Upload Controls -->
+        <div class="recon-upload-grid">
+          <div class="suite-card">
+            <h3>1. GSTR-2B File (Portal JSON / Excel / CSV)</h3>
+            <p class="text-dim-sm">Upload your downloaded GSTR-2B JSON from GST Portal or Excel/CSV export.</p>
+            <input type="file" id="gstr2bFileInput" accept=".json,.xlsx,.xls,.csv" class="suite-file-input">
+            <div class="file-picked-name" id="gstr2bPickedName">No file selected</div>
+          </div>
+          <div class="suite-card">
+            <h3>2. Purchase Register (Books / Tally)</h3>
+            <p class="text-dim-sm">Upload Tally Purchase Register (.xlsx/.csv/.json) or leave blank to use currently staged vouchers / live Tally Day Book.</p>
+            <input type="file" id="booksFileInput" accept=".json,.xlsx,.xls,.csv" class="suite-file-input">
+            <div class="file-picked-name" id="booksPickedName">Auto: Staged Vouchers / Live Tally</div>
+          </div>
+        </div>
+
+        <div class="recon-action-row">
+          <button type="button" class="btn-primary-commit" id="btnRunRecon">Run GSTR-2B Reconciliation</button>
+        </div>
+
+        <!-- Results Area -->
+        <div id="reconResultsArea" class="hidden">
+          <div class="history-summary-strip" id="reconSummaryStrip">
+            <div class="history-stat-card">
+              <span class="history-stat-label">MATCH RATE</span>
+              <span class="history-stat-val green" id="reconMatchRate">0%</span>
+            </div>
+            <div class="history-stat-card">
+              <span class="history-stat-label">EXACT / FUZZY MATCHED</span>
+              <span class="history-stat-val" id="reconMatchedCount">0</span>
+            </div>
+            <div class="history-stat-card">
+              <span class="history-stat-label">AMOUNT MISMATCH</span>
+              <span class="history-stat-val amber" id="reconMismatchCount">0</span>
+            </div>
+            <div class="history-stat-card">
+              <span class="history-stat-label">MISSING IN 2B (AT RISK)</span>
+              <span class="history-stat-val red" id="reconMissing2bCount">0</span>
+            </div>
+            <div class="history-stat-card">
+              <span class="history-stat-label">MISSING IN BOOKS</span>
+              <span class="history-stat-val" id="reconMissingBooksCount">0</span>
+            </div>
+          </div>
+
+          <!-- GSTR-3B Table 4 Summary -->
+          <div class="suite-card gstr3b-card">
+            <h3>GSTR-3B Table 4 — Auto-Computed ITC Summary</h3>
+            <div class="gstr3b-grid">
+              <div class="gstr3b-item"><span>4A(5) All Other Eligible ITC</span><strong id="t3b4a5">₹0.00</strong></div>
+              <div class="gstr3b-item"><span>4A(3) Inward Supplies (RCM)</span><strong id="t3b4a3">₹0.00</strong></div>
+              <div class="gstr3b-item"><span>4D(1) Ineligible / Sec 17(5)</span><strong id="t3b4d1">₹0.00</strong></div>
+              <div class="gstr3b-item highlight"><span>Net Eligible ITC</span><strong id="t3bNet">₹0.00</strong></div>
+              <div class="gstr3b-item danger"><span>ITC at Risk (Not in 2B)</span><strong id="t3bRisk">₹0.00</strong></div>
+              <div class="gstr3b-item"><span>Unclaimed ITC (Not in Books)</span><strong id="t3bUnclaimed">₹0.00</strong></div>
+            </div>
+          </div>
+
+          <div class="fullpage-card">
+            <div class="history-filter-tabs fullpage-tabs" id="reconFilterTabs">
+              <button type="button" class="filter-tab active" data-rstatus="ALL">All</button>
+              <button type="button" class="filter-tab" data-rstatus="MATCHED">Matched</button>
+              <button type="button" class="filter-tab" data-rstatus="FUZZY_MATCH">Fuzzy / Lag Match</button>
+              <button type="button" class="filter-tab" data-rstatus="AMOUNT_MISMATCH">Amount Mismatch</button>
+              <button type="button" class="filter-tab" data-rstatus="MISSING_IN_2B">Missing in 2B</button>
+              <button type="button" class="filter-tab" data-rstatus="MISSING_IN_BOOKS">Missing in Books</button>
+            </div>
+            <div class="results-table-wrap fullpage-table-wrap">
+              <table class="results-table">
+                <thead>
+                  <tr>
+                    <th>Status</th>
+                    <th>GSTIN</th>
+                    <th>Supplier</th>
+                    <th>Invoice No</th>
+                    <th>Date</th>
+                    <th>2B Value / Tax</th>
+                    <th>Books Value / Tax</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="reconTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           SUITE VIEW: MIS & CASH FLOW DASHBOARD
+           ============================================== -->
+      <section class="view-panel hidden" id="viewMis">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <div class="fullpage-title-block">
+              <h1>MIS, Cash Flow &amp; AR/AP Ageing</h1>
+              <p>Real-time financial intelligence computed from live Tally Day Book &amp; staged documents</p>
+            </div>
+          </div>
+          <div class="fullpage-header-right" style="display:flex; gap:10px; align-items:center;">
+            <input type="number" id="misOpeningCash" class="text-input" placeholder="Opening Cash (₹)" value="500000" style="width:160px;">
+            <button type="button" class="btn-secondary" id="btnRefreshMis">Refresh Analytics</button>
+          </div>
+        </div>
+
+        <div class="history-summary-strip">
+          <div class="history-stat-card">
+            <span class="history-stat-label">TOTAL INFLOW</span>
+            <span class="history-stat-val green" id="misTotalInflow">₹0.00</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">TOTAL OUTFLOW</span>
+            <span class="history-stat-val red" id="misTotalOutflow">₹0.00</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">NET CASH FLOW</span>
+            <span class="history-stat-val" id="misNetCashflow">₹0.00</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">AVG MONTHLY BURN</span>
+            <span class="history-stat-val amber" id="misMonthlyBurn">₹0.00</span>
+          </div>
+          <div class="history-stat-card">
+            <span class="history-stat-label">EST. CASH RUNWAY</span>
+            <span class="history-stat-val" id="misRunway">-- mos</span>
+          </div>
+        </div>
+
+        <div class="mis-grid">
+          <div class="suite-card">
+            <h3>Monthly Cash Flow (Inflow vs Outflow)</h3>
+            <div id="misCashflowChart" class="mis-chart-box"></div>
+          </div>
+          <div class="suite-card">
+            <h3>Payables (AP) &amp; Receivables (AR) Ageing</h3>
+            <div id="misAgeingBox" class="mis-ageing-box"></div>
+          </div>
+        </div>
+
+        <div class="mis-grid" style="margin-top:16px;">
+          <div class="suite-card">
+            <h3>Top Expense / Vendor Ledgers</h3>
+            <div id="misTopExpenses" class="mis-top-list"></div>
+          </div>
+          <div class="suite-card">
+            <h3>Top Revenue / Customer Ledgers</h3>
+            <div id="misTopIncomes" class="mis-top-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           SUITE VIEW: LEARNED LEDGER RULES
+           ============================================== -->
+      <section class="view-panel hidden" id="viewRules">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <div class="fullpage-title-block">
+              <h1>Deterministic Ledger Rules Memory</h1>
+              <p>Save vendor, narration keyword, or GSTIN mappings once — automatically applied on every future local &amp; cloud extraction</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="suite-card rule-form-card">
+          <h3>Add / Update Ledger Mapping Rule</h3>
+          <div class="rule-form-row">
+            <input type="text" id="rulePatternInput" class="text-input" placeholder="Keyword or Vendor (e.g. SWIGGY, AWS, AIRTEL)">
+            <input type="text" id="ruleLedgerInput" class="text-input" placeholder="Target Tally Ledger (e.g. Staff Welfare Expenses)">
+            <select id="ruleVtypeInput" class="text-input" style="max-width:160px;">
+              <option value="">Any Voucher Type</option>
+              <option value="Payment">Payment</option>
+              <option value="Receipt">Receipt</option>
+              <option value="Purchase">Purchase</option>
+              <option value="Sales">Sales</option>
+              <option value="Journal">Journal</option>
+            </select>
+            <input type="text" id="ruleGstinInput" class="text-input" maxlength="15" placeholder="Optional GSTIN" style="max-width:190px; text-transform:uppercase;">
+            <button type="button" class="btn-primary-commit" id="btnAddRule" style="padding:10px 18px;">Save Rule</button>
+          </div>
+        </div>
+
+        <div class="fullpage-card" style="margin-top:16px;">
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>Keyword / Pattern</th>
+                  <th>Target Tally Ledger</th>
+                  <th>Voucher Type</th>
+                  <th>GSTIN</th>
+                  <th>Hits</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="rulesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           SUITE VIEW: WHATSAPP, TDS & E-WAY BILL
+           ============================================== -->
+      <section class="view-panel hidden" id="viewStatutory">
+        <div class="fullpage-header">
+          <div class="fullpage-header-left">
+            <div class="fullpage-title-block">
+              <h1>WhatsApp Share, TDS Deduction &amp; E-Way Bill</h1>
+              <p>Send instant payment reminders &amp; invoices via WhatsApp, auto-split TDS (194C/194J/194I/194H), and export NIC E-Way Bill JSON</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="mis-grid">
+          <!-- WhatsApp Reminder & Invoice Share -->
+          <div class="suite-card">
+            <h3>💬 WhatsApp Invoice &amp; Payment Reminder</h3>
+            <p class="text-dim-sm">Share invoices, payment confirmations, or polite overdue reminders in 1 click.</p>
+            <div class="rule-form-row" style="margin-top:12px;">
+              <input type="text" id="waPartyInput" class="text-input" placeholder="Party / Customer Name">
+              <input type="tel" id="waPhoneInput" class="text-input" placeholder="WhatsApp # (e.g. 9876543210)">
+            </div>
+            <div class="rule-form-row">
+              <input type="number" id="waAmountInput" class="text-input" placeholder="Amount (₹)">
+              <input type="text" id="waRefInput" class="text-input" placeholder="Invoice / Ref #">
+              <select id="waTemplateSelect" class="text-input">
+                <option value="payment_reminder">Payment Reminder</option>
+                <option value="invoice_share">Invoice Share</option>
+                <option value="payment_receipt">Payment Receipt</option>
+                <option value="ledger_confirmation">Ledger Confirmation</option>
+              </select>
+            </div>
+            <div class="rule-form-row">
+              <button type="button" class="btn-primary-commit" id="btnGenerateWa" style="padding:9px 16px;">Open in WhatsApp</button>
+              <button type="button" class="btn-secondary" id="btnCopyWa">Copy Message</button>
+            </div>
+            <pre id="waPreviewBox" class="wa-preview-box hidden"></pre>
+          </div>
+
+          <!-- E-Way Bill NIC JSON Generator -->
+          <div class="suite-card">
+            <h3>🚚 E-Way Bill Readiness (&ge; ₹50,000) &amp; NIC JSON</h3>
+            <p class="text-dim-sm">Auto-detects high-value Sales/Purchase vouchers and generates NIC Portal JSON v1.0.04.</p>
+            <div class="rule-form-row" style="margin-top:12px;">
+              <input type="text" id="ewayFromGstin" class="text-input" value="27AAACH7409R1Z1" placeholder="Your GSTIN" maxlength="15" style="text-transform:uppercase;">
+              <input type="text" id="ewayFromPin" class="text-input" value="400001" placeholder="From Pincode" maxlength="6">
+              <input type="text" id="ewayToPin" class="text-input" value="400001" placeholder="To Pincode" maxlength="6">
+            </div>
+            <div class="rule-form-row">
+              <input type="text" id="ewayVehicle" class="text-input" placeholder="Vehicle No (e.g. MH01AB1234)" style="text-transform:uppercase;">
+              <input type="text" id="ewayHsn" class="text-input" value="9983" placeholder="HSN Code">
+              <button type="button" class="btn-secondary" id="btnScanEway">Scan Staged Vouchers</button>
+            </div>
+            <div id="ewayListBox" class="mis-top-list" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <!-- TDS Auto-Detector & Splitter -->
+        <div class="suite-card" style="margin-top:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3>🧾 TDS Compliance Auto-Detector (194C / 194J / 194I / 194H)</h3>
+              <span class="text-dim-sm">Detects threshold-crossing contractor, professional, rent, and commission vouchers and splits TDS Payable cleanly.</span>
+            </div>
+            <button type="button" class="btn-secondary" id="btnScanTds">Scan Staged Vouchers for TDS</button>
+          </div>
+          <div class="results-table-wrap fullpage-table-wrap" style="margin-top:12px;">
+            <table class="results-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Party</th>
+                  <th>Gross Amount</th>
+                  <th>Detected Section</th>
+                  <th>TDS Amount</th>
+                  <th>Net Payable</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="tdsTableBody">
+                <tr><td colspan="7" style="text-align:center;padding:20px;">Click "Scan Staged Vouchers for TDS" after uploading documents.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- TOAST NOTIFICATION CONTAINER -->
@@ -653,6 +1006,6 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=4.1"></script>
+  <script src="/static/js/app.js?v=5.1"></script>
 </body>
 </html>

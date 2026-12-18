@@ -36,7 +36,25 @@ if str(WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT))
 
 from ai_parser import UniversalAIParser
+from gst_compliance import (
+    audit_vouchers_compliance,
+    parse_gstr2b_file,
+    parse_purchase_register_file,
+    reconcile_gstr2b,
+    validate_gstin,
+    vouchers_to_purchase_register,
+)
+from ledger_rules import add_rule, apply_rules_to_vouchers, delete_rule, load_rules
+from mis_analytics import compute_mis_analytics
 from mock_tally_server import MockTallyServer, install_in_process_mock, uninstall_in_process_mock, _mock_masters
+from statutory_tools import (
+    TDS_SECTIONS,
+    apply_tds_to_voucher,
+    build_whatsapp_link,
+    check_eway_bill_readiness,
+    detect_tds_candidates,
+    generate_eway_bill_json,
+)
 from pipeline import (
     adjust_edu_mode_date,
     ensure_masters_exist,
@@ -481,7 +499,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
     def _send_cors_headers(self):
         origin = (self.headers.get("Origin") or "").strip()
-        if re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
+        allowed_env = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+        is_local = bool(re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin))
+        if origin and (is_local or origin in allowed_env or "*" in allowed_env):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Credentials", "true")
@@ -532,8 +552,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         env_uri = os.environ.get("GOOGLE_REDIRECT_URI", "").strip()
         if env_uri:
             return env_uri
-        host = (self.headers.get("Host") or "localhost:8080").strip()
-        return f"http://{host}/api/auth/google/callback"
+        proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost:8080").split(",")[0].strip()
+        return f"{proto}://{host}/api/auth/google/callback"
 
     def _redirect(self, location: str, extra_headers: Optional[List[tuple]] = None):
         self.send_response(302)
@@ -681,6 +702,20 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             if is_mock and not masters:
                 masters = list(_mock_masters)
             return self._send_json({"success": True, "masters": sorted(masters)})
+
+        if path == "/health":
+            return self._send_json({"status": "ok", "service": "TallyBridge AI"})
+
+        if path == "/manifest.json":
+            return self._serve_file(WORKSPACE_ROOT / "web" / "static" / "manifest.json", "application/manifest+json")
+
+        if path == "/api/tds/sections":
+            return self._send_json({"success": True, "sections": TDS_SECTIONS})
+
+        if path == "/api/rules":
+            if not self._require_auth():
+                return
+            return self._send_json({"success": True, "rules": load_rules()})
 
         # Fallback 404
         self.send_response(404)
@@ -837,6 +872,108 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return
             return self._handle_export_excel(body)
 
+        if path == "/api/parse/batch":
+            if not self._require_auth():
+                return
+            return self._handle_parse_batch(body)
+
+        if path == "/api/gst/audit":
+            if not self._require_auth():
+                return
+            return self._handle_gst_audit(body)
+
+        if path == "/api/gst/validate-gstin":
+            if not self._require_auth():
+                return
+            return self._send_json({"success": True, **validate_gstin(body.get("gstin", ""))})
+
+        if path == "/api/gst/reconcile":
+            if not self._require_auth():
+                return
+            return self._handle_gst_reconcile(body)
+
+        if path == "/api/gst/reconcile/export":
+            if not self._require_auth():
+                return
+            return self._handle_gst_reconcile_export(body)
+
+        if path == "/health":
+            return self._send_json({"status": "ok", "service": "TallyBridge AI"})
+
+        if path == "/manifest.json":
+            return self._serve_file(WORKSPACE_ROOT / "web" / "static" / "manifest.json", "application/manifest+json")
+
+        if path == "/api/tds/sections":
+            return self._send_json({"success": True, "sections": TDS_SECTIONS})
+
+        if path == "/api/rules":
+            if not self._require_auth():
+                return
+            return self._handle_add_rule(body)
+
+        if path == "/api/rules/delete":
+            if not self._require_auth():
+                return
+            ok = delete_rule((body.get("id") or "").strip())
+            return self._send_json({"success": ok, "rules": load_rules()})
+
+        if path == "/api/mis/analytics":
+            if not self._require_auth():
+                return
+            return self._handle_mis_analytics(body)
+
+        if path == "/api/tds/detect":
+            if not self._require_auth():
+                return
+            return self._send_json({"success": True, **detect_tds_candidates(body.get("vouchers") or [])})
+
+        if path == "/api/tds/apply":
+            if not self._require_auth():
+                return
+            try:
+                updated = apply_tds_to_voucher(
+                    body.get("voucher") or {},
+                    section_code=body.get("section_code", "194J_PROF"),
+                    custom_rate=body.get("custom_rate"),
+                )
+                return self._send_json({"success": True, "voucher": updated})
+            except ValueError as exc:
+                return self._send_error(str(exc))
+
+        if path == "/api/eway/check":
+            if not self._require_auth():
+                return
+            return self._send_json({"success": True, "items": check_eway_bill_readiness(body.get("vouchers") or [])})
+
+        if path == "/api/eway/json":
+            if not self._require_auth():
+                return
+            eway_payload = generate_eway_bill_json(
+                body.get("voucher") or {},
+                from_gstin=body.get("from_gstin", "27AAACH7409R1Z1"),
+                from_pincode=body.get("from_pincode", "400001"),
+                to_gstin=body.get("to_gstin", "URP"),
+                to_pincode=body.get("to_pincode", "400001"),
+                transporter_name=body.get("transporter_name", ""),
+                vehicle_no=body.get("vehicle_no", ""),
+                hsn_code=body.get("hsn_code", "9983"),
+            )
+            return self._send_json({"success": True, "eway_json": eway_payload})
+
+        if path == "/api/whatsapp/link":
+            if not self._require_auth():
+                return
+            res = build_whatsapp_link(
+                phone=body.get("phone", ""),
+                template_type=body.get("template_type", "payment_reminder"),
+                party_name=body.get("party_name", "Customer"),
+                amount=float(body.get("amount", 0.0) or 0.0),
+                date=body.get("date", ""),
+                reference=body.get("reference", ""),
+                company_name=body.get("company_name") or _selected_company or "Our Company",
+            )
+            return self._send_json({"success": True, **res})
+
         self.send_response(404)
         self.end_headers()
         self.wfile.write(b"Unknown API endpoint")
@@ -958,6 +1095,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         file_account = UniversalAIParser.resolve_file_account(raw_vouchers, tally_ledgers)
         matched_vouchers = UniversalAIParser.match_ledgers(raw_vouchers, tally_ledgers)
 
+        # 3b. Apply deterministic learned ledger rules
+        matched_vouchers, rules_applied_count = apply_rules_to_vouchers(matched_vouchers)
+
+        # 3c. Run GST Compliance & Anomaly Audit
+        compliance_audit = audit_vouchers_compliance(matched_vouchers)
+        for idx_v, v in enumerate(matched_vouchers):
+            v["compliance_flags"] = compliance_audit["voucher_flags"][idx_v] if idx_v < len(compliance_audit["voucher_flags"]) else []
+
         # Sort chronologically
         try:
             matched_vouchers.sort(key=lambda v: normalize_date(v.get("date", "")))
@@ -1042,7 +1187,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "needs_review_count": needs_review_count,
                 "masters_matched_count": len(matched_ledgers_seen),
                 "new_ledgers_count": len(new_ledgers_seen),
+                "rules_applied_count": rules_applied_count,
             },
+            "compliance_audit": compliance_audit,
             "vouchers": matched_vouchers,
             "file_account": file_account,
             "known_masters": sorted(tally_ledgers),
@@ -1361,6 +1508,204 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         res = client.create_ledger(name, parent_group=parent)
         return self._send_json({"success": res.get("status") == "SUCCESS", "result": res})
 
+    def _save_b64_upload(self, filename: str, b64_data: str) -> Path:
+        if "," in b64_data:
+            b64_data = b64_data.split(",", 1)[1]
+        file_bytes = base64.b64decode(b64_data)
+        safe_name = re.sub(r"[^\w\.\-]", "_", filename or "upload.bin")
+        saved_path = UPLOAD_DIR / f"{int(time.time())}_{safe_name}"
+        saved_path.write_bytes(file_bytes)
+        return saved_path
+
+    def _handle_parse_batch(self, body: Dict):
+        files = body.get("files") or []
+        if not files:
+            return self._send_error("No files provided for batch parsing.")
+        pdf_password = body.get("pdf_password") or None
+        ocr_engine = body.get("ocr_engine", "auto")
+
+        is_mock = _use_in_process_mock or (_mock_server_instance is not None)
+        tally_ledgers: List[str] = []
+        try:
+            tally_ledgers = get_tally_client().fetch_master_ledgers() or []
+        except Exception:
+            tally_ledgers = []
+        if is_mock and not tally_ledgers:
+            tally_ledgers = list(_mock_masters)
+
+        parser = UniversalAIParser()
+        combined_vouchers: List[Dict[str, Any]] = []
+        file_summaries: List[Dict[str, Any]] = []
+        first_account = None
+
+        for fitem in files:
+            fname = (fitem.get("filename") or "doc").strip()
+            b64_data = fitem.get("file_data") or ""
+            if not b64_data:
+                continue
+            try:
+                saved_path = self._save_b64_upload(fname, b64_data)
+                raw = parser.parse_file(str(saved_path), pdf_password=pdf_password, ocr_engine=ocr_engine)
+                if raw:
+                    if first_account is None:
+                        first_account = UniversalAIParser.resolve_file_account(raw, tally_ledgers)
+                    matched = UniversalAIParser.match_ledgers(raw, tally_ledgers)
+                    for v in matched:
+                        v["source_file"] = fname
+                    combined_vouchers.extend(matched)
+                    file_summaries.append({"filename": fname, "count": len(matched), "status": "OK"})
+                else:
+                    file_summaries.append({"filename": fname, "count": 0, "status": "EMPTY"})
+            except Exception as exc:
+                file_summaries.append({"filename": fname, "count": 0, "status": f"ERROR: {exc}"})
+
+        if not combined_vouchers:
+            return self._send_error("No vouchers could be extracted from the uploaded batch.")
+
+        combined_vouchers, rules_applied_count = apply_rules_to_vouchers(combined_vouchers)
+        compliance_audit = audit_vouchers_compliance(combined_vouchers)
+
+        total_dr = 0.0
+        total_cr = 0.0
+        all_balanced = True
+        needs_review_count = 0
+        for idx, v in enumerate(combined_vouchers, 1):
+            v["id"] = f"vch_{idx}"
+            if not v.get("reference"):
+                v["reference"] = f"REF-{idx:04d}"
+            v_dr = sum(abs(float(e["amount"])) for e in v.get("entries", []) if float(e.get("amount", 0)) < 0)
+            v_cr = sum(float(e["amount"]) for e in v.get("entries", []) if float(e.get("amount", 0)) > 0)
+            v["total_debit"] = round(v_dr, 2)
+            v["total_credit"] = round(v_cr, 2)
+            v["is_balanced"] = validate_voucher_balance(v)
+            if not v["is_balanced"]:
+                all_balanced = False
+            v["compliance_flags"] = compliance_audit["voucher_flags"][idx - 1] if idx - 1 < len(compliance_audit["voucher_flags"]) else []
+            for entry in v.get("entries", []):
+                if entry.get("needs_review"):
+                    needs_review_count += 1
+                if "parent_group" not in entry:
+                    entry["parent_group"] = infer_parent_group(entry.get("ledger", ""), v.get("voucher_type", "Journal"))
+            total_dr += v_dr
+            total_cr += v_cr
+
+        master_set = {m.lower().strip() for m in tally_ledgers}
+        matched_seen = set()
+        new_seen = set()
+        for v in combined_vouchers:
+            for e in v.get("entries", []):
+                led = (e.get("ledger") or "").strip()
+                if led:
+                    (matched_seen if led.lower() in master_set else new_seen).add(led)
+
+        engine_label = "Baidu PP-OCRv4 (Offline)" if ocr_engine.lower() in ["baidu", "rapidocr", "offline"] else "Universal AI"
+        return self._send_json({
+            "success": True,
+            "filename": f"{len(files)} files (Batch)",
+            "file_summaries": file_summaries,
+            "engine_used": engine_label,
+            "vouchers_count": len(combined_vouchers),
+            "stats": {
+                "total_debit": round(total_dr, 2),
+                "total_credit": round(total_cr, 2),
+                "all_balanced": all_balanced,
+                "needs_review_count": needs_review_count,
+                "masters_matched_count": len(matched_seen),
+                "new_ledgers_count": len(new_seen),
+                "rules_applied_count": rules_applied_count,
+            },
+            "compliance_audit": compliance_audit,
+            "vouchers": combined_vouchers,
+            "file_account": first_account,
+            "known_masters": sorted(tally_ledgers),
+        })
+
+    def _handle_gst_audit(self, body: Dict):
+        vouchers = body.get("vouchers") or []
+        audit = audit_vouchers_compliance(vouchers)
+        return self._send_json({"success": True, "compliance_audit": audit})
+
+    def _handle_gst_reconcile(self, body: Dict):
+        g2b_name = (body.get("gstr2b_filename") or "").strip()
+        g2b_data = body.get("gstr2b_data") or ""
+        if not g2b_data:
+            return self._send_error("Please upload a GSTR-2B file (JSON, Excel, or CSV).")
+
+        try:
+            g2b_path = self._save_b64_upload(g2b_name or "gstr2b.json", g2b_data)
+            g2b_items = parse_gstr2b_file(g2b_path)
+        except Exception as exc:
+            return self._send_error(f"Failed to parse GSTR-2B file: {exc}")
+
+        books_data = body.get("books_data") or ""
+        books_name = (body.get("books_filename") or "").strip()
+        staged_vouchers = body.get("staged_vouchers") or []
+
+        try:
+            if books_data:
+                books_path = self._save_b64_upload(books_name or "purchase_register.xlsx", books_data)
+                book_items = parse_purchase_register_file(books_path)
+            elif staged_vouchers:
+                book_items = vouchers_to_purchase_register(staged_vouchers)
+            else:
+                # Fallback: try fetching live vouchers from Tally
+                tally_vouchers = get_tally_client().fetch_vouchers(limit=300)
+                book_items = vouchers_to_purchase_register(tally_vouchers)
+        except Exception as exc:
+            return self._send_error(f"Failed to parse Purchase Register: {exc}")
+
+        recon = reconcile_gstr2b(g2b_items, book_items)
+        return self._send_json({"success": True, **recon})
+
+    def _handle_gst_reconcile_export(self, body: Dict):
+        import pandas as pd
+        rows = body.get("rows") or []
+        if not rows:
+            return self._send_error("No reconciliation rows to export.")
+        df = pd.DataFrame(rows)
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            df.to_excel(writer, index=False, sheet_name="GSTR-2B Reconciliation")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return self._send_json({
+            "success": True,
+            "filename": f"GSTR2B_Reconciliation_{int(time.time())}.xlsx",
+            "file_data": b64,
+        })
+
+    def _handle_add_rule(self, body: Dict):
+        try:
+            rule = add_rule(
+                pattern=body.get("pattern", ""),
+                ledger_name=body.get("ledger_name", ""),
+                voucher_type=body.get("voucher_type", ""),
+                gstin=body.get("gstin", ""),
+                match_type=body.get("match_type", "contains"),
+            )
+            return self._send_json({"success": True, "rule": rule, "rules": load_rules()})
+        except ValueError as exc:
+            return self._send_error(str(exc))
+
+    def _handle_mis_analytics(self, body: Dict):
+        staged = body.get("vouchers") or []
+        include_tally = bool(body.get("include_tally", True))
+        opening_cash = float(body.get("opening_cash", 0.0) or 0.0)
+
+        combined = list(staged)
+        tally_count = 0
+        if include_tally:
+            try:
+                tally_vouchers = get_tally_client().fetch_vouchers(limit=300)
+                if tally_vouchers:
+                    tally_count = len(tally_vouchers)
+                    combined.extend(tally_vouchers)
+            except Exception:
+                pass
+
+        analytics = compute_mis_analytics(combined, opening_cash_balance=opening_cash)
+        analytics["sources"] = {"staged_count": len(staged), "tally_live_count": tally_count}
+        return self._send_json({"success": True, **analytics})
+
 
 def run_web_server(port: int = 8080, host: str = "127.0.0.1"):
     server_address = (host, port)
@@ -1380,7 +1725,7 @@ def run_web_server(port: int = 8080, host: str = "127.0.0.1"):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Tally AI Web UI")
-    parser.add_argument("--port", type=int, default=8080, help="Web port (default: 8080)")
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="Listen host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8080)), help="Web port (default: 8080 or $PORT)")
+    parser.add_argument("--host", type=str, default=os.environ.get("HOST", "127.0.0.1"), help="Listen host (default: 127.0.0.1 or $HOST)")
     args = parser.parse_args()
     run_web_server(port=args.port, host=args.host)
