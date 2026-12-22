@@ -288,7 +288,7 @@
       if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
       const suiteBar = document.getElementById('suiteNavBar');
       if (suiteBar) suiteBar.classList.remove('hidden');
-      setStep(state.currentStep || 1);
+      routeFromHashOrHome();
       renderResumeDraftBanner();
       return;
     }
@@ -297,7 +297,7 @@
     if (el.userMenuWrap) el.userMenuWrap.classList.add('hidden');
     const suiteBar = document.getElementById('suiteNavBar');
     if (suiteBar) suiteBar.classList.add('hidden');
-    ['viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory'].forEach(id => {
+    ['viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts'].forEach(id => {
       const node = document.getElementById(id);
       if (node) node.classList.add('hidden');
     });
@@ -315,10 +315,10 @@
   }
 
   function showFullScreenAccountView(viewEl) {
-    el.viewUpload.classList.add('hidden');
-    el.viewReview.classList.add('hidden');
-    if (el.viewProfile) el.viewProfile.classList.add('hidden');
-    if (el.viewHistory) el.viewHistory.classList.add('hidden');
+    ['viewUpload','viewReview','viewProfile','viewHistory','viewHome','viewGstClose','viewIncomeTax','viewCloseAudit','viewExportDesk','viewGstr2b','viewMis','viewRules','viewStatutory','viewStuckMoney','viewIntake','viewImportCentre','viewContacts'].forEach(id => {
+      const n = document.getElementById(id); if (n) n.classList.add('hidden');
+    });
+    document.querySelectorAll('.suite-tab').forEach(b => { b.classList.remove('active'); b.removeAttribute('aria-current'); });
     if (viewEl) viewEl.classList.remove('hidden');
   }
 
@@ -810,6 +810,7 @@
     }
 
     el.viewAuth.classList.add('hidden');
+    syncNavActive('bridge');
     if (step === 1) {
       el.viewUpload.classList.remove('hidden');
       el.viewReview.classList.add('hidden');
@@ -2285,15 +2286,14 @@
   function showToast(message, type = 'info') {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>` +
+      '<button type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>';
+    const dismiss = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
+    toast.querySelector('.toast-close').addEventListener('click', dismiss);
     el.toastContainer.appendChild(toast);
-
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateY(8px)';
-      toast.style.transition = 'all 0.3s';
-      setTimeout(() => toast.remove(), 300);
-    }, 4000);
+    while (el.toastContainer.children.length > 3) el.toastContainer.firstChild.remove();
+    if (type !== 'error') setTimeout(dismiss, 6000); // errors stay until dismissed
   }
 
   // ==========================================================================
@@ -2375,20 +2375,60 @@
     }
   }
 
-  function switchSuiteTab(suite) {
-    suiteState.activeSuite = suite;
+  const SUITE_TITLES = { home: 'Home', stuckmoney: 'Stuck-Money', gstclose: 'GST Close', incometax: 'Income Tax / TDS', closeaudit: 'Close & Audit', exportdesk: 'Export Desk', importcentre: 'Imports', contacts: 'Contacts & Follow-ups', bridge: 'Vouchers', intake: 'Month-Close', gstr2b: 'GSTR-2B Recon', mis: 'MIS & Cash Flow', rules: 'Ledger Rules', statutory: 'WhatsApp, TDS & E-Way' };
+  const SUITE_HASH = { home: '#/home', stuckmoney: '#/stuck-money', gstclose: '#/gst-close', incometax: '#/income-tax', closeaudit: '#/close-audit', exportdesk: '#/export-desk', importcentre: '#/imports', contacts: '#/contacts', bridge: '#/vouchers', intake: '#/month-close', gstr2b: '#/more/gstr2b', mis: '#/more/mis', rules: '#/more/rules', statutory: '#/more/statutory' };
+  const HASH_SUITE = Object.fromEntries(Object.entries(SUITE_HASH).map(([k, v]) => [v, k]));
+  let suppressHashRoute = false;
+
+  function syncNavActive(suite) {
     document.querySelectorAll('.suite-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.suite === suite);
+      const on = btn.dataset.suite === suite;
+      btn.classList.toggle('active', on);
+      if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
     });
+  }
+
+  function routeFromHashOrHome() {
+    const suite = HASH_SUITE[(window.location.hash || '').split('?')[0]];
+    switchSuiteTab(suite || 'home');
+  }
+
+  function switchSuiteTab(suite) {
+    if (!SUITE_TITLES[suite]) suite = 'home';
+    suiteState.activeSuite = suite;
+    syncNavActive(suite);
+    document.title = `${SUITE_TITLES[suite]} — TallyBridge AI`;
+    if (SUITE_HASH[suite] && window.location.hash !== SUITE_HASH[suite]) {
+      suppressHashRoute = true;
+      window.location.hash = SUITE_HASH[suite];
+      setTimeout(() => { suppressHashRoute = false; }, 0);
+    }
     const stepper = document.querySelector('.stepper');
     if (stepper) stepper.style.visibility = suite === 'bridge' ? 'visible' : 'hidden';
 
-    ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory'].forEach(id => {
+    ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts'].forEach(id => {
       const node = document.getElementById(id);
       if (node) node.classList.add('hidden');
     });
 
-    if (suite === 'bridge') {
+    if (suite === 'home') {
+      document.getElementById('viewHome').classList.remove('hidden');
+      loadHomeDashboard();
+    } else if (suite === 'gstclose') {
+      document.getElementById('viewGstClose').classList.remove('hidden');
+      loadGstClose();
+    } else if (suite === 'incometax') {
+      document.getElementById('viewIncomeTax').classList.remove('hidden');
+      loadIncomeTax();
+    } else if (suite === 'closeaudit') {
+      const caView = document.getElementById('viewCloseAudit');
+      if (caView) caView.classList.remove('hidden');
+      loadCloseAudit();
+    } else if (suite === 'exportdesk') {
+      const exView = document.getElementById('viewExportDesk');
+      if (exView) exView.classList.remove('hidden');
+      loadExportDesk();
+    } else if (suite === 'bridge') {
       setStep(state.vouchers && state.vouchers.length ? 2 : 1);
     } else if (suite === 'gstr2b') {
       document.getElementById('viewGstr2b').classList.remove('hidden');
@@ -2402,7 +2442,21 @@
       document.getElementById('viewStatutory').classList.remove('hidden');
       scanTdsCandidates();
       scanEwayCandidates();
+    } else if (suite === 'stuckmoney') {
+      document.getElementById('viewStuckMoney').classList.remove('hidden');
+      loadStuckFromImports();
+    } else if (suite === 'intake') {
+      document.getElementById('viewIntake').classList.remove('hidden');
+    } else if (suite === 'importcentre') {
+      document.getElementById('viewImportCentre').classList.remove('hidden');
+    } else if (suite === 'contacts') {
+      document.getElementById('viewContacts').classList.remove('hidden');
+      loadP2Contacts();
+      loadP2Followups();
     }
+    const main = document.getElementById('mainContent');
+    if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
 
   async function runGstr2bRecon() {
@@ -2582,6 +2636,3390 @@
     }
   }
 
+  // ---- Stuck-Money Desk + Month-Close Gate ----
+  const stuckState = { items: [], dataset: null };
+  const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function fmtDate(iso) {
+    if (!iso) return '—';
+    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(iso);
+    return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+  }
+  function fmtPeriod(per) {
+    const m = String(per || '').match(/^(\d{4})-(\d{2})$/);
+    return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : (per || '—');
+  }
+  function relDeadline(item) {
+    const d = item && item.days_to_deadline;
+    if (d === null || d === undefined) return '';
+    if (d < 0) return `${Math.abs(d)}d overdue`;
+    if (d === 0) return 'due today';
+    return `due in ${d}d`;
+  }
+  function pill(text, kind) { return `<span class="tb-pill${kind ? ' tb-pill-' + kind : ''}">${escapeHtml(text)}</span>`; }
+  function priorityPill(p) {
+    const v = String(p || '').toLowerCase();
+    return pill(v ? v[0].toUpperCase() + v.slice(1) : '—', v === 'critical' ? 'danger' : v === 'high' ? 'warn' : v === 'medium' ? 'info' : '');
+  }
+  function statusPill(s) {
+    const v = String(s || '').replace(/_/g, ' ');
+    const kind = /recover|eligible|done|received|matched|ready/.test(v) ? 'ok'
+      : /overdue|blocked|critical|reject|missing|error/.test(v) ? 'danger'
+      : /promis|pending|warn|watch|due/.test(v) ? 'warn' : 'info';
+    return pill(v ? v[0].toUpperCase() + v.slice(1) : '—', kind);
+  }
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); showToast(okMsg || 'Copied to clipboard', 'success'); }
+    catch (e) { showToast('Copy failed — select the text and copy manually.', 'error'); }
+  }
+
+  async function loadStuckDemo() {
+    const resp = await fetch('/api/stuck-money/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const json = await resp.json();
+    if (!json.success) { showToast(json.error || 'Failed to load demo', 'error'); return; }
+    stuckState.dataset = json.dataset;
+    renderStuckQueue(json);
+  }
+
+  function renderStuckQueue(json) {
+    if (json) stuckState.lastJson = json;
+    json = stuckState.lastJson || { items: [], summary: {} };
+    stuckState.items = json.items || [];
+    const s = json.summary || {};
+    document.getElementById('stuckSummary').innerHTML =
+      `<div><strong>${inr(s.total_at_stake)}</strong><br><span class="text-dim-sm">at stake (${s.open_items ?? 0} open items, ${(s.clients || []).length} clients)</span></div>` +
+      `<div><strong>${inr((s.due_within_7_days || {}).amount)}</strong><br><span class="text-dim-sm">due within 7 days</span></div>` +
+      `<div><strong>${inr(s.total_recovered)}</strong><br><span class="text-dim-sm">recovered (${s.recovery_rate_percent || 0}%)</span></div>` +
+      `<div><strong>${s.duplicates_skipped || 0} dup · ${s.data_issues || 0} data issues</strong><br><span class="text-dim-sm">skipped / flagged on import</span></div>`;
+    const q = ((document.getElementById('stuckSearch') || {}).value || '').toLowerCase();
+    const pf = (document.getElementById('stuckPriorityFilter') || {}).value || '';
+    const rows = stuckState.items.map((item, idx) => ({ item, idx })).filter(({ item }) =>
+      (!pf || String(item.priority_bucket).toLowerCase() === pf) &&
+      (!q || [item.counterparty, item.client, item.reference, item.source_label].join(' ').toLowerCase().includes(q)));
+    const countEl = document.getElementById('stuckCount');
+    if (countEl) countEl.textContent = `${rows.length} of ${stuckState.items.length} items`;
+    const body = document.getElementById('stuckTableBody');
+    body.innerHTML = rows.map(({ item, idx }) => `
+      <tr>
+        <td>${priorityPill(item.priority_bucket)}</td>
+        <td>${escapeHtml(item.source_label)}</td>
+        <td>${escapeHtml(item.client)}</td>
+        <td><strong>${escapeHtml(item.counterparty)}</strong></td>
+        <td class="tb-mono">${escapeHtml(item.reference)}</td>
+        <td class="tb-num"><strong>${inr(item.amount_at_stake)}</strong></td>
+        <td>${fmtDate(item.deadline)}${relDeadline(item) ? `<br><span class="text-dim-sm">${relDeadline(item)}</span>` : ''}</td>
+        <td>${statusPill(item.status)}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-stuck-idx="${idx}">Evidence &amp; chase</button></td>
+      </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'No open stuck-money items. Load the sample data or import a file.'}</td></tr>`;
+    body.querySelectorAll('[data-stuck-idx]').forEach(btn => {
+      btn.addEventListener('click', () => renderStuckDetail(stuckState.items[Number(btn.dataset.stuckIdx)]));
+    });
+    document.getElementById('stuckNote').textContent = json.ranking_note || '';
+    if (stuckState.items.length && !stuckState.detailShown) { stuckState.detailShown = true; renderStuckDetail(stuckState.items[0]); }
+  }
+
+  function renderStuckDetail(item) {
+    if (!item) return;
+    const statuses = ['new', 'chasing', 'replied', 'promised', 'escalated', 'recovered', 'written_off'];
+    document.getElementById('stuckDetail').innerHTML = `
+      <h3>${escapeHtml(item.source_label)} — ${escapeHtml(item.client)} · ${inr(item.amount_at_stake)}</h3>
+      <p>${escapeHtml(item.reason)}</p>
+      <p><strong>Next action:</strong> ${escapeHtml(item.next_action)}</p>
+      <p><strong>Evidence pack:</strong></p>
+      <ul>${(item.evidence || []).map(e => `<li>${escapeHtml(e)}</li>`).join('')}</ul>
+      <p><strong>Chase draft (approve before sending):</strong></p>
+      <textarea rows="4" id="stuckChaseDraft" readonly aria-label="Chase draft">${escapeHtml(item.chase_draft)}</textarea>
+      <div class="tb-approve"><label><input type="checkbox" id="stuckApprove"> I reviewed this draft</label>
+      <button type="button" class="btn-secondary tb-btn-sm" id="btnStuckCopy" disabled>Copy draft</button>
+      <span class="text-dim-sm">TallyBridge sends nothing — you send it.</span></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center;">
+        <label>Status
+          <select id="stuckStatusSelect">${statuses.map(st => `<option value="${st}"${st === item.status ? ' selected' : ''}>${st}</option>`).join('')}</select>
+        </label>
+        <label>Recovered ₹ <input type="number" id="stuckRecoveredInput" min="0" value="${item.recovered_amount || 0}" style="width:130px;"></label>
+        <button type="button" class="btn-primary-commit" id="btnStuckSave">Save status</button>
+      </div>`;
+    const appr = document.getElementById('stuckApprove');
+    if (appr) appr.addEventListener('change', () => { document.getElementById('btnStuckCopy').disabled = !appr.checked; });
+    const cp = document.getElementById('btnStuckCopy');
+    if (cp) cp.addEventListener('click', () => copyText(document.getElementById('stuckChaseDraft').value, 'Chase draft copied'));
+    document.getElementById('btnStuckSave').addEventListener('click', async () => {
+      const resp = await fetch('/api/stuck-money/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          item_id: item.id,
+          status: document.getElementById('stuckStatusSelect').value,
+          recovered_amount: Number(document.getElementById('stuckRecoveredInput').value || 0),
+        }),
+      });
+      const json = await resp.json();
+      if (!json.success) { showToast(json.error || 'Save failed', 'error'); return; }
+      showToast('Status saved', 'success');
+      if (stuckState.dataset) {
+        const evalResp = await fetch('/api/stuck-money/evaluate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset: stuckState.dataset }),
+        });
+        renderStuckQueue(await evalResp.json());
+      }
+    });
+  }
+
+  async function exportStuckCsv() {
+    const resp = await fetch('/api/stuck-money/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataset: stuckState.dataset || undefined }),
+    });
+    const json = await resp.json();
+    if (!json.success) { showToast(json.error || 'Export failed', 'error'); return; }
+    const blob = new Blob([json.csv], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = json.filename || 'stuck_money_queue.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const gateState = { result: null };
+  async function loadIntakeDemo(variant) {
+    const resp = await fetch('/api/intake/demo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ variant }),
+    });
+    const json = await resp.json();
+    if (!json.success) { showToast(json.error || 'Gate check failed', 'error'); return; }
+    gateState.result = json;
+    const s = json.summary || {};
+    const blocked = String(json.status).toLowerCase() !== 'ready' && (s.errors || 0) > 0;
+    document.getElementById('intakeSummary').innerHTML =
+      `<p class="tb-banner ${blocked ? 'tb-banner-danger' : 'tb-banner-info'}">` +
+      `<strong>${escapeHtml(json.client_name)}</strong> · ${escapeHtml(fmtPeriod(json.period) === json.period ? json.period : fmtPeriod(json.period))} · ` +
+      `${statusPill(json.status)} Completeness ${json.completeness_percent}% · ${s.errors} blocking · ${s.warnings} warnings` +
+      (blocked ? '<br>Push blocked — resolve the blocking exceptions or record a reviewer override before posting.' : '<br>This client-month looks ready to post.') + '</p>';
+    document.getElementById('intakeChecklist').innerHTML =
+      '<ul class="tb-checklist">' + (json.checklist || []).map(c =>
+        `<li class="${c.status === 'received' ? 'done' : ''}">${c.status === 'received' ? '✓' : '✗'} ${escapeHtml(c.label)}${c.account_last4 ? ' (…' + escapeHtml(c.account_last4) + ')' : ''} — ${escapeHtml(c.status)}</li>`).join('') + '</ul>';
+    document.getElementById('intakeTableBody').innerHTML =
+      (json.exceptions || []).map(e => `
+        <tr><td>${statusPill(e.severity)}</td><td><strong>${escapeHtml(e.title)}</strong></td>
+        <td>${escapeHtml(e.detail)}</td><td>${escapeHtml(e.action)}</td></tr>`).join('')
+      || '<tr><td colspan="4" style="text-align:center;padding:20px;">No exceptions — this client-month is ready to post.</td></tr>';
+    document.getElementById('intakeQuery').value = json.client_query || '';
+  }
+
+  // ---- Phase 2: Import Centre, Contacts, Reply tracking ----
+  const p2State = { items: [], contacts: [] };
+
+  async function p2Post(path, body) {
+    const resp = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const json = await resp.json();
+    if (!json.success) throw new Error(json.error || 'Request failed');
+    return json;
+  }
+
+  async function p2ImportPayload() {
+    const fileInput = document.getElementById('p2File');
+    const file = fileInput && fileInput.files[0];
+    if (!file) throw new Error('Choose a file first');
+    return {
+      kind: document.getElementById('p2Kind').value,
+      client: document.getElementById('p2Client').value.trim(),
+      direction: document.getElementById('p2Direction').value,
+      filename: file.name,
+      file_data: await readFileAsBase64(file),
+    };
+  }
+
+  function renderP2ImportResult(json, committed) {
+    const sum = (json.import && json.import.summary) || json.summary || {};
+    const errors = json.errors || (json.import && json.import.errors_detail) || [];
+    const warnings = json.warnings || (json.import && json.import.warnings_detail) || [];
+    document.getElementById('p2ImportSummary').innerHTML =
+      `<strong>${committed ? 'Import committed' : 'Preview only — nothing stored yet'}</strong> · ` +
+      `accepted ${sum.accepted ?? 0} · duplicates in file ${sum.duplicates_in_file ?? 0} · ` +
+      `errors ${sum.errors ?? errors.length} · warnings ${sum.warnings ?? warnings.length}` +
+      (json.import ? ` · added ${json.import.added} · already imported ${json.import.duplicates_skipped}` : '') +
+      (json.label ? `<br><span class="text-dim-sm">${escapeHtml(json.label)}</span>` : '');
+    const mapping = json.mapping || {};
+    const mappingHtml = Object.keys(mapping).length
+      ? '<p><strong>Column mapping:</strong> ' + Object.entries(mapping)
+          .map(([k, v]) => `${escapeHtml(k)} → ${escapeHtml(v)}`).join(' · ') + '</p>' : '';
+    const issueList = (title, rows) => rows.length
+      ? `<p><strong>${title}:</strong></p><ul>` + rows.slice(0, 20).map(e =>
+          `<li>Row ${e.row ?? '—'} ${escapeHtml(e.field || '')}: ${escapeHtml(e.message || '')}</li>`).join('') + '</ul>' : '';
+    const preview = json.preview_rows || [];
+    let previewHtml = '';
+    if (preview.length) {
+      const keys = Object.keys(preview[0]).filter(k => !k.startsWith('_') && k !== 'dedupe_key').slice(0, 8);
+      const cell = (k, v) => {
+        if (v === null || v === undefined || v === '') return '—';
+        if (/amount|value|tax|itc|balance|total/i.test(k) && !isNaN(Number(v))) return inr(v);
+        if (/date/i.test(k)) return fmtDate(v);
+        return escapeHtml(String(v));
+      };
+      previewHtml = `<p><strong>Preview (first ${Math.min(preview.length, 10)} rows):</strong></p>` +
+        '<div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table"><thead><tr>' +
+        keys.map(k => `<th scope="col">${escapeHtml(k.replace(/_/g, ' '))}</th>`).join('') + '</tr></thead><tbody>' +
+        preview.slice(0, 10).map(r => '<tr>' + keys.map(k => `<td>${cell(k, r[k])}</td>`).join('') + '</tr>').join('') +
+        '</tbody></table></div>' +
+        '<details class="tb-details"><summary>Developer details (raw preview JSON)</summary><pre>' +
+        escapeHtml(JSON.stringify(preview.slice(0, 5), null, 1)) + '</pre></details>';
+    }
+    document.getElementById('p2ImportDetail').innerHTML =
+      mappingHtml + issueList('Errors (rows skipped)', errors) +
+      issueList('Warnings', warnings) + previewHtml;
+    const commitBtn = document.getElementById('btnP2Commit');
+    if (commitBtn && !committed) { commitBtn.disabled = false; commitBtn.title = 'Commit the previewed file'; }
+  }
+
+  function renderP2Queue(json) {
+    if (json) p2State.lastJson = json;
+    json = p2State.lastJson || { items: [], summary: {} };
+    p2State.items = json.items || [];
+    const s = json.summary || {};
+    document.getElementById('p2QueueSummary').innerHTML =
+      `<div><strong>${inr(s.total_at_stake)}</strong><br><span class="text-dim-sm">at stake (${s.open_items ?? 0} open, ${(s.clients || []).length} clients)</span></div>` +
+      `<div><strong>${inr(s.total_recovered)}</strong><br><span class="text-dim-sm">recovered (${s.recovery_rate_percent || 0}%)</span></div>` +
+      `<div><strong>${(json.unmatched_counterparties || []).length} unmatched</strong><br><span class="text-dim-sm">counterparties need contacts</span></div>` +
+      `<div><strong>${(json.followups || []).length} follow-ups due</strong><br><span class="text-dim-sm">reply tracking</span></div>`;
+    const q = ((document.getElementById('p2QueueSearch') || {}).value || '').toLowerCase();
+    const cf = (document.getElementById('p2QueueContactFilter') || {}).value || '';
+    const rows = p2State.items.map((item, idx) => ({ item, idx })).filter(({ item }) =>
+      (!cf || (cf === 'matched') === Boolean(item.contact)) &&
+      (!q || [item.counterparty, item.client, item.reference, item.source_label].join(' ').toLowerCase().includes(q)));
+    const countEl = document.getElementById('p2QueueCount');
+    if (countEl) countEl.textContent = `${rows.length} of ${p2State.items.length} items`;
+    const body = document.getElementById('p2QueueBody');
+    body.innerHTML = rows.map(({ item, idx }) => `
+      <tr>
+        <td>${priorityPill(item.priority_bucket)}</td>
+        <td>${escapeHtml(item.source_label)}</td>
+        <td>${escapeHtml(item.client)}</td>
+        <td><strong>${escapeHtml(item.counterparty)}</strong></td>
+        <td class="tb-mono">${escapeHtml(item.reference)}</td>
+        <td class="tb-num"><strong>${inr(item.amount_at_stake)}</strong></td>
+        <td>${fmtDate(item.deadline)}${relDeadline(item) ? `<br><span class="text-dim-sm">${relDeadline(item)}</span>` : ''}</td>
+        <td>${item.contact ? pill('Matched: ' + item.contact.name, 'ok') : pill('Unmatched', 'warn')}</td>
+        <td>${statusPill(item.status)}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-p2-idx="${idx}">Timeline</button></td>
+      </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:20px;">${p2State.items.length ? 'No items match this search/filter.' : 'No open items from imports yet. Import a file or try sample data.'}</td></tr>`;
+    body.querySelectorAll('[data-p2-idx]').forEach(btn => {
+      btn.addEventListener('click', () => renderP2ItemDetail(p2State.items[Number(btn.dataset.p2Idx)]));
+    });
+    renderP2Unmatched(json.unmatched_counterparties || []);
+    renderP2Followups(json.followups || []);
+    if (p2State.items.length) renderP2ItemDetail(p2State.items[0]);
+  }
+
+  function renderP2ItemDetail(item) {
+    if (!item) return;
+    const timeline = (item.timeline || []).map(e =>
+      `<li>${fmtDate(e.event_date)} · <strong>${escapeHtml(String(e.event_type).replace(/_/g, ' '))}</strong>` +
+      (e.promise_date ? ` · promise ${fmtDate(e.promise_date)}` : '') +
+      (e.amount_recovered ? ` · recovered ${inr(e.amount_recovered)}` : '') +
+      (e.next_follow_up ? ` · next follow-up ${fmtDate(e.next_follow_up)}` : '') +
+      (e.evidence_note ? ` · evidence: ${escapeHtml(e.evidence_note)}` : '') +
+      (e.note ? ` · ${escapeHtml(e.note)}` : '') + '</li>').join('');
+    document.getElementById('p2ItemDetail').innerHTML = `
+      <h3>${escapeHtml(item.source_label)} — ${escapeHtml(item.client)} · ${escapeHtml(item.counterparty)} · ${inr(item.amount_at_stake)}</h3>
+      <p>${escapeHtml(item.reason)}</p>
+      <p><strong>Contact:</strong> ${item.contact
+        ? escapeHtml(item.contact.name) + ' · ' + escapeHtml(item.contact.email || '') + ' · ' + escapeHtml(item.contact.phone || '')
+        : 'Unmatched — add this counterparty in Contacts & Follow-ups'}</p>
+      <p><strong>Provenance:</strong> ${item.provenance
+        ? escapeHtml(item.provenance.file || '') + ' row ' + escapeHtml(String(item.provenance.row ?? ''))
+        : 'demo/dataset'}</p>
+      <p><strong>Chase draft (approve before sending — software sends nothing):</strong></p>
+      <textarea rows="3" id="p2ChaseDraft" readonly aria-label="Chase draft">${escapeHtml(item.chase_draft)}</textarea>
+      <div class="tb-approve"><label><input type="checkbox" id="p2Approve"> I reviewed this draft</label>
+      <button type="button" class="btn-secondary tb-btn-sm" id="btnP2Copy" disabled>Copy draft</button></div>
+      <h4>Reply timeline</h4>
+      <ul>${timeline || '<li>No events yet.</li>'}</ul>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+        <label>Event<br><select id="p2EventType">
+          <option value="chase_approved">Chase approved</option>
+          <option value="chase_sent">Chase sent (by human)</option>
+          <option value="reply_received">Reply received</option>
+          <option value="promise">Promise to pay/file</option>
+          <option value="partial_recovery">Partial recovery</option>
+          <option value="recovered">Recovered</option>
+          <option value="escalated">Escalated</option>
+          <option value="follow_up">Follow-up scheduled</option>
+          <option value="note">Note</option>
+        </select></label>
+        <label>Promise date<br><input type="date" id="p2PromiseDate"></label>
+        <label>Amount promised ₹<br><input type="number" id="p2AmountPromised" min="0" style="width:130px;"></label>
+        <label>Amount recovered ₹<br><input type="number" id="p2AmountRecovered" min="0" style="width:130px;"></label>
+        <label>Next follow-up<br><input type="date" id="p2NextFollowUp"></label>
+        <label>Evidence note<br><input type="text" id="p2EvidenceNote" placeholder="bank credit / 2B / 26AS"></label>
+        <label>Note<br><input type="text" id="p2EventNote"></label>
+        <button type="button" class="btn-primary-commit" id="btnP2EventSave">Record event</button>
+      </div>`;
+    const p2Appr = document.getElementById('p2Approve');
+    if (p2Appr) p2Appr.addEventListener('change', () => { document.getElementById('btnP2Copy').disabled = !p2Appr.checked; });
+    const p2Cp = document.getElementById('btnP2Copy');
+    if (p2Cp) p2Cp.addEventListener('click', () => copyText(document.getElementById('p2ChaseDraft').value, 'Chase draft copied'));
+    document.getElementById('btnP2EventSave').addEventListener('click', async () => {
+      try {
+        const json = await p2Post('/api/phase2/timeline/add', {
+          event: {
+            item_id: item.id, client: item.client,
+            counterparty: item.counterparty,
+            contact_id: item.contact ? item.contact.id : null,
+            current_status: item.status,
+            event_type: document.getElementById('p2EventType').value,
+            promise_date: document.getElementById('p2PromiseDate').value || null,
+            amount_promised: Number(document.getElementById('p2AmountPromised').value || 0) || null,
+            amount_recovered: Number(document.getElementById('p2AmountRecovered').value || 0) || null,
+            next_follow_up: document.getElementById('p2NextFollowUp').value || null,
+            evidence_note: document.getElementById('p2EvidenceNote').value,
+            note: document.getElementById('p2EventNote').value,
+          },
+        });
+        showToast('Timeline event recorded', 'success');
+        renderP2Queue(json);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  function renderP2Unmatched(rows) {
+    const node = document.getElementById('p2Unmatched');
+    if (!node) return;
+    node.innerHTML = rows.length ? '<ul>' + rows.map((r, i) =>
+      `<li><strong>${escapeHtml(r.counterparty)}</strong> (${escapeHtml(r.client)}) — ${r.items} item(s), ${inr(r.amount_at_stake)}` +
+      (r.fuzzy_candidate ? ` · possible match: ${escapeHtml(r.fuzzy_candidate.name)} (${Math.round(r.fuzzy_candidate.similarity * 100)}%) — confirm before linking` : '') +
+      ` <button type="button" class="btn-secondary tb-btn-sm" data-add-contact="${i}">Add contact</button></li>`).join('') + '</ul>'
+      : '<p>All counterparties matched to contacts.</p>';
+    node.querySelectorAll('[data-add-contact]').forEach(btn => btn.addEventListener('click', () => {
+      const r = rows[Number(btn.dataset.addContact)];
+      switchSuiteTab('contacts');
+      document.getElementById('p2ContactId').value = '';
+      document.getElementById('p2ContactName').value = r.counterparty || '';
+      document.getElementById('p2ContactClient').value = r.client || '';
+      document.getElementById('p2ContactName').focus();
+      showToast('Contact form prefilled — add email/phone, then Save contact.', 'info');
+    }));
+  }
+
+  function renderP2Followups(rows) {
+    const node = document.getElementById('p2Followups');
+    if (!node) return;
+    node.innerHTML = rows.length ? '<ul>' + rows.map(r =>
+      `<li><strong>${escapeHtml(r.counterparty || '')}</strong> (${escapeHtml(r.client || '')}) — ${escapeHtml(r.source_label || '')} ${inr(r.amount_at_stake)} · ${escapeHtml((r.reasons || []).join('; '))}</li>`).join('') + '</ul>'
+      : '<p>No follow-ups due in the next 7 days.</p>';
+  }
+
+  async function loadP2Contacts() {
+    try {
+      const json = await p2Post('/api/phase2/contacts/list', {
+        query: (document.getElementById('p2ContactSearch') || {}).value || '',
+      });
+      p2State.contacts = json.contacts || [];
+      renderP2ContactsTable();
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  function renderP2ContactsTable() {
+      const tf = (document.getElementById('p2ContactTypeFilter') || {}).value || '';
+      const rows = p2State.contacts.map((c, idx) => ({ c, idx })).filter(({ c }) => !tf || c.type === tf);
+      document.getElementById('p2ContactsBody').innerHTML =
+        rows.map(({ c, idx }) => `
+          <tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.type)}</td>
+          <td>${escapeHtml(c.client || '')}</td><td>${escapeHtml(c.gstin || '')}</td>
+          <td>${escapeHtml(c.tan || '')}</td><td>${escapeHtml(c.email || '')}</td>
+          <td>${escapeHtml(c.phone || '')}</td><td>${escapeHtml(c.udyam_category || '')}</td>
+          <td><button type="button" class="btn-secondary tb-btn-sm" data-p2-contact="${idx}">Edit</button></td></tr>`).join('')
+        || `<tr><td colspan="9" style="text-align:center;padding:20px;">${p2State.contacts.length ? 'No contacts of this type.' : 'No contacts yet — import contacts or add one below.'}</td></tr>`;
+      document.querySelectorAll('[data-p2-contact]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const c = p2State.contacts[Number(btn.dataset.p2Contact)];
+          document.getElementById('p2ContactId').value = c.id || '';
+          document.getElementById('p2ContactName').value = c.name || '';
+          document.getElementById('p2ContactType').value = c.type || 'other';
+          document.getElementById('p2ContactClient').value = c.client || '';
+          document.getElementById('p2ContactGstin').value = c.gstin || '';
+          document.getElementById('p2ContactTan').value = c.tan || '';
+          document.getElementById('p2ContactEmail').value = c.email || '';
+          document.getElementById('p2ContactPhone').value = c.phone || '';
+          document.getElementById('p2ContactUdyam').value = c.udyam_category || '';
+        });
+      });
+  }
+
+  async function loadP2Followups() {
+    try {
+      const json = await p2Post('/api/phase2/followups', {});
+      renderP2Unmatched(json.unmatched_counterparties || []);
+      renderP2Followups(json.followups || []);
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  function downloadCsv(json) {
+    const blob = new Blob([json.csv], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = json.filename || 'export.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function initPhase2() {
+    const bind = (id, fn) => {
+      const node = document.getElementById(id);
+      if (node) node.addEventListener('click', fn);
+    };
+    bind('btnP2Preview', async () => {
+      try { renderP2ImportResult(await p2Post('/api/phase2/import/preview', await p2ImportPayload()), false); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2Commit', async () => {
+      if (!window.confirm('Commit this import? Previewed rows will be stored and added to the queue. Re-importing the same file adds nothing twice.')) return;
+      try {
+        const json = await p2Post('/api/phase2/import/commit', await p2ImportPayload());
+        renderP2ImportResult(json, true);
+        renderP2Queue(json);
+        showToast('Import committed', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2Demo', async () => {
+      try {
+        const json = await p2Post('/api/phase2/import/demo', {});
+        renderP2ImportResult({ summary: { accepted: (json.demo_imports || []).reduce((a, i) => a + i.added, 0), errors: 0, warnings: 0 }, label: json.label }, true);
+        renderP2Queue(json);
+        showToast('Sample data loaded (invented names and amounts)', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2Queue', async () => {
+      try { renderP2Queue(await p2Post('/api/phase2/queue', {})); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2ContactSearch', loadP2Contacts);
+    bind('btnP2ContactSave', async () => {
+      const cName = document.getElementById('p2ContactName').value.trim();
+      const cClient = document.getElementById('p2ContactClient').value.trim();
+      const cEmail = document.getElementById('p2ContactEmail').value.trim();
+      if (!cName || !cClient) { showToast('Name and client are required to save a contact.', 'error'); return; }
+      if (cEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEmail)) { showToast('Email looks incomplete — check it and save again.', 'error'); return; }
+      try {
+        await p2Post('/api/phase2/contacts/save', { contact: {
+          id: document.getElementById('p2ContactId').value || null,
+          name: document.getElementById('p2ContactName').value,
+          type: document.getElementById('p2ContactType').value,
+          client: document.getElementById('p2ContactClient').value,
+          gstin: document.getElementById('p2ContactGstin').value,
+          tan: document.getElementById('p2ContactTan').value,
+          email: document.getElementById('p2ContactEmail').value,
+          phone: document.getElementById('p2ContactPhone').value,
+          udyam_category: document.getElementById('p2ContactUdyam').value,
+        }});
+        showToast('Contact saved', 'success');
+        loadP2Contacts();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2ContactsExport', async () => {
+      try { downloadCsv(await p2Post('/api/phase2/export', { what: 'contacts' })); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2FollowupsExport', async () => {
+      try { downloadCsv(await p2Post('/api/phase2/export', { what: 'followups' })); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnP2TimelineExport', async () => {
+      try { downloadCsv(await p2Post('/api/phase2/export', { what: 'timeline' })); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  // ==========================================================================
+  // PHASE 3 UI: Home dashboard + GST Close + navigation helpers
+  // ==========================================================================
+  const homeState = { loading: false };
+  const gstState = { list: [], ws: null, loaded: false, tab: 'readiness', selectedEntry: null };
+  const caState = { list: [], ws: null, loaded: false, loading: false, tab: 'overview', selectedConf: null, confSearch: '', confState: '' };
+  const exState = { list: [], ws: null, loaded: false, loading: false, tab: 'overview', sel: {}, search: {}, filter: {} };
+
+  async function loadStuckFromImports() {
+    if (stuckState.items && stuckState.items.length) return;
+    try {
+      const json = await p2Post('/api/phase2/queue', {});
+      if ((json.items || []).length) renderStuckQueue(json);
+    } catch (e) { /* Stuck page keeps its sample-data empty state */ }
+  }
+
+  function kpiCard(label, value, sub, gotoSuite, kind) {
+    return `<button type="button" class="tb-kpi${kind ? ' tb-kpi-' + kind : ''}" data-goto="${gotoSuite}" aria-label="${escapeHtml(label)}: ${escapeHtml(value)}. ${escapeHtml(sub)}">
+      <span class="tb-kpi-label">${escapeHtml(label)}</span>
+      <span class="tb-kpi-value">${escapeHtml(value)}</span>
+      <span class="tb-kpi-sub">${escapeHtml(sub)}</span></button>`;
+  }
+
+  async function loadHomeDashboard() {
+    if (homeState.loading) return;
+    homeState.loading = true;
+    const greet = document.getElementById('homeGreeting');
+    const name = (state.user && state.user.name) ? state.user.name.split(' ')[0] : '';
+    const today = new Date();
+    if (greet) greet.textContent = `${name ? 'Hello, ' + name + ' · ' : ''}${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()} · What needs attention today, across clients.`;
+    const settle = async (fn) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: e }; } };
+    const [queueR, followR, gstR, itR, caR, exR] = await Promise.all([
+      settle(() => p2Post('/api/phase2/queue', {})),
+      settle(() => p2Post('/api/phase2/followups', {})),
+      settle(() => p2Post('/api/phase3/workspace', {})),
+      settle(() => p2Post('/api/phase4/workspaces', {})),
+      settle(() => p2Post('/api/phase5/workspaces', {})),
+      settle(() => p2Post('/api/phase6/workspaces', {})),
+    ]);
+    homeState.loading = false;
+    const queue = queueR.ok ? queueR.data : null;
+    const follow = followR.ok ? followR.data : null;
+    const gstWs = gstR.ok ? (gstR.data.workspaces || []) : null;
+    const s = (queue && queue.summary) || {};
+    const hasQueue = Boolean(queue && (s.open_items > 0 || s.rows_seen > 0));
+    const unmatched = follow ? (follow.unmatched_counterparties || []) : (queue ? (queue.unmatched_counterparties || []) : null);
+    const followups = follow ? (follow.followups || []) : (queue ? (queue.followups || []) : null);
+    const itWs = itR.ok ? (itR.data.workspaces || []) : null;
+    const itPick = itWs && itWs.length
+      ? [...itWs].sort((a, b) => ((b.checklist || {}).status === 'blocked') - ((a.checklist || {}).status === 'blocked') || String(b.fy).localeCompare(String(a.fy)))[0]
+      : null;
+    const caWs = caR.ok ? (caR.data.workspaces || []) : null;
+    const caPick = caWs && caWs.length
+      ? [...caWs].sort((a, b) => (caBlocked(b) - caBlocked(a)) || String(b.fy).localeCompare(String(a.fy)))[0]
+      : null;
+    const exWs = exR.ok ? (exR.data.workspaces || []) : null;
+    const exPick = exWs && exWs.length
+      ? [...exWs].sort((a, b) => (exBlocked(b) - exBlocked(a)) ||
+          caNum((b.summary || {}).stuck_total) - caNum((a.summary || {}).stuck_total) ||
+          String(b.fy).localeCompare(String(a.fy)))[0]
+      : null;
+    const gstPick = gstWs && gstWs.length
+      ? [...gstWs].sort((a, b) => ((b.checklist || {}).status === 'blocked') - ((a.checklist || {}).status === 'blocked') || String(b.period).localeCompare(String(a.period)))[0]
+      : null;
+
+    const emptyEl = document.getElementById('homeEmpty');
+    if (emptyEl) emptyEl.classList.toggle('hidden', hasQueue || Boolean(gstPick) || Boolean(itPick) || Boolean(caPick) || Boolean(exPick));
+
+    const cards = [];
+    cards.push(!queueR.ok
+      ? kpiCard('At stake', "Couldn't load", 'Check the local server, then Refresh', 'importcentre', 'danger')
+      : hasQueue
+        ? kpiCard('At stake', inr(s.total_at_stake), `${s.open_items} open items · ${(s.clients || []).length} clients · ${inr(s.total_recovered)} recovered`, 'stuckmoney')
+        : kpiCard('At stake', 'No data yet', 'Import a file or try sample data', 'importcentre'));
+    cards.push(followups === null
+      ? kpiCard('Follow-ups due', "Couldn't load", 'Open Contacts to retry', 'contacts', 'danger')
+      : kpiCard('Follow-ups due', String(followups.length), followups.length ? 'Due in the next 7 days' : 'Nothing due in the next 7 days', 'contacts', followups.length ? 'warn' : 'ok'));
+    cards.push(!gstR.ok
+      ? kpiCard('GST readiness', "Couldn't load", 'Open GST Close to retry', 'gstclose', 'danger')
+      : gstPick
+        ? kpiCard('GST readiness', `${(gstPick.checklist || {}).readiness_score ?? '—'}%`,
+            `${gstPick.client} · ${fmtPeriod(gstPick.period)} · ${(gstPick.checklist || {}).status || ''}${((gstPick.checklist || {}).blockers || []).length ? ' · ' + gstPick.checklist.blockers.length + ' blocker(s)' : ''} · Net ITC ${inr((gstPick.summary || {}).net_itc_4c)}`,
+            'gstclose', (gstPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
+        : kpiCard('GST readiness', 'No close pack', 'Load the sample close or build from Imports', 'gstclose'));
+    cards.push(!itR.ok
+      ? kpiCard('Income Tax / TDS', "Couldn't load", 'Open Income Tax / TDS to retry', 'incometax', 'danger')
+      : itPick
+        ? kpiCard('Income Tax / TDS', `${(itPick.checklist || {}).readiness_score ?? '—'}%`,
+            `${itPick.client} · FY ${itPick.fy} · TDS at stake ${inr((itPick.summary || {}).receivable_at_stake)} · payable shortfall ${inr((itPick.summary || {}).payable_shortfall)}${(itPick.summary || {}).advance_next_due ? ' · advance tax ' + inr(itPick.summary.advance_next_due.shortfall) + ' by ' + fmtDate(itPick.summary.advance_next_due.due_date) : ''}`,
+            'incometax', (itPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
+        : kpiCard('Income Tax / TDS', 'No workspace', 'Load the sample desk or build from Imports', 'incometax'));
+    cards.push(!caR.ok
+      ? kpiCard('Balance Sheet / Audit', "Couldn't load", 'Open Close & Audit to retry', 'closeaudit', 'danger')
+      : caPick
+        ? kpiCard('Balance Sheet / Audit', `${caScore(caPick) ?? '—'}%`,
+            `${caPick.client} · FY ${caPick.fy} · screening ${inr(caAtStake(caPick))} · ${(caPick.summary || {}).confirmations_open || 0} confirmations open · ${(caPick.summary || {}).pbc_overdue || 0} PBC overdue`,
+            'closeaudit', caBlocked(caPick) ? 'danger' : 'ok')
+        : kpiCard('Balance Sheet / Audit', 'No workspace', 'Load the sample close or open Close & Audit', 'closeaudit'));
+    cards.push(!exR.ok
+      ? kpiCard('Export Desk', "Couldn't load", 'Open Export Desk to retry', 'exportdesk', 'danger')
+      : exPick
+        ? kpiCard('Export Desk', `${exScore(exPick) ?? '—'}%`,
+            `${exPick.client} · FY ${exPick.fy} · ${inr((exPick.summary || {}).stuck_total)} stuck · ${(exPick.summary || {}).exceptions_open || 0} exceptions (${(exPick.summary || {}).exceptions_overdue || 0} overdue) · realization overdue ${inr((exPick.summary || {}).realization_overdue_amount)}`,
+            'exportdesk', exBlocked(exPick) ? 'danger' : 'ok')
+        : kpiCard('Export Desk', 'No workspace', 'Load the sample desk or open Export Desk', 'exportdesk'));
+    cards.push(unmatched === null
+      ? kpiCard('Unmatched', "Couldn't load", 'Open Contacts to retry', 'contacts', 'danger')
+      : kpiCard('Unmatched counterparties', String(unmatched.length),
+          unmatched.length ? `${inr(unmatched.reduce((a, u) => a + (u.amount_at_stake || 0), 0))} needs a contact to chase` : 'All counterparties matched',
+          'contacts', unmatched.length ? 'warn' : 'ok'));
+    const gate = gateState.result;
+    cards.push(gate
+      ? kpiCard('Month-Close gate', String(gate.status || '').toUpperCase() || '—',
+          `${gate.client_name} · ${(gate.summary || {}).errors ?? 0} blocking · completeness ${gate.completeness_percent}%`,
+          'intake', (gate.summary || {}).errors ? 'danger' : 'ok')
+      : kpiCard('Month-Close gate', 'Not run yet', 'Run a check before posting a client-month', 'intake'));
+    document.getElementById('homeKpis').innerHTML = cards.join('');
+
+    const attn = document.getElementById('homeAttention');
+    const itAttn = itPick && (((itPick.summary || {}).receivable_at_stake > 0) || ((itPick.summary || {}).payable_overdue > 0) || ((itPick.summary || {}).correction_followups_overdue > 0))
+      ? `<button type="button" class="tb-attn-row" data-goto="incometax">${priorityPill('high')}<span class="tb-attn-main"><strong>Income Tax / TDS — ${escapeHtml(itPick.client)} FY ${escapeHtml(itPick.fy)}</strong><span class="tb-attn-sub">${(itPick.summary || {}).receivable_open || 0} TDS credit exceptions · ${(itPick.summary || {}).correction_followups_overdue || 0} correction follow-ups overdue · ${(itPick.summary || {}).payable_overdue || 0} overdue deposits</span></span><span class="tb-attn-amt">${inr((itPick.summary || {}).receivable_at_stake)}</span></button>`
+      : '';
+    const caAttn = caPick && (caBlocked(caPick) || caAtStake(caPick) > 0 || ((caPick.summary || {}).pbc_overdue > 0))
+      ? `<button type="button" class="tb-attn-row" data-goto="closeaudit">${priorityPill(caBlocked(caPick) ? 'critical' : 'high')}<span class="tb-attn-main"><strong>Close &amp; Audit — ${escapeHtml(caPick.client)} FY ${escapeHtml(caPick.fy)}</strong><span class="tb-attn-sub">${caScore(caPick) ?? '—'}% ready${caBlocked(caPick) ? ' · blocked' : ''} · ${(caPick.summary || {}).confirmations_open || 0} confirmations open · ${(caPick.summary || {}).allocations_open || 0} allocations open · ${(caPick.summary || {}).pbc_overdue || 0} PBC overdue</span></span><span class="tb-attn-amt">${inr(caAtStake(caPick))}</span></button>`
+      : '';
+    const exAttn = exPick && (exBlocked(exPick) || caNum((exPick.summary || {}).stuck_total) > 0 ||
+        ((exPick.summary || {}).exceptions_overdue || 0) > 0)
+      ? `<button type="button" class="tb-attn-row" data-goto="exportdesk">${priorityPill(exBlocked(exPick) ? 'critical' : 'high')}<span class="tb-attn-main"><strong>Export Desk — ${escapeHtml(exPick.client)} FY ${escapeHtml(exPick.fy)}</strong><span class="tb-attn-sub">${exScore(exPick) ?? '—'}% ready${exBlocked(exPick) ? ' · blocked' : ''} · ${(exPick.summary || {}).exceptions_open || 0} exceptions (${(exPick.summary || {}).exceptions_overdue || 0} overdue) · incentives stuck ${inr((exPick.summary || {}).incentives_stuck)} · scrip expiring ${inr((exPick.summary || {}).scrip_expiring_amount)}</span></span><span class="tb-attn-amt">${inr((exPick.summary || {}).stuck_total)}</span></button>`
+      : '';
+    if (!queueR.ok) attn.innerHTML = caAttn + exAttn + '<p class="text-dim-sm">Couldn\'t load the queue. <button type="button" class="btn-secondary tb-btn-sm" id="btnHomeRetry">Retry</button></p>';
+    else if (!hasQueue) attn.innerHTML = (caAttn + itAttn + exAttn) || '<p class="text-dim-sm">Nothing here yet. Import outstanding, a purchase register or GSTR-2B — or try sample data above.</p>';
+    else if (!(queue.items || []).length) attn.innerHTML = (caAttn + itAttn + exAttn) || '<p class="text-dim-sm">All clear — no open stuck-money items.</p>';
+    else attn.innerHTML = caAttn + itAttn + exAttn + queue.items.slice(0, 5).map((item, i) => `
+      <button type="button" class="tb-attn-row" data-attn-idx="${i}">
+        ${priorityPill(item.priority_bucket)}
+        <span class="tb-attn-main"><strong>${escapeHtml(item.counterparty)}</strong>
+        <span class="tb-attn-sub">${escapeHtml(item.source_label)} · ${escapeHtml(item.client)} · ${fmtDate(item.deadline)}${relDeadline(item) ? ' · ' + relDeadline(item) : ''}</span></span>
+        <span class="tb-attn-amt">${inr(item.amount_at_stake)}</span>
+      </button>`).join('');
+    attn.querySelectorAll('[data-attn-idx]').forEach(btn => btn.addEventListener('click', () => {
+      const item = queue.items[Number(btn.dataset.attnIdx)];
+      switchSuiteTab('importcentre');
+      if (p2State.lastJson) renderP2Queue(p2State.lastJson);
+      renderP2ItemDetail(item);
+      const d = document.getElementById('p2ItemDetail');
+      if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+    const retry = document.getElementById('btnHomeRetry');
+    if (retry) retry.addEventListener('click', loadHomeDashboard);
+
+    const steps = [
+      [Boolean(state.tallyOnline), 'Connect Tally (or use mock/sample data)', 'bridge'],
+      [hasQueue, 'Import your first client file', 'importcentre'],
+      [Boolean(unmatched && unmatched.length === 0 && hasQueue), 'Resolve unmatched counterparties', 'contacts'],
+      [Boolean(gstPick), 'Run a GST monthly close', 'gstclose'],
+      [Boolean(itPick), 'Review Income Tax / TDS credits', 'incometax'],
+      [Boolean(caPick), 'Review balance-sheet close & audit readiness', 'closeaudit'],
+      [Boolean(exPick), 'Review export incentives, realization & obligations', 'exportdesk'],
+      [Boolean(gate), 'Run the Month-Close gate', 'intake'],
+    ];
+    document.getElementById('homeChecklist').innerHTML = steps.map(([done, label, suite]) =>
+      `<li class="${done ? 'done' : ''}">${done ? '✓' : '○'} <a href="${SUITE_HASH[suite]}" data-goto="${suite}">${escapeHtml(label)}</a></li>`).join('');
+    renderHomeWow({ s, hasQueue, gstPick, itPick, caPick, exPick });
+  }
+
+  // ---- GST Close ----
+  const GST_STATE_LABELS = {
+    eligible_to_claim: ['Eligible to claim', 'ok'], claimed: ['Claimed', 'ok'],
+    ineligible_permanent: ['Ineligible', 'danger'], time_barred_16_4: ['Time-barred 16(4)', 'danger'],
+    rule37_reversal_due: ['Rule 37 reversal due', 'danger'], rule37a_reversal_due: ['Rule 37A reversal due', 'danger'],
+    rule37_reclaim_eligible: ['Rule 37 re-claimable', 'info'], rule37a_reclaim_eligible: ['Rule 37A re-claimable', 'info'],
+    claimed_payment_watch: ['Payment watch (180d)', 'warn'], ims_pending: ['IMS pending', 'warn'],
+    ims_rejected: ['IMS rejected', 'danger'], missing_in_2b: ['Missing in GSTR-2B', 'danger'],
+    credit_note: ['Credit note', 'info'], not_in_books: ['Not in books', 'warn'],
+    unknown_payment_status: ['Payment status unknown', 'warn'],
+  };
+  function gstStatePill(st) {
+    const [label, kind] = GST_STATE_LABELS[st] || [String(st || '—').replace(/_/g, ' '), 'info'];
+    return pill(label, kind);
+  }
+
+  async function loadGstClose(force) {
+    if (gstState.loaded && !force) { renderGstClose(); return; }
+    try {
+      const list = await p2Post('/api/phase3/workspaces', {});
+      gstState.list = list.workspaces || [];
+      gstState.loaded = true;
+      if (!gstState.list.length) { gstState.ws = null; renderGstClose(); return; }
+      const cur = gstState.ws;
+      const pick = (cur && gstState.list.find(w => w.client === cur.client && w.period === cur.period))
+        || gstState.list.find(w => /Sharma/.test(w.client) && w.period === '2026-11')
+        || gstState.list[0];
+      await fetchGstWorkspace(pick.client, pick.period);
+    } catch (err) {
+      showToast(`Couldn't load GST Close: ${err.message}`, 'error');
+      gstState.ws = null; renderGstClose();
+    }
+  }
+
+  async function fetchGstWorkspace(client, period) {
+    const json = await p2Post('/api/phase3/workspace', { client, period });
+    gstState.ws = (json.workspaces || []).find(w => w.client === client && w.period === period) || (json.workspaces || [])[0] || null;
+    renderGstClose();
+  }
+
+  function renderGstSelectors() {
+    const clientSel = document.getElementById('gstClientSelect');
+    const periodSel = document.getElementById('gstPeriodSelect');
+    if (!clientSel || !periodSel) return;
+    const clients = [...new Set(gstState.list.map(w => w.client))];
+    const curClient = gstState.ws ? gstState.ws.client : clients[0];
+    clientSel.innerHTML = clients.length
+      ? clients.map(c => `<option value="${escapeHtml(c)}"${c === curClient ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')
+      : '<option value="">No client yet</option>';
+    const periods = gstState.list.filter(w => w.client === curClient).map(w => w.period).sort().reverse();
+    const curPeriod = gstState.ws ? gstState.ws.period : periods[0];
+    periodSel.innerHTML = periods.length
+      ? periods.map(p => `<option value="${escapeHtml(p)}"${p === curPeriod ? ' selected' : ''}>${escapeHtml(fmtPeriod(p))}</option>`).join('')
+      : '<option value="">—</option>';
+    const meta = document.getElementById('gstWsMeta');
+    if (meta) meta.textContent = gstState.ws
+      ? `${gstState.ws.client_gstin || ''} · ${(gstState.ws.entries || []).length} entries · as of ${fmtDate(gstState.ws.as_of)}`
+      : '';
+  }
+
+  function renderGstClose() {
+    renderGstSelectors();
+    const empty = document.getElementById('gstEmpty');
+    const body = document.getElementById('gstBody');
+    if (!gstState.ws) { empty.classList.remove('hidden'); body.classList.add('hidden'); return; }
+    empty.classList.add('hidden'); body.classList.remove('hidden');
+    document.querySelectorAll('[data-gst-tab]').forEach(t => {
+      const on = t.dataset.gstTab === gstState.tab;
+      t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ['Readiness', 'Table4', 'Register', 'Rule37', 'Ims', 'Chases'].forEach(name => {
+      const elx = document.getElementById('gstPanel' + name);
+      if (elx) elx.classList.toggle('hidden', name.toLowerCase() !== gstState.tab);
+    });
+    renderGstReadiness(); renderGstTable4(); renderGstRegister(); renderGstRule37(); renderGstIms(); renderGstChases();
+  }
+
+  function renderGstReadiness() {
+    const ws = gstState.ws; if (!ws) return;
+    const cl = ws.checklist || {}; const s = ws.summary || {};
+    const score = cl.readiness_score ?? s.readiness_score ?? 0;
+    const signoff = (cl.items || []).find(i => i.key === 'human_signoff');
+    document.getElementById('gstPanelReadiness').innerHTML = `
+      <div class="tb-card">
+        <div class="tb-readiness">
+          <div><div class="tb-score">${escapeHtml(score)}%</div><div class="text-dim-sm">readiness · ${escapeHtml(ws.client)} · ${escapeHtml(fmtPeriod(ws.period))}</div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="GST close readiness"><div style="width:${Math.max(0, Math.min(100, Number(score) || 0))}%"></div></div>
+          ${statusPill(cl.status || s.close_status || '')}
+        </div>
+        <div class="tb-kpi-row">
+          <div><strong>${inr(s.net_itc_4c)}</strong><br><span class="text-dim-sm">Net ITC 4C</span></div>
+          <div><strong>${inr((s.rule37_reversal_due || 0) + (s.rule37a_reversal_due || 0))}</strong><br><span class="text-dim-sm">Reversals due (37/37A)</span></div>
+          <div><strong>${inr(s.ims_pending_value)}</strong><br><span class="text-dim-sm">IMS pending ITC</span></div>
+          <div><strong>${inr(s.interest_estimate_total)}</strong><br><span class="text-dim-sm">Interest estimate (screening)</span></div>
+        </div>
+        ${(cl.blockers || []).length ? `<h3>Blockers — fix before filing</h3><ul class="tb-check-rows">${cl.blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(b)}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
+        ${(cl.warnings || []).length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Close checklist</h2>
+        ${signoff ? `<button type="button" class="btn-secondary tb-btn-sm" id="btnGstSignoff">${signoff.status === 'done' ? 'Undo human sign-off' : 'Record human sign-off'}</button>` : ''}</div>
+        <ul class="tb-check-rows">${(cl.items || []).map(i => `
+          <li>${statusPill(i.status)}<span class="tb-check-main">${escapeHtml(i.label)}<small>${escapeHtml(i.detail || '')}</small></span></li>`).join('')}
+        </ul>
+        ${(ws.data_issues || []).length ? `<details class="tb-details"><summary>Data issues (${ws.data_issues.length})</summary><ul>${ws.data_issues.map(d => `<li>${escapeHtml(typeof d === 'string' ? d : (d.message || JSON.stringify(d)))}</li>`).join('')}</ul></details>` : ''}
+      </div>`;
+    const so = document.getElementById('btnGstSignoff');
+    if (so) so.addEventListener('click', async () => {
+      try {
+        const json = await p2Post('/api/phase3/checklist/update', {
+          client: ws.client, period: ws.period,
+          checklist_inputs: { human_signoff: signoff.status === 'done' ? 'pending' : 'done' },
+        });
+        gstState.ws = (json.workspaces || []).find(w => w.client === ws.client && w.period === ws.period) || gstState.ws;
+        renderGstClose();
+        showToast('Checklist updated. Sign-off is a record only — filing stays human.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  function renderGstTable4() {
+    const ws = gstState.ws; if (!ws) return;
+    const t = ws.table4 || {}; const rows = t.rows || {};
+    const order = ['4A1', '4A2', '4A3', '4A4', '4A5', '4A', '4B1', '4B2', '4B', '4C', '4D1', '4D2'];
+    const card = (key, label, kind) => rows[key]
+      ? kpiCard(label, inr(rows[key].total), rows[key].label, 'gstclose', kind) : '';
+    document.getElementById('gstPanelTable4').innerHTML = `
+      <div class="tb-t4-grid">
+        ${card('4A', '4A · ITC available')}${card('4B', '4B · Reversed', 'warn')}
+        ${card('4C', '4C · Net ITC available', 'ok')}${card('4D1', '4D(1) · Reclaimed')}
+      </div>
+      ${(t.variances || []).length ? `<p class="tb-banner tb-banner-warn"><strong>Variance vs reported figures:</strong> ${t.variances.map(v => `${escapeHtml(v.row)} computed ${inr(v.computed)} vs reported ${inr(v.reported)} (difference ${inr(v.variance)})`).join('; ')}. Explain before filing — portal auto-population is authoritative.</p>` : ''}
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>GSTR-3B Table 4 — ${escapeHtml(ws.client)} · ${escapeHtml(fmtPeriod(ws.period))}</h2>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btnGstCopyT4">Copy values</button></div>
+        <div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table">
+          <caption class="tb-sr">Table 4 rows with drilldown</caption>
+          <thead><tr><th scope="col">Row</th><th scope="col" class="tb-num">IGST</th><th scope="col" class="tb-num">CGST</th><th scope="col" class="tb-num">SGST</th><th scope="col" class="tb-num">Total</th><th scope="col">Drilldown</th></tr></thead>
+          <tbody>${order.filter(k => rows[k]).map(k => { const r = rows[k]; return `
+            <tr${k === '4C' ? ' style="font-weight:700;"' : ''}>
+              <td>${escapeHtml(r.label || k)}</td>
+              <td class="tb-num">${inr(r.igst)}</td><td class="tb-num">${inr(r.cgst)}</td>
+              <td class="tb-num">${inr(r.sgst)}</td><td class="tb-num"><strong>${inr(r.total)}</strong></td>
+              <td>${(r.drilldown || []).length ? `<details class="tb-drill"><summary>${r.drilldown.length} entr${r.drilldown.length === 1 ? 'y' : 'ies'}</summary>
+                ${r.drilldown.map(d => `<div>${escapeHtml(d.supplier)} · <span class="tb-mono">${escapeHtml(d.invoice_no)}</span> · ${inr(d.total)} · ${escapeHtml(String(d.state).replace(/_/g, ' '))}</div>`).join('')}</details>` : '—'}</td>
+            </tr>`; }).join('')}
+          </tbody></table></div>
+        ${(t.excluded_from_table4 || []).length ? `<h3 style="margin-top:12px;">Excluded from Table 4</h3><ul class="tb-check-rows">${t.excluded_from_table4.map(x => `<li>${gstStatePill(x.state)}<span class="tb-check-main">${escapeHtml(x.supplier)} · <span class="tb-mono">${escapeHtml(x.invoice_no)}</span> · ${inr(x.itc_total)}<small>${escapeHtml(x.reason || '')}</small></span></li>`).join('')}</ul>` : ''}
+        ${t.reclaim_ledger_check ? `<details class="tb-details"><summary>Reversal / reclaim ledger check</summary><p>Opening balance ${inr(t.reclaim_ledger_check.opening_reversal_ledger_balance)} · current 4B(2) ${inr(t.reclaim_ledger_check.current_4B2)} · computed 4D(1) ${inr(t.reclaim_ledger_check.computed_4D1)}${t.reclaim_ledger_check.exceeds ? ' · <strong>exceeds the ledger balance — portal warning likely</strong>' : ''}. ${escapeHtml(t.reclaim_ledger_check.note || '')}</p></details>` : ''}
+        <p class="text-dim-sm">Screening aid only — verify on the GST portal before filing.</p>
+      </div>`;
+    const cp = document.getElementById('btnGstCopyT4');
+    if (cp) cp.addEventListener('click', () => copyText(
+      order.filter(k => rows[k]).map(k => `${rows[k].label}\t${rows[k].total}`).join('\n'), 'Table 4 values copied'));
+  }
+
+  function gstFilteredEntries() {
+    const ws = gstState.ws; if (!ws) return [];
+    const q = ((document.getElementById('gstRegSearch') || {}).value || '').toLowerCase();
+    const st = (document.getElementById('gstRegState') || {}).value || '';
+    const sup = (document.getElementById('gstRegSupplier') || {}).value || '';
+    return (ws.entries || []).filter(e =>
+      (!st || e.state === st) && (!sup || e.supplier === sup) &&
+      (!q || [e.supplier, e.invoice_no, e.supplier_gstin].join(' ').toLowerCase().includes(q)));
+  }
+
+  function renderGstRegister() {
+    const ws = gstState.ws; if (!ws) return;
+    const stateSel = document.getElementById('gstRegState');
+    const supSel = document.getElementById('gstRegSupplier');
+    if (stateSel && !stateSel.options.length) {
+      const states = [...new Set((ws.entries || []).map(e => e.state))];
+      stateSel.innerHTML = '<option value="">All states</option>' + states.map(s =>
+        `<option value="${escapeHtml(s)}">${escapeHtml((GST_STATE_LABELS[s] || [s])[0])}</option>`).join('');
+    }
+    if (supSel) {
+      const cur = supSel.value;
+      const sups = [...new Set((ws.entries || []).map(e => e.supplier))].sort();
+      supSel.innerHTML = '<option value="">All suppliers</option>' + sups.map(s =>
+        `<option value="${escapeHtml(s)}"${s === cur ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('');
+    }
+    const rows = gstFilteredEntries();
+    const countEl = document.getElementById('gstRegCount');
+    if (countEl) countEl.textContent = `${rows.length} of ${(ws.entries || []).length} entries`;
+    const tot = (fn) => rows.reduce((a, e) => a + fn(e), 0);
+    document.getElementById('gstRegTotals').innerHTML =
+      `<div><strong>${inr(tot(e => e.itc_total || 0))}</strong><br><span class="text-dim-sm">ITC shown</span></div>` +
+      `<div><strong>${inr(tot(e => e.state === 'eligible_to_claim' || e.state === 'claimed' ? (e.itc_total || 0) : 0))}</strong><br><span class="text-dim-sm">Eligible / claimed</span></div>` +
+      `<div><strong>${inr(tot(e => /missing_in_2b|ims_pending|ims_rejected/.test(e.state) ? (e.itc_total || 0) : 0))}</strong><br><span class="text-dim-sm">At risk (2B/IMS)</span></div>`;
+    document.getElementById('gstRegBody').innerHTML = rows.map(e => `
+      <tr class="tb-row-btn" data-gst-entry="${escapeHtml(e.id)}" tabindex="0" aria-label="Detail for ${escapeHtml(e.supplier)} invoice ${escapeHtml(e.invoice_no)}">
+        <td><strong>${escapeHtml(e.supplier)}</strong><br><span class="tb-mono">${escapeHtml(e.supplier_gstin || '—')}</span></td>
+        <td class="tb-mono">${escapeHtml(e.invoice_no)}</td>
+        <td>${fmtDate(e.invoice_date)}</td>
+        <td class="tb-num">${inr(e.taxable_value)}</td>
+        <td class="tb-num"><strong>${inr(e.itc_total)}</strong></td>
+        <td>${e.in_gstr2b ? pill('In 2B', 'ok') : pill('Not in 2B', 'danger')}</td>
+        <td>${statusPill((e.ims || {}).action || e.ims_action || 'unknown')}</td>
+        <td>${gstStatePill(e.state)}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-gst-entry-btn="${escapeHtml(e.id)}">Detail</button></td>
+      </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;padding:20px;">No entries match this search/filter.</td></tr>';
+    document.querySelectorAll('[data-gst-entry-btn]').forEach(b =>
+      b.addEventListener('click', () => renderGstEntryDetail(b.dataset.gstEntryBtn)));
+    document.querySelectorAll('[data-gst-entry]').forEach(r =>
+      r.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') renderGstEntryDetail(r.dataset.gstEntry); }));
+    if (gstState.selectedEntry) renderGstEntryDetail(gstState.selectedEntry, true);
+  }
+
+  function decisionFormHtml(entryId) {
+    return `<form class="tb-decision" data-decision-form="${escapeHtml(entryId)}">
+      <label class="tb-field"><span>IMS decision</span>
+        <select name="decision" aria-label="IMS decision">
+          <option value="accept">Accept</option><option value="reject">Reject (note required)</option>
+          <option value="pending">Keep pending</option><option value="needs_info">Needs info</option>
+        </select></label>
+      <label class="tb-field"><span>Note</span>
+        <textarea name="note" rows="2" placeholder="Why? Required for reject" aria-label="Decision note"></textarea></label>
+      <label class="tb-approve"><input type="checkbox" name="portal"> Portal action already done by me</label>
+      <button type="submit" class="btn-primary-commit tb-btn-sm">Record decision</button>
+      <span class="tb-field-error" data-decision-error role="alert"></span>
+      <span class="text-dim-sm">Recording a decision does not act on the portal. Do the IMS action there, then recompute GSTR-2B.</span>
+    </form>`;
+  }
+
+  function renderGstEntryDetail(entryId, keep) {
+    const ws = gstState.ws; if (!ws) return;
+    const e = (ws.entries || []).find(x => x.id === entryId);
+    const box = document.getElementById('gstRegDetail');
+    if (!e || !box) return;
+    gstState.selectedEntry = entryId;
+    const r37 = e.rule37 || {}; const r37a = e.rule37a || {};
+    box.innerHTML = `<div class="tb-detail-card">
+      <h3>${escapeHtml(e.supplier)} · <span class="tb-mono">${escapeHtml(e.invoice_no)}</span> · ${inr(e.itc_total)} ITC</h3>
+      <p>${gstStatePill(e.state)} ${statusPill('IMS ' + ((e.ims || {}).action || 'unknown'))}
+      ${e.decision ? pill('Decision: ' + e.decision.decision, 'info') : ''}</p>
+      <p style="margin-top:8px;"><strong>Next action:</strong> ${escapeHtml(e.next_action || '—')}</p>
+      <p class="text-dim-sm">Invoice ${fmtDate(e.invoice_date)} · taxable ${inr(e.taxable_value)} · IGST ${inr((e.heads || {}).igst)} · CGST ${inr((e.heads || {}).cgst)} · SGST ${inr((e.heads || {}).sgst)}
+      · in books ${e.in_books ? 'yes' : 'no'} · in GSTR-2B ${e.in_gstr2b ? 'yes' : 'no'}
+      ${(e.flags || []).length ? ' · flags: ' + escapeHtml(e.flags.join(', ')) : ''}
+      ${e.provenance ? ` · source ${escapeHtml(e.provenance.file || '')} row ${escapeHtml(String(e.provenance.row ?? ''))}` : ''}</p>
+      <p class="text-dim-sm">Rule 37: 180-day deadline ${fmtDate(r37.deadline_180)} · unpaid now ${inr(r37.unpaid_now)} · reversal ${inr(r37.reversal_amount)} · re-claimable ${inr(r37.reclaim_eligible_now)}
+      · Rule 37A: reversal ${inr(r37a.reversal_amount)} · re-claimable ${inr(r37a.reclaim_eligible_now)}
+      · Sec 16(4) deadline ${fmtDate((e.sec16_4 || {}).deadline)}</p>
+      ${e.decision ? `<p class="text-dim-sm">Recorded decision: ${escapeHtml(e.decision.decision)}${e.decision.note ? ' — ' + escapeHtml(e.decision.note) : ''} (portal action ${e.decision.portal_action_done ? 'marked done' : 'not yet marked done'})</p>` : ''}
+      ${decisionFormHtml(e.id)}
+    </div>`;
+    wireDecisionForms(box);
+    if (!keep) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function wireDecisionForms(root) {
+    (root || document).querySelectorAll('[data-decision-form]').forEach(form => {
+      if (form.dataset.wired) return; form.dataset.wired = '1';
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const ws = gstState.ws; if (!ws) return;
+        const decision = form.querySelector('[name="decision"]').value;
+        const note = form.querySelector('[name="note"]').value.trim();
+        const errEl = form.querySelector('[data-decision-error]');
+        if (decision === 'reject' && !note) {
+          errEl.textContent = 'A reject decision needs a note — record why ITC is being removed.';
+          form.querySelector('[name="note"]').focus();
+          return;
+        }
+        errEl.textContent = '';
+        try {
+          const json = await p2Post('/api/phase3/decision/record', { decision: {
+            entry_id: form.dataset.decisionForm, client: ws.client, period: ws.period,
+            decision, note, decided_by: (state.user && state.user.name) || 'CA',
+            portal_action_done: form.querySelector('[name="portal"]').checked,
+          }});
+          gstState.ws = (json.workspaces || []).find(w => w.client === ws.client && w.period === ws.period) || gstState.ws;
+          renderGstClose();
+          showToast(`Decision recorded (${decision}). Now do the IMS action on the portal, then recompute GSTR-2B.`, 'success');
+        } catch (err) { errEl.textContent = err.message; showToast(err.message, 'error'); }
+      });
+    });
+  }
+
+  function ruleTable(title, explain, rows, cols) {
+    return `<div class="tb-card"><h2>${escapeHtml(title)}</h2><p class="text-dim-sm" style="margin-bottom:10px;">${escapeHtml(explain)}</p>
+      ${rows.length ? `<div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table">
+        <thead><tr>${cols.map(c => `<th scope="col"${c.num ? ' class="tb-num"' : ''}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map(r => `<tr>${cols.map(c => `<td${c.num ? ' class="tb-num"' : ''}>${c.fn(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+        : '<p>Nothing due here for this client-period.</p>'}</div>`;
+  }
+
+  function renderGstRule37() {
+    const ws = gstState.ws; if (!ws) return;
+    const entries = ws.entries || [];
+    const base = [
+      { label: 'Supplier', fn: e => `<strong>${escapeHtml(e.supplier)}</strong>` },
+      { label: 'Invoice', fn: e => `<span class="tb-mono">${escapeHtml(e.invoice_no)}</span>` },
+      { label: 'Invoice date', fn: e => fmtDate(e.invoice_date) },
+      { label: 'ITC', num: true, fn: e => inr(e.itc_total) },
+    ];
+    const r37 = entries.filter(e => (e.rule37 || {}).reversal_due || (e.rule37 || {}).reclaim_eligible_now > 0 || e.state === 'claimed_payment_watch');
+    const r37a = entries.filter(e => (e.rule37a || {}).reversal_due || (e.rule37a || {}).reclaim_eligible_now > 0);
+    document.getElementById('gstPanelRule37').innerHTML =
+      ruleTable('Rule 37 — supplier not paid within 180 days',
+        'If the supplier is not paid within 180 days of the invoice, reverse the proportionate ITC (with interest); re-claim it when paid.',
+        r37, [...base,
+          { label: '180-day deadline', fn: e => fmtDate((e.rule37 || {}).deadline_180) },
+          { label: 'Unpaid now', num: true, fn: e => inr((e.rule37 || {}).unpaid_now) },
+          { label: 'Reverse', num: true, fn: e => `<strong>${inr((e.rule37 || {}).reversal_amount)}</strong>` },
+          { label: 'Re-claimable', num: true, fn: e => inr((e.rule37 || {}).reclaim_eligible_now) },
+          { label: 'State', fn: e => gstStatePill(e.state) }]) +
+      ruleTable('Rule 37A — supplier has not furnished GSTR-3B',
+        'If the supplier does not furnish GSTR-3B for the period they reported the invoice in, reverse the ITC by the November deadline; re-claim when they file.',
+        r37a, [...base,
+          { label: 'Reverse by', fn: e => fmtDate((e.rule37a || {}).reversal_furnish_by) },
+          { label: 'Reverse', num: true, fn: e => `<strong>${inr((e.rule37a || {}).reversal_amount)}</strong>` },
+          { label: 'Re-claimable', num: true, fn: e => inr((e.rule37a || {}).reclaim_eligible_now) },
+          { label: 'State', fn: e => gstStatePill(e.state) }]);
+  }
+
+  function renderGstIms() {
+    const ws = gstState.ws; if (!ws) return;
+    const ims = ws.ims_ageing || {};
+    const buckets = ims.by_ageing_bucket || {};
+    const pending = ims.pending_items || [];
+    document.getElementById('gstPanelIms').innerHTML = `
+      <div class="tb-kpi-row">${Object.entries(buckets).map(([k, v]) =>
+        `<div><strong>${v.items} · ${inr(v.itc_value)}</strong><br><span class="text-dim-sm">${escapeHtml(k)} days${v.pending_items ? ` · ${v.pending_items} pending` : ''}</span></div>`).join('')}</div>
+      <div class="tb-card">
+        <h2>IMS by action</h2>
+        <ul class="tb-check-rows">${Object.entries(ims.by_action || {}).map(([k, v]) =>
+          `<li>${statusPill(k)}<span class="tb-check-main">${v.items} item(s) · ${inr(v.itc_value)} ITC</span></li>`).join('') || '<li>No IMS records.</li>'}</ul>
+        <p class="text-dim-sm" style="margin-top:8px;">${escapeHtml(ims.note || 'No action in IMS means deemed accepted when draft GSTR-2B generates; pending/rejected stay out.')}</p>
+      </div>
+      <div class="tb-card"><h2>Pending IMS decisions (${pending.length})</h2>
+      ${pending.length ? pending.map(p => `
+        <div class="tb-detail-card">
+          <strong>${escapeHtml(p.supplier)}</strong> · <span class="tb-mono">${escapeHtml(p.invoice_no)}</span> · ${inr(p.itc_total)} ITC
+          · ${p.age_days ?? '—'} days old (${escapeHtml(p.ageing_bucket || '')})
+          <p class="text-dim-sm">${escapeHtml(p.action_needed || 'Decide accept/reject in IMS; recompute GSTR-2B before filing.')}</p>
+          ${decisionFormHtml(p.entry_id)}
+        </div>`).join('') : '<p>No pending IMS items. Accept/reject decisions can also be recorded from the ITC Register.</p>'}
+      </div>`;
+    wireDecisionForms(document.getElementById('gstPanelIms'));
+  }
+
+  function renderGstChases() {
+    const ws = gstState.ws; if (!ws) return;
+    const chases = ws.supplier_chases || [];
+    document.getElementById('gstPanelChases').innerHTML = chases.length ? chases.map((c, i) => `
+      <div class="tb-card tb-chase">
+        <div class="tb-card-head"><h2>${escapeHtml(c.supplier)} · ${inr(c.itc_at_stake)} at stake</h2>
+        ${c.contact ? pill('Contact matched', 'ok') : pill('Unmatched contact', 'warn')}</div>
+        <p class="text-dim-sm">Invoices: ${escapeHtml(c.invoice_refs || '')} · ${escapeHtml((c.kinds || []).join(', ').replace(/_/g, ' '))}
+        ${c.contact ? ` · ${escapeHtml(c.contact.name || '')} ${escapeHtml(c.contact.email || '')}` : ' · add this supplier in Contacts to chase by email/WhatsApp'}</p>
+        <textarea readonly aria-label="Supplier chase draft for ${escapeHtml(c.supplier)}" id="gstChase${i}">${escapeHtml(c.draft || '')}</textarea>
+        <div class="tb-approve">
+          <label><input type="checkbox" data-chase-approve="${i}"> I reviewed this draft</label>
+          <button type="button" class="btn-secondary tb-btn-sm" data-chase-copy="${i}" disabled>Copy draft</button>
+          <span class="text-dim-sm">Human approval required — TallyBridge sends nothing.</span>
+        </div>
+      </div>`).join('')
+      : '<div class="tb-card"><p>No supplier chases needed for this client-period.</p></div>';
+    document.querySelectorAll('[data-chase-approve]').forEach(cb => cb.addEventListener('change', () => {
+      document.querySelector(`[data-chase-copy="${cb.dataset.chaseApprove}"]`).disabled = !cb.checked;
+    }));
+    document.querySelectorAll('[data-chase-copy]').forEach(btn => btn.addEventListener('click', () =>
+      copyText(document.getElementById('gstChase' + btn.dataset.chaseCopy).value, 'Chase draft copied')));
+  }
+
+  async function gstLoadDemo() {
+    try {
+      const json = await p2Post('/api/phase3/demo', {});
+      gstState.loaded = true;
+      const list = await p2Post('/api/phase3/workspaces', {});
+      gstState.list = list.workspaces || [];
+      gstState.ws = (json.workspaces || []).find(w => /Sharma/.test(w.client) && w.period === '2026-11') || (json.workspaces || [])[0] || null;
+      gstState.selectedEntry = null;
+      const st = document.getElementById('gstRegState'); if (st) st.innerHTML = '';
+      renderGstClose();
+      showToast('Sample GST close loaded (invented names/GSTINs/amounts)', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  // ==========================================================================
+  // PHASE 4 UI: Income Tax / TDS desk
+  // ==========================================================================
+  const itState = { list: [], ws: null, tab: 'overview', selectedRecv: null, selectedAis: null };
+  const IT_STATE_LABELS = {
+    matched: ['Matched', 'ok'], matched_with_flags: ['Matched · check flags', 'warn'],
+    short_credit: ['Short credit', 'danger'], missing_credit: ['Missing credit', 'danger'],
+    excess_credit: ['Excess credit', 'warn'],
+    correction_requested: ['Correction requested', 'warn'],
+    correction_acknowledged: ['Correction acknowledged', 'warn'],
+    correction_filed_by_deductor: ['Correction filed by deductor', 'info'],
+    correction_processed: ['Correction processed', 'info'],
+    correction_rejected: ['Correction rejected', 'danger'],
+    corrected_reflected: ['Corrected · reflected', 'ok'], closed: ['Closed', 'ok'],
+    overdue: ['Overdue', 'danger'], due_soon: ['Due soon', 'warn'],
+    pending_deposit: ['Pending deposit', 'info'], deposited: ['Deposited', 'ok'],
+    filed: ['Filed', 'ok'], not_due: ['Not due yet', 'info'], no_rows: ['No rows', 'info'],
+    issued: ['Issued', 'ok'], pending: ['Pending', 'warn'],
+    paid: ['Paid', 'ok'], upcoming: ['Upcoming', 'info'],
+  };
+  function itPill(st) {
+    const [label, kind] = IT_STATE_LABELS[st] || [String(st || '—').replace(/_/g, ' '), 'info'];
+    return pill(label, kind);
+  }
+  const titleCase = (v) => String(v || '—').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+  async function loadIncomeTax() {
+    try {
+      const list = await p2Post('/api/phase4/workspaces', {});
+      itState.list = list.workspaces || [];
+      if (!itState.list.length) { itState.ws = null; renderIncomeTax(); return; }
+      const cur = itState.ws;
+      const pick = (cur && itState.list.find(w => w.client === cur.client && w.fy === cur.fy))
+        || itState.list.find(w => /Sharma/.test(w.client) && w.fy === '2026-27')
+        || itState.list[0];
+      await fetchItWorkspace(pick.client, pick.fy);
+    } catch (err) {
+      showToast(`Couldn't load Income Tax / TDS: ${err.message}`, 'error');
+      itState.ws = null; renderIncomeTax();
+    }
+  }
+
+  async function fetchItWorkspace(client, fy) {
+    const json = await p2Post('/api/phase4/workspace', { client, fy });
+    itState.ws = (json.workspaces || []).find(w => w.client === client && w.fy === fy)
+      || (json.workspaces || [])[0] || null;
+    renderIncomeTax();
+  }
+
+  function renderItSelectors() {
+    const clientSel = document.getElementById('itClientSelect');
+    const fySel = document.getElementById('itFySelect');
+    if (!clientSel || !fySel) return;
+    const clients = [...new Set(itState.list.map(w => w.client))];
+    const curClient = itState.ws ? itState.ws.client : clients[0];
+    clientSel.innerHTML = clients.length
+      ? clients.map(c => `<option value="${escapeHtml(c)}"${c === curClient ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')
+      : '<option value="">No client yet</option>';
+    const fys = itState.list.filter(w => w.client === curClient).map(w => w.fy).sort().reverse();
+    const curFy = itState.ws ? itState.ws.fy : fys[0];
+    fySel.innerHTML = fys.length
+      ? fys.map(f => `<option value="${escapeHtml(f)}"${f === curFy ? ' selected' : ''}>FY ${escapeHtml(f)}</option>`).join('')
+      : '<option value="">—</option>';
+    const meta = document.getElementById('itWsMeta');
+    if (meta) meta.textContent = itState.ws
+      ? `${itState.ws.regime.act} · AY ${itState.ws.assessment_year} · as of ${fmtDate(itState.ws.as_of)}`
+      : '';
+  }
+
+  function renderIncomeTax() {
+    renderItSelectors();
+    const empty = document.getElementById('itEmpty');
+    const body = document.getElementById('itBody');
+    if (!empty || !body) return;
+    if (!itState.ws) { empty.classList.remove('hidden'); body.classList.add('hidden'); return; }
+    empty.classList.add('hidden'); body.classList.remove('hidden');
+    document.querySelectorAll('[data-it-tab]').forEach(t => {
+      const on = t.dataset.itTab === itState.tab;
+      t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    [['Overview', 'overview'], ['Receivables', 'receivables'], ['Ais', 'ais'],
+     ['Payable', 'payable'], ['Advance', 'advance']].forEach(([name, tab]) => {
+      const elx = document.getElementById('itPanel' + name);
+      if (elx) elx.classList.toggle('hidden', tab !== itState.tab);
+    });
+    renderItOverview(); renderItReceivables(); renderItAis(); renderItPayable(); renderItAdvance();
+  }
+
+  function renderItOverview() {
+    const ws = itState.ws; if (!ws) return;
+    const cl = ws.checklist || {}; const s = ws.summary || {};
+    const score = cl.readiness_score ?? 0;
+    document.getElementById('itPanelOverview').innerHTML = `
+      <div class="tb-card">
+        <div class="tb-readiness">
+          <div><div class="tb-score">${escapeHtml(score)}%</div>
+          <div class="text-dim-sm">readiness · ${escapeHtml(ws.client)} · FY ${escapeHtml(ws.fy)} (AY ${escapeHtml(ws.assessment_year)})</div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="Income tax readiness"><div style="width:${Math.max(0, Math.min(100, Number(score) || 0))}%"></div></div>
+          ${statusPill(cl.status || '')}
+        </div>
+        <p class="text-dim-sm">${escapeHtml(ws.regime.act)} · ${escapeHtml(ws.regime.note)}</p>
+        <div class="tb-kpi-row">
+          <div><strong>${inr(s.receivable_at_stake)}</strong><br><span class="text-dim-sm">TDS credit at stake (${s.receivable_open || 0} open)</span></div>
+          <div><strong>${inr(s.payable_shortfall)}</strong><br><span class="text-dim-sm">TDS payable shortfall (${s.payable_overdue || 0} overdue)</span></div>
+          <div><strong>${s.ais_open || 0}</strong><br><span class="text-dim-sm">AIS variances open (${inr(s.ais_variance_abs)})</span></div>
+          <div><strong>${s.advance_next_due ? inr(s.advance_next_due.shortfall) : '—'}</strong><br><span class="text-dim-sm">${s.advance_next_due ? 'Advance tax by ' + fmtDate(s.advance_next_due.due_date) : 'No advance-tax instalment due'}</span></div>
+        </div>
+        ${(cl.blockers || []).length ? `<h3>Blockers</h3><ul class="tb-check-rows">${cl.blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(b)}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
+        ${(cl.warnings || []).length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>FY checklist</h2>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btnItSignoff">${cl.signoff_by ? 'Signed off by ' + escapeHtml(cl.signoff_by) : 'Record human sign-off'}</button></div>
+        <ul class="tb-check-rows">${(cl.items || []).map(i => `
+          <li>${pill(i.done ? 'Done' : (i.blocking ? 'Blocker' : 'Pending'), i.done ? 'ok' : (i.blocking ? 'danger' : 'warn'))}<span class="tb-check-main">${escapeHtml(i.label)}</span></li>`).join('')}
+        </ul>
+        <p class="text-dim-sm">${escapeHtml(ws.disclaimer)}</p>
+      </div>`;
+    const so = document.getElementById('btnItSignoff');
+    if (so && !cl.signoff_by) so.addEventListener('click', async () => {
+      const by = window.prompt('Sign-off name (record only — filing stays human):', '');
+      if (!by) return;
+      try {
+        const json = await p2Post('/api/phase4/action', { action: { kind: 'checklist', client: ws.client, fy: ws.fy, signoff_by: by } });
+        itState.ws = (json.workspaces || [])[0] || ws;
+        renderIncomeTax(); showToast('Sign-off recorded', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  function renderItReceivables() {
+    const ws = itState.ws; if (!ws) return;
+    const rows = ws.receivables || [];
+    const stateSel = document.getElementById('itRecvState');
+    if (stateSel && !stateSel.options.length) {
+      const states = [...new Set(rows.map(r => r.lifecycle))];
+      stateSel.innerHTML = '<option value="">All states</option>' +
+        states.map(st => `<option value="${escapeHtml(st)}">${escapeHtml((IT_STATE_LABELS[st] || [titleCase(st)])[0])}</option>`).join('');
+    }
+    const q = ((document.getElementById('itRecvSearch') || {}).value || '').toLowerCase();
+    const st = stateSel ? stateSel.value : '';
+    const shown = rows.filter(r =>
+      (!st || r.lifecycle === st) &&
+      (!q || `${r.deductor} ${r.deductor_tan || ''}`.toLowerCase().includes(q)));
+    const count = document.getElementById('itRecvCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} · ${inr(shown.reduce((a, r) => a + (r.amount_at_stake || 0), 0))} at stake`;
+    document.getElementById('itRecvBody').innerHTML = shown.map(r => `
+      <tr>
+        <td><strong>${escapeHtml(r.deductor || '—')}</strong><br><span class="text-dim-sm">${escapeHtml(r.deductor_tan || 'No TAN')} · ${escapeHtml(r.section || '')}${r.flags.length ? ' · ' + escapeHtml(r.flags.map(titleCase).join(', ')) : ''}</span></td>
+        <td>${escapeHtml(r.quarter || '—')}</td>
+        <td class="tb-num">${inr(r.books_tds)}</td>
+        <td class="tb-num">${r.credit_26as === null ? '—' : inr(r.credit_26as)}</td>
+        <td class="tb-num">${r.credit_ais === null ? '—' : inr(r.credit_ais)}</td>
+        <td class="tb-num"><strong>${inr(r.amount_at_stake)}</strong></td>
+        <td>${itPill(r.lifecycle)}<br><span class="text-dim-sm">${r.age_days === null ? '' : r.age_days + 'd · ' + escapeHtml(r.age_bucket)}</span></td>
+        <td>${escapeHtml(titleCase(r.correction.status))}${r.correction.follow_up_overdue ? '<br>' + pill('Follow-up overdue', 'danger') : ''}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-it-recv="${escapeHtml(r.id)}" aria-label="Detail for ${escapeHtml(r.deductor || 'deductor')}">Detail</button></td>
+      </tr>`).join('')
+      || '<tr><td colspan="9" style="text-align:center;padding:20px;">No TDS receivable rows match.</td></tr>';
+    document.querySelectorAll('[data-it-recv]').forEach(btn => btn.addEventListener('click', () => {
+      itState.selectedRecv = rows.find(r => r.id === btn.dataset.itRecv) || null;
+      renderItRecvDetail();
+    }));
+    renderItRecvDetail();
+  }
+
+  function renderItRecvDetail() {
+    const box = document.getElementById('itRecvDetail');
+    const r = itState.selectedRecv;
+    if (!box) return;
+    if (!r) { box.innerHTML = '<p class="text-dim-sm">Select Detail on a row for evidence, the correction tracker and a chase draft.</p>'; return; }
+    const ev = r.evidence || {};
+    const corr = r.correction || {};
+    box.innerHTML = `
+      <div class="tb-card" id="itRecvDetailCard">
+        <div class="tb-card-head"><h2>${escapeHtml(r.deductor || 'Deductor')} — ${escapeHtml(r.quarter || '')} FY ${escapeHtml(r.fy)}</h2>${itPill(r.lifecycle)}</div>
+        <p>Books ${inr(r.books_tds)} · Form 26AS ${r.credit_26as === null ? '—' : inr(r.credit_26as)} · AIS ${r.credit_ais === null ? '—' : inr(r.credit_ais)} · Form 16A ${r.form16a_tds === null ? '—' : inr(r.form16a_tds)} · variance ${inr(r.variance)} · contact: ${escapeHtml(r.contact_match.contact || titleCase(r.contact_match.status))}${(r.contact_match.candidates || []).length ? ' (fuzzy: ' + escapeHtml(r.contact_match.candidates.join(', ')) + ' — confirm, never auto-matched)' : ''}</p>
+        <h3>Evidence checklist</h3>
+        <ul class="tb-check-rows">${Object.entries(ev).map(([k, v]) => `<li>${pill(v ? 'Have' : 'Missing', v ? 'ok' : 'warn')}<span class="tb-check-main">${escapeHtml(titleCase(k))}</span></li>`).join('')}</ul>
+        <h3 style="margin-top:12px;">Deductor correction tracker</h3>
+        <p class="text-dim-sm">Type: ${escapeHtml(titleCase(corr.type || '—'))} · requested ${fmtDate(corr.request_date)} · response: ${escapeHtml(corr.response || '—')} · acknowledgement: ${escapeHtml(corr.acknowledgement || '—')} · follow-up ${fmtDate(corr.follow_up_due)}${corr.closure_proof ? ' · closure proof: ' + escapeHtml(corr.closure_proof) : ''}</p>
+        <div class="tb-toolbar">
+          <label class="tb-field"><span>Correction status (manual)</span>
+            <select id="itCorrStatus" aria-label="Correction status">
+              ${['not_requested', 'requested', 'acknowledged', 'filed_by_deductor', 'processed', 'reflected', 'rejected', 'closed'].map(st => `<option value="${st}"${st === corr.status ? ' selected' : ''}>${escapeHtml(titleCase(st))}</option>`).join('')}
+            </select></label>
+          <label class="tb-field"><span>Follow-up due</span><input type="date" id="itCorrFollow" value="${escapeHtml(corr.follow_up_due || '')}" aria-label="Follow-up due date"></label>
+          <label class="tb-field"><span>Closure proof (needed to close)</span><input type="text" id="itCorrProof" value="${escapeHtml(corr.closure_proof || '')}" placeholder="Updated 26AS reference" aria-label="Closure proof"></label>
+          <button type="button" class="btn-secondary" id="btnItCorrSave">Save correction status</button>
+        </div>
+        ${r.chase_draft ? `<h3 style="margin-top:12px;">Chase draft (human sends)</h3>
+        <textarea class="tb-draft" id="itChaseDraft" rows="9" aria-label="Chase draft">${escapeHtml(r.chase_draft)}</textarea>
+        <div class="tb-toolbar"><label><input type="checkbox" id="itChaseApprove"> I reviewed this draft</label>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btnItChaseCopy" disabled>Copy draft</button>
+        <span class="text-dim-sm">Linked to Contacts/Stuck-Money shape; TallyBridge sends nothing.</span></div>` : '<p class="text-dim-sm">No chase needed for this row.</p>'}
+      </div>`;
+    const save = document.getElementById('btnItCorrSave');
+    if (save) save.addEventListener('click', async () => {
+      try {
+        const json = await p2Post('/api/phase4/action', { action: {
+          kind: 'correction', client: itState.ws.client, fy: itState.ws.fy, id: r.id,
+          status: document.getElementById('itCorrStatus').value,
+          follow_up_due: document.getElementById('itCorrFollow').value || null,
+          closure_proof: document.getElementById('itCorrProof').value || null } });
+        itState.ws = (json.workspaces || [])[0] || itState.ws;
+        itState.selectedRecv = (itState.ws.receivables || []).find(x => x.id === r.id) || null;
+        renderIncomeTax(); showToast('Correction status saved (manual tracker — TRACES action stays human)', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    const approve = document.getElementById('itChaseApprove');
+    if (approve) approve.addEventListener('change', () => {
+      document.getElementById('btnItChaseCopy').disabled = !approve.checked;
+    });
+    const copy = document.getElementById('btnItChaseCopy');
+    if (copy) copy.addEventListener('click', () =>
+      copyText(document.getElementById('itChaseDraft').value, 'Chase draft copied'));
+  }
+
+  function renderItAis() {
+    const ws = itState.ws; if (!ws) return;
+    const rows = ws.ais_items || [];
+    const catSel = document.getElementById('itAisCategory');
+    if (catSel && !catSel.options.length) {
+      const cats = [...new Set(rows.map(a => a.category))];
+      catSel.innerHTML = '<option value="">All categories</option>' +
+        cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(titleCase(c))}</option>`).join('');
+    }
+    const q = ((document.getElementById('itAisSearch') || {}).value || '').toLowerCase();
+    const cat = catSel ? catSel.value : '';
+    const shown = rows.filter(a =>
+      (!cat || a.category === cat) &&
+      (!q || `${a.description || ''} ${a.source || ''} ${a.info_code || ''}`.toLowerCase().includes(q)));
+    const count = document.getElementById('itAisCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} AIS items`;
+    document.getElementById('itAisBody').innerHTML = shown.map(a => `
+      <tr>
+        <td><strong>${escapeHtml(a.description || a.info_code || '—')}</strong><br><span class="text-dim-sm">${escapeHtml(a.info_code || '')}</span></td>
+        <td>${escapeHtml(a.source || '—')}</td>
+        <td class="tb-num">${inr(a.ais_amount)}</td>
+        <td class="tb-num">${a.books_amount === null ? '—' : inr(a.books_amount)}</td>
+        <td class="tb-num"><strong>${a.variance === null ? '—' : inr(a.variance)}</strong></td>
+        <td>${pill(titleCase(a.category), a.category === 'correct' ? 'ok' : 'warn')}</td>
+        <td>${escapeHtml(titleCase(a.feedback.status))}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-it-ais="${escapeHtml(a.id)}" aria-label="Feedback detail">Detail</button></td>
+      </tr>`).join('')
+      || '<tr><td colspan="8" style="text-align:center;padding:20px;">No AIS items match.</td></tr>';
+    document.querySelectorAll('[data-it-ais]').forEach(btn => btn.addEventListener('click', () => {
+      itState.selectedAis = rows.find(a => a.id === btn.dataset.itAis) || null;
+      renderItAisDetail();
+    }));
+    renderItAisDetail();
+  }
+
+  function renderItAisDetail() {
+    const box = document.getElementById('itAisDetail');
+    const a = itState.selectedAis;
+    if (!box) return;
+    if (!a) { box.innerHTML = '<p class="text-dim-sm">Select Detail for the feedback draft and evidence pack. AIS is the comprehensive statement; TIS is its category summary; Form 26AS now shows TDS/TCS only.</p>'; return; }
+    box.innerHTML = `
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>${escapeHtml(a.description || 'AIS item')}</h2>${pill(titleCase(a.category), a.category === 'correct' ? 'ok' : 'warn')}</div>
+        <p>AIS ${inr(a.ais_amount)} · books ${a.books_amount === null ? '—' : inr(a.books_amount)} · portal option to confirm: <strong>${escapeHtml(a.portal_option)}</strong></p>
+        <p class="text-dim-sm">Evidence: ${escapeHtml(a.evidence || 'ledger extract / bank statement / return computation')} · feedback status: ${escapeHtml(titleCase(a.feedback.status))}${a.feedback.reference ? ' · ref ' + escapeHtml(a.feedback.reference) : ''}</p>
+        <div class="tb-toolbar">
+          <label class="tb-field"><span>Feedback status (manual)</span>
+            <select id="itAisStatus" aria-label="AIS feedback status">
+              ${['not_started', 'draft', 'submitted_by_human', 'pending_source', 'accepted', 'rejected'].map(st => `<option value="${st}"${st === a.feedback.status ? ' selected' : ''}>${escapeHtml(titleCase(st))}</option>`).join('')}
+            </select></label>
+          <button type="button" class="btn-secondary" id="btnItAisSave">Save feedback status</button>
+          <span class="text-dim-sm">Taxpayer submits on the e-filing portal — never here.</span>
+        </div>
+        ${a.feedback_draft ? `<textarea class="tb-draft" id="itAisDraft" rows="7" aria-label="AIS feedback draft">${escapeHtml(a.feedback_draft)}</textarea>
+        <div class="tb-toolbar"><label><input type="checkbox" id="itAisApprove"> I reviewed this draft</label>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btnItAisCopy" disabled>Copy draft</button></div>` : '<p class="text-dim-sm">Agrees to books — no feedback draft needed.</p>'}
+      </div>`;
+    const save = document.getElementById('btnItAisSave');
+    if (save) save.addEventListener('click', async () => {
+      try {
+        const json = await p2Post('/api/phase4/action', { action: {
+          kind: 'ais_feedback', client: itState.ws.client, fy: itState.ws.fy, id: a.id,
+          status: document.getElementById('itAisStatus').value } });
+        itState.ws = (json.workspaces || [])[0] || itState.ws;
+        itState.selectedAis = (itState.ws.ais_items || []).find(x => x.id === a.id) || null;
+        renderIncomeTax(); showToast('AIS feedback status saved', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    const approve = document.getElementById('itAisApprove');
+    if (approve) approve.addEventListener('change', () => {
+      document.getElementById('btnItAisCopy').disabled = !approve.checked;
+    });
+    const copy = document.getElementById('btnItAisCopy');
+    if (copy) copy.addEventListener('click', () =>
+      copyText(document.getElementById('itAisDraft').value, 'AIS feedback draft copied'));
+  }
+
+  function renderItPayable() {
+    const ws = itState.ws; if (!ws) return;
+    const s = ws.summary || {};
+    document.getElementById('itPanelPayable').innerHTML = `
+      <div class="tb-kpi-row">
+        <div><strong>${inr(s.payable_shortfall)}</strong><br><span class="text-dim-sm">Deposit shortfall</span></div>
+        <div><strong>${s.payable_overdue || 0}</strong><br><span class="text-dim-sm">Overdue deposits</span></div>
+        <div><strong>${inr(s.interest_estimate_total)}</strong><br><span class="text-dim-sm">Interest estimate (screening)</span></div>
+        <div><strong>${inr(s.late_fee_estimate_total)}</strong><br><span class="text-dim-sm">Late-fee estimate (screening)</span></div>
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Deduction register &amp; challan mapping</h2></div>
+        <p class="text-dim-sm">Deposit due 7th of following month (March: 30 Apr non-government; challan-cum-statement cases 30 days from month-end). Interest screening: 1%/month non-deduction, 1.5%/month non-deposit, part month counts (Sec 201(1A) / new-Act 398). Verify on TRACES.</p>
+        <div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table">
+          <caption class="tb-sr">TDS payable ageing by deductee</caption>
+          <thead><tr><th scope="col">Deductee</th><th scope="col">Section</th><th scope="col" class="tb-num">TDS</th><th scope="col">Deducted</th><th scope="col">Deposit due</th><th scope="col" class="tb-num">Challan mapped</th><th scope="col" class="tb-num">Shortfall</th><th scope="col">State</th></tr></thead>
+          <tbody>${(ws.payables || []).map(p => `
+            <tr><td><strong>${escapeHtml(p.deductee || '—')}</strong><br><span class="text-dim-sm">${escapeHtml(p.deductee_pan || 'No PAN')}${p.flags.length ? ' · ' + escapeHtml(p.flags.map(titleCase).join(', ')) : ''}${p.lower_deduction_cert && p.lower_deduction_cert.number ? ' · LDC ' + escapeHtml(p.lower_deduction_cert.number) + ' to ' + fmtDate(p.lower_deduction_cert.valid_to) : ''}</span></td>
+            <td>${escapeHtml(p.section || '—')}<br><span class="text-dim-sm">${escapeHtml(p.quarter || '')}</span></td>
+            <td class="tb-num">${inr(p.tds_amount)}</td><td>${fmtDate(p.deduction_date)}</td>
+            <td>${fmtDate(p.deposit_due_date)}${p.days_overdue ? '<br><span class="text-dim-sm">' + p.days_overdue + 'd overdue</span>' : ''}</td>
+            <td class="tb-num">${inr(p.challan.amount_mapped)}<br><span class="text-dim-sm">${escapeHtml(p.challan.bsr || '')} ${escapeHtml(p.challan.serial || '')} ${fmtDate(p.challan.date)}</span></td>
+            <td class="tb-num"><strong>${inr(p.deposit_shortfall)}</strong>${p.interest_estimate.total ? '<br><span class="text-dim-sm">interest est. ' + inr(p.interest_estimate.total) + '</span>' : ''}</td>
+            <td>${itPill(p.state)}</td></tr>`).join('')
+            || '<tr><td colspan="8" style="text-align:center;padding:20px;">No payable rows.</td></tr>'}
+          </tbody></table></div>
+      </div>
+      <div class="tb-two-col">
+        <div class="tb-card"><div class="tb-card-head"><h2>Quarterly statements</h2></div>
+          <ul class="tb-check-rows">${(ws.statements || []).map(st => `
+            <li>${itPill(st.status)}<span class="tb-check-main">${escapeHtml(st.form_label)} ${escapeHtml(st.quarter)} — due ${fmtDate(st.due_date)}<small>${st.filed_date ? 'Filed ' + fmtDate(st.filed_date) + ' · ' + escapeHtml(st.acknowledgement || '') : st.rows + ' rows'} · tax ${inr(st.tax_in_statement)} · PAN errors ${st.pan_errors}${st.late_fee_estimate.fee ? ' · late-fee est. ' + inr(st.late_fee_estimate.fee) + ' (' + st.late_fee_estimate.days_late + 'd × ₹200, capped)' : ''}</small></span></li>`).join('')}</ul>
+          <p class="text-dim-sm">Due 31 Jul / 31 Oct / 31 Jan / 31 May. Late fee screening Sec 234E / new-Act 427.</p>
+        </div>
+        <div class="tb-card"><div class="tb-card-head"><h2>Certificates (Form 16/16A)</h2></div>
+          <ul class="tb-check-rows">${(ws.certificates || []).map(c => `
+            <li>${itPill(c.status)}<span class="tb-check-main">${escapeHtml(c.form_label)} ${escapeHtml(c.quarter)} — due ${fmtDate(c.due_date)}<small>${c.issued_date ? 'Issued ' + fmtDate(c.issued_date) : 'Not issued yet'}</small></span></li>`).join('') || '<li>No certificates tracked.</li>'}</ul>
+          <p class="text-dim-sm">Form 16A/131 within 15 days of statement due date; Form 16/130 by 15 June after the FY.</p>
+        </div>
+      </div>`;
+  }
+
+  function renderItAdvance() {
+    const ws = itState.ws; if (!ws) return;
+    const adv = ws.advance_tax;
+    if (!adv) {
+      document.getElementById('itPanelAdvance').innerHTML =
+        '<div class="tb-card"><p>No advance-tax inputs yet for this client-FY. Import an advance-tax CSV or add estimated liability + TDS/TCS credit via the API/sample data.</p></div>';
+      return;
+    }
+    document.getElementById('itPanelAdvance').innerHTML = `
+      <div class="tb-kpi-row">
+        <div><strong>${inr(adv.estimated_liability)}</strong><br><span class="text-dim-sm">Estimated liability (input)</span></div>
+        <div><strong>${inr(adv.tds_tcs_credit)}</strong><br><span class="text-dim-sm">TDS/TCS credit (input)</span></div>
+        <div><strong>${inr(adv.net_payable)}</strong><br><span class="text-dim-sm">Net payable${adv.below_threshold ? ' · below ₹10,000 threshold' : ''}</span></div>
+        <div><strong>${inr(adv.paid_total)}</strong><br><span class="text-dim-sm">Paid · balance ${inr(adv.balance)}</span></div>
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Instalment schedule ${adv.presumptive_single_instalment ? '(presumptive — single instalment by 15 Mar)' : '(15% / 45% / 75% / 100%)'}</h2></div>
+        <div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table">
+          <caption class="tb-sr">Advance-tax instalments</caption>
+          <thead><tr><th scope="col">Due</th><th scope="col" class="tb-num">Cumulative %</th><th scope="col" class="tb-num">Required</th><th scope="col" class="tb-num">Paid by due</th><th scope="col" class="tb-num">Shortfall</th><th scope="col">Status</th><th scope="col" class="tb-num">234C est.</th></tr></thead>
+          <tbody>${adv.instalments.map(i => `
+            <tr><td>${fmtDate(i.due_date)}</td><td class="tb-num">${i.cumulative_pct}%</td>
+            <td class="tb-num">${inr(i.required_cumulative)}</td><td class="tb-num">${inr(i.paid_by_due)}</td>
+            <td class="tb-num"><strong>${inr(i.shortfall)}</strong>${i.safe_harbour ? '<br><span class="text-dim-sm">safe harbour ' + i.safe_harbour.pct + '% ' + (i.safe_harbour.met ? 'met' : 'missed') + '</span>' : ''}</td>
+            <td>${itPill(i.status)}</td><td class="tb-num">${i.interest_234c_estimate ? inr(i.interest_234c_estimate) : '—'}</td></tr>`).join('')}
+          </tbody></table></div>
+        <p class="text-dim-sm">Payments: ${(adv.payments || []).map(p => `${fmtDate(p.date)} ${inr(p.amount)}`).join(' · ') || 'none recorded'} ·
+        234C screening total ${inr(adv.interest_234c_estimate)} · 234B ${adv.interest_234b_estimate.applicable ? inr(adv.interest_234b_estimate.interest) : 'not applicable on current inputs'} (new-Act 425/424 for tax year 2026-27).</p>
+        <details class="tb-details"><summary>Assumptions — read before relying on estimates</summary>
+          <ul>${adv.assumptions.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>
+        <h3 style="margin-top:12px;">Client reminder draft (human sends)</h3>
+        <textarea class="tb-draft" id="itAdvDraft" rows="6" aria-label="Advance tax reminder draft">${escapeHtml(adv.reminder_draft || '')}</textarea>
+        <div class="tb-toolbar"><label><input type="checkbox" id="itAdvApprove"> I reviewed this draft</label>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btnItAdvCopy" disabled>Copy draft</button></div>
+      </div>`;
+    const approve = document.getElementById('itAdvApprove');
+    if (approve) approve.addEventListener('change', () => {
+      document.getElementById('btnItAdvCopy').disabled = !approve.checked;
+    });
+    const copy = document.getElementById('btnItAdvCopy');
+    if (copy) copy.addEventListener('click', () =>
+      copyText(document.getElementById('itAdvDraft').value, 'Reminder draft copied'));
+  }
+
+  async function itLoadDemo() {
+    try {
+      const json = await p2Post('/api/phase4/demo', {});
+      const list = await p2Post('/api/phase4/workspaces', {});
+      itState.list = list.workspaces || [];
+      itState.ws = (json.workspaces || []).find(w => /Sharma/.test(w.client) && w.fy === '2026-27')
+        || (json.workspaces || [])[0] || null;
+      itState.selectedRecv = null; itState.selectedAis = null;
+      ['itRecvState', 'itAisCategory'].forEach(id => {
+        const n = document.getElementById(id); if (n) n.innerHTML = '';
+      });
+      renderIncomeTax();
+      showToast('Sample income-tax desk loaded (invented names/PANs/TANs/amounts)', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  function initPhase4Ui() {
+    const bind = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
+    bind('btnItDemo', 'click', itLoadDemo);
+    bind('btnItDemo2', 'click', itLoadDemo);
+    bind('btnItFromImports', 'click', async () => {
+      if (!window.confirm('Build TDS receivable workspaces from TDS books / 26AS / AIS already imported, and store them?')) return;
+      try {
+        const json = await p2Post('/api/phase4/from-phase2', { fy: '2026-27', commit: true });
+        if (!(json.workspaces || []).length) {
+          showToast('Nothing to build yet — import TDS books / 26AS / AIS first (Imports).', 'error');
+          return;
+        }
+        itState.ws = json.workspaces[0];
+        await loadIncomeTax();
+        showToast('Income-tax workspace built from imports. ' + (json.adapter_note || ''), 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('itClientSelect', 'change', async (e) => {
+      const fys = itState.list.filter(w => w.client === e.target.value).map(w => w.fy).sort().reverse();
+      itState.selectedRecv = null; itState.selectedAis = null;
+      try { await fetchItWorkspace(e.target.value, fys[0]); } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('itFySelect', 'change', async (e) => {
+      itState.selectedRecv = null; itState.selectedAis = null;
+      try { await fetchItWorkspace(document.getElementById('itClientSelect').value, e.target.value); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    document.querySelectorAll('[data-it-tab]').forEach(t => t.addEventListener('click', () => {
+      itState.tab = t.dataset.itTab; renderIncomeTax();
+    }));
+    bind('btnItExport', 'click', async () => {
+      if (!itState.ws) { showToast('Load an income-tax workspace first, then export.', 'error'); return; }
+      const what = document.getElementById('itExportWhat').value;
+      try {
+        const json = await p2Post('/api/phase4/export', { what, client: itState.ws.client, fy: itState.ws.fy });
+        const isJson = what === 'json';
+        const blob = new Blob([isJson ? JSON.stringify(json.json, null, 2) : json.csv],
+          { type: isJson ? 'application/json' : 'text/csv' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = json.filename || (isJson ? 'income_tax_pack.json' : 'income_tax_export.csv');
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        showToast(`Exported ${a.download}`, 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('itRecvSearch', 'input', () => renderItReceivables());
+    bind('itRecvState', 'change', () => renderItReceivables());
+    bind('itAisSearch', 'input', () => renderItAis());
+    bind('itAisCategory', 'change', () => renderItAis());
+  }
+
+  // ==========================================================================
+  // PHASE 5 UI: Balance-sheet Close & Audit readiness + Home "wow" hero
+  // API: POST /api/phase5/{demo,workspaces,workspace,action,export}
+  // Nothing is filed or sent; actions only record human decisions.
+  // ==========================================================================
+  const CA_PANELS = [['Overview', 'overview'], ['Trial', 'trial'], ['Schedules', 'schedules'],
+    ['Msme', 'msme'], ['Confirmations', 'confirmations'], ['Allocations', 'allocations'],
+    ['Pbc', 'pbc'], ['Clauses', 'clauses']];
+  const caNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  const caPct = (v) => Math.max(0, Math.min(100, Math.round(caNum(v))));
+  const caArr = (v) => (Array.isArray(v) ? v : []);
+  function caText(v) {
+    if (v === null || v === undefined) return '';
+    if (Array.isArray(v)) return v.map(caText).filter(Boolean).join(', ');
+    if (typeof v === 'object') {
+      return caText(v.label || v.message || v.detail || v.name || v.reason || v.status ||
+        Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '')
+          .map(([k, x]) => `${titleCase(k)}: ${caText(x)}`).join(' · '));
+    }
+    return String(v);
+  }
+  function caScore(ws) {
+    if (!ws) return null;
+    const v = (ws.readiness || {}).score ?? (ws.checklist || {}).readiness_score ?? ws.readiness_score;
+    return (v === null || v === undefined || v === '') ? null : caPct(v);
+  }
+  function caBlocked(ws) {
+    if (!ws) return false;
+    if ((ws.readiness || {}).blocked !== undefined) return Boolean(ws.readiness.blocked);
+    return (ws.checklist || {}).status === 'blocked' || caArr((ws.readiness || {}).blockers).length > 0;
+  }
+  function caAtStake(ws) {
+    const s = (ws && ws.summary) || {};
+    return Math.abs(caNum(s.tb_difference)) + caNum(s.unmapped_amount) + caNum(s.suspense_amount) +
+      caNum(s.msme_disallowance_screening) + caNum(s.confirmations_difference) + caNum(s.allocations_amount);
+  }
+  function caPill(st) {
+    const v = String(st || '').toLowerCase();
+    const kind = /agreed|received|accepted|approved|ready|done|paid|closed|matched|complete|not_applicable|signed|locked/.test(v) ? 'ok'
+      : /overdue|blocked|disput|difference|reject|unmapped|suspense|missing|error|disallow/.test(v) ? 'danger'
+      : /pending|requested|open|no_reply|watch|due|partial|suggested|in_progress|warn/.test(v) ? 'warn' : 'info';
+    return pill(st ? titleCase(st) : '—', kind);
+  }
+  function caFlags(flags) {
+    const list = caArr(flags).map(caText).filter(Boolean);
+    return list.length ? list.map(f => pill(titleCase(f), /overdue|unmapped|suspense|missing|disallow|blocked/.test(f.toLowerCase()) ? 'danger' : 'warn')).join(' ') : '<span class="text-dim-sm">—</span>';
+  }
+  function caLocked() { return Boolean(caState.ws && (caState.ws.lock || {}).locked); }
+  function caDis() { return caLocked() ? ' disabled title="Workspace is locked — reopen it on Overview to record changes"' : ''; }
+  function caOptions(current, defaults, allValues) {
+    const vals = [...new Set([...(allValues || []), ...(defaults || []), current].filter(Boolean).map(String))];
+    return vals.map(v => `<option value="${escapeHtml(v)}"${v === String(current || '') ? ' selected' : ''}>${escapeHtml(titleCase(v))}</option>`).join('');
+  }
+  function caEl() {
+    for (const id of arguments) { const n = document.getElementById(id); if (n) return n; }
+    return null;
+  }
+  function caWsFrom(json, client, fy) {
+    if (!json || typeof json !== 'object') return null;
+    if (json.workspace && typeof json.workspace === 'object') return json.workspace;
+    const list = caArr(json.workspaces);
+    if (list.length) {
+      return list.find(w => (!client || w.client === client) && (!fy || String(w.fy) === String(fy))) || list[0];
+    }
+    return (json.client || json.readiness || json.summary) ? json : null;
+  }
+
+  // ---- Home hero / rings / quick actions ----
+  function homeRing(label, score, sub, suite) {
+    const pct = score === null || score === undefined ? 0 : caPct(score);
+    const shown = score === null || score === undefined ? '—' : `${pct}%`;
+    return `<button type="button" class="tb-ring-wrap" data-goto="${suite}" aria-label="${escapeHtml(label)} readiness ${escapeHtml(shown)}. ${escapeHtml(sub)}">
+      <span class="tb-ring" style="--pct:${pct}" role="img" aria-hidden="true"><span class="tb-ring-value">${escapeHtml(shown)}</span></span>
+      <span class="tb-ring-label">${escapeHtml(label)}</span>
+      <span class="tb-ring-sub">${escapeHtml(sub)}</span></button>`;
+  }
+  function renderHomeQuickActions(subs) {
+    const box = document.getElementById('homeQuickActions');
+    if (!box) return;
+    const s = subs || {};
+    const svg = (paths) => `<span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">${paths}</svg></span>`;
+    const tiles = [
+      ['stuckmoney', 'Stuck-Money', s.stuckmoney || 'Blocked & overdue queue', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>'],
+      ['gstclose', 'GST Close', s.gstclose || 'ITC readiness & Table 4', '<path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/>'],
+      ['incometax', 'Income Tax / TDS', s.incometax || 'Credits, AIS & advance tax', '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/>'],
+      ['closeaudit', 'Balance Sheet / Audit', s.closeaudit || 'Trial balance & schedules', '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/>'],
+      ['exportdesk', 'Export Desk', s.exportdesk || 'Incentives, realization & e-BRC', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/>'],
+      ['importcentre', 'Imports', s.importcentre || 'Bring in client files', '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'],
+      ['bridge', 'Upload documents', s.bridge || 'Statements & invoices to vouchers', '<path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>'],
+    ];
+    box.innerHTML = tiles.map(([suite, label, sub, icon]) =>
+      `<button type="button" class="tb-quick-tile" data-goto="${suite}" aria-label="${escapeHtml(label)}: ${escapeHtml(sub)}">${svg(icon)}<span class="tb-quick-tile-main"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(sub)}</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>`).join('');
+  }
+  function renderHomeWow(ctx) {
+    const c = ctx || {};
+    const s = c.s || {};
+    const ca = c.caPick || null;
+    const ex = c.exPick || null;
+    const it = c.itPick || null;
+    const gst = c.gstPick || null;
+    const caAmt = ca ? caAtStake(ca) : 0;
+    const itAmt = it ? caNum((it.summary || {}).receivable_at_stake) : 0;
+    const exAmt = ex ? caNum((ex.summary || {}).stuck_total) : 0;
+    const heroAmt = c.hasQueue ? caNum(s.total_at_stake) : (caAmt + itAmt + exAmt);
+    const amtEl = document.getElementById('homeHeroAmount');
+    if (amtEl) amtEl.textContent = heroAmt > 0 ? inr(heroAmt) : '₹0';
+    const eyebrow = document.getElementById('homeHeroEyebrow');
+    if (eyebrow) {
+      eyebrow.textContent = c.hasQueue
+        ? `At stake · ${s.open_items || 0} open items · ${(s.clients || []).length} client(s)`
+        : (ca || it || ex) ? 'At stake · across your close desks' : 'Your accounting ecosystem';
+    }
+    const sub = document.getElementById('homeHeroSub');
+    if (sub) {
+      const bits = [];
+      if (c.hasQueue) bits.push(`${inr(s.total_recovered)} recovered so far`);
+      if (ca) bits.push(`Close & Audit screening ${inr(caAmt)} (${ca.client || 'client'} FY ${ca.fy || ''})`);
+      if (it) bits.push(`TDS credit at stake ${inr(itAmt)}`);
+      if (gst) bits.push(`Net ITC ${inr((gst.summary || {}).net_itc_4c)} (${gst.client || 'client'} ${fmtPeriod(gst.period)})`);
+      if (ex) bits.push(`Export stuck ${inr(exAmt)} (${ex.client || 'client'} FY ${ex.fy || ''})`);
+      sub.textContent = bits.length ? bits.join(' · ') + '. Nothing is filed or sent automatically.'
+        : 'Import a client file or load sample data — GST, TDS and balance-sheet close readiness will appear here.';
+    }
+    const rings = document.getElementById('homeRings');
+    if (rings) {
+      rings.innerHTML =
+        homeRing('GST Close', gst ? ((gst.checklist || {}).readiness_score ?? null) : null,
+          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'No close pack yet', 'gstclose') +
+        homeRing('Income Tax / TDS', it ? ((it.checklist || {}).readiness_score ?? null) : null,
+          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'No workspace yet', 'incometax') +
+        homeRing('Balance Sheet', ca ? caScore(ca) : null,
+          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'No close workspace yet', 'closeaudit') +
+        homeRing('Export Desk', ex ? exScore(ex) : null,
+          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'No export workspace yet', 'exportdesk');
+    }
+    renderHomeQuickActions({
+      stuckmoney: c.hasQueue ? `${inr(s.total_at_stake)} · ${s.open_items || 0} open` : 'Blocked & overdue queue',
+      gstclose: gst ? `${(gst.checklist || {}).readiness_score ?? '—'}% ready · ${fmtPeriod(gst.period)}` : 'Monthly ITC close pack',
+      incometax: it ? `${(it.checklist || {}).readiness_score ?? '—'}% ready · ${inr(itAmt)} TDS at stake` : 'Credits, AIS & advance tax',
+      closeaudit: ca ? `${caScore(ca) ?? '—'}% ready · ${inr(caAmt)} screening` : 'Balance-sheet readiness',
+      exportdesk: ex ? `${exScore(ex) ?? '—'}% ready · ${inr(exAmt)} stuck · ${(ex.summary || {}).exceptions_open || 0} exceptions` : 'Incentives, realization & e-BRC',
+    });
+  }
+
+  // ---- Close & Audit (Phase 5) ----
+  async function loadCloseAudit(force) {
+    if (caState.loaded && !force) { renderCloseAudit(); return; }
+    if (caState.loading) return;
+    caState.loading = true;
+    try {
+      const list = await p2Post('/api/phase5/workspaces', {});
+      caState.list = caArr(list.workspaces);
+      caState.loaded = true;
+      if (!caState.list.length) { caState.ws = null; renderCloseAudit(); return; }
+      const cur = caState.ws;
+      const pick = (cur && caState.list.find(w => w.client === cur.client && String(w.fy) === String(cur.fy)))
+        || caState.list.find(w => /Sharma/.test(w.client || ''))
+        || caState.list[0];
+      await fetchCaWorkspace(pick.client, pick.fy);
+    } catch (err) {
+      caState.loaded = true;
+      showToast(`Couldn't load Close & Audit: ${err.message}`, 'error');
+      caState.ws = null; renderCloseAudit();
+    } finally { caState.loading = false; }
+  }
+
+  async function fetchCaWorkspace(client, fy) {
+    const json = await p2Post('/api/phase5/workspace', { client, fy });
+    caState.ws = caWsFrom(json, client, fy);
+    if (caState.ws && !caState.list.some(w => w.client === caState.ws.client && String(w.fy) === String(caState.ws.fy))) {
+      caState.list = [...caState.list, { client: caState.ws.client, fy: caState.ws.fy }];
+    }
+    renderCloseAudit();
+  }
+
+  async function caLoadDemo() {
+    try {
+      const json = await p2Post('/api/phase5/demo', {});
+      const list = await p2Post('/api/phase5/workspaces', {}).catch(() => ({ workspaces: [] }));
+      caState.list = caArr(list.workspaces);
+      caState.loaded = true;
+      caState.ws = caWsFrom(json) || (caState.list.length ? caWsFrom(list) : null);
+      caState.selectedConf = null; caState.confSearch = ''; caState.confState = '';
+      if (caState.ws && caState.list.length &&
+          !caState.list.some(w => w.client === caState.ws.client && String(w.fy) === String(caState.ws.fy))) {
+        caState.list = [...caState.list, { client: caState.ws.client, fy: caState.ws.fy }];
+      }
+      if (!caState.ws && caState.list.length) await fetchCaWorkspace(caState.list[0].client, caState.list[0].fy);
+      else renderCloseAudit();
+      showToast('Sample close & audit workspace loaded (invented names and amounts)', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  async function caAction(action, okMsg) {
+    const ws = caState.ws;
+    if (!ws) { showToast('Load a close workspace first.', 'error'); return; }
+    try {
+      const json = await p2Post('/api/phase5/action', {
+        action: { client: ws.client, fy: ws.fy, ...action },
+      });
+      const next = caWsFrom(json, ws.client, ws.fy);
+      if (next) { caState.ws = next; renderCloseAudit(); }
+      else await fetchCaWorkspace(ws.client, ws.fy);
+      showToast(okMsg || 'Recorded', 'success');
+    } catch (err) { showToast(err.message, 'error'); renderCloseAudit(); }
+  }
+
+  async function caExport() {
+    const ws = caState.ws;
+    if (!ws) { showToast('Load a close workspace first, then export.', 'error'); return; }
+    const sel = caEl('caExportWhat', 'closeAuditExportWhat');
+    const what = (sel && sel.value) || 'close_pack_json';
+    try {
+      const json = await p2Post('/api/phase5/export', { what, client: ws.client, fy: ws.fy });
+      const content = json.content !== undefined ? json.content
+        : (json.csv !== undefined ? json.csv : JSON.stringify(json.json || json, null, 2));
+      const blob = new Blob([typeof content === 'string' ? content : JSON.stringify(content, null, 2)],
+        { type: json.content_type || 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = json.filename || 'close_audit_export';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      showToast(`Exported ${a.download}`, 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  function renderCaSelectors() {
+    const clientSel = caEl('caClientSelect', 'closeAuditClientSelect');
+    const fySel = caEl('caFySelect', 'closeAuditFySelect');
+    const clients = [...new Set(caState.list.map(w => w.client).filter(Boolean))];
+    const curClient = caState.ws ? caState.ws.client : clients[0];
+    if (clientSel) {
+      clientSel.innerHTML = clients.length
+        ? clients.map(c => `<option value="${escapeHtml(c)}"${c === curClient ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')
+        : '<option value="">No client yet</option>';
+    }
+    const fys = [...new Set(caState.list.filter(w => w.client === curClient).map(w => String(w.fy)).filter(Boolean))].sort().reverse();
+    const curFy = caState.ws ? String(caState.ws.fy) : fys[0];
+    if (fySel) {
+      fySel.innerHTML = fys.length
+        ? fys.map(f => `<option value="${escapeHtml(f)}"${f === curFy ? ' selected' : ''}>FY ${escapeHtml(f)}</option>`).join('')
+        : '<option value="">—</option>';
+    }
+    const meta = caEl('caWsMeta', 'closeAuditWsMeta');
+    if (meta) {
+      const ws = caState.ws;
+      meta.textContent = ws
+        ? [titleCase(String(ws.entity_type || '').replace(/_/g, ' ')), ws.fy_label || (ws.fy ? `FY ${ws.fy}` : ''),
+           ws.regime && typeof ws.regime === 'object'
+             ? `${ws.regime.act || ''} · ${ws.regime.audit_form || ''} · MSME Sec ${ws.regime.msme_section || ''}` : caText(ws.regime),
+           ws.as_of ? `as of ${fmtDate(ws.as_of)}` : '', caLocked() ? 'LOCKED' : ''].filter(Boolean).join(' · ')
+        : '';
+    }
+    const expSel = caEl('caExportWhat', 'closeAuditExportWhat');
+    if (expSel && !expSel.options.length) {
+      expSel.innerHTML = '<option value="close_pack_json">Close pack (JSON)</option>';
+    }
+  }
+
+  function caNormTab(tab) {
+    const t = String(tab || 'overview').toLowerCase().replace(/[^a-z]/g, '');
+    const alias = { trialbalance: 'trial', tb: 'trial', msme43bh: 'msme', confirmation: 'confirmations',
+      allocation: 'allocations', clause: 'clauses', schedule: 'schedules' };
+    const norm = alias[t] || t;
+    return CA_PANELS.some(([, k]) => k === norm) ? norm : 'overview';
+  }
+
+  function renderCloseAudit() {
+    renderCaSelectors();
+    const empty = caEl('caEmpty', 'closeAuditEmpty');
+    const body = caEl('caBody', 'closeAuditBody');
+    if (!caState.ws) {
+      if (empty) empty.classList.remove('hidden');
+      if (body) body.classList.add('hidden');
+      CA_PANELS.forEach(([name]) => {
+        const p = document.getElementById('caPanel' + name);
+        if (p && !body) p.innerHTML = '';
+      });
+      return;
+    }
+    if (empty) empty.classList.add('hidden');
+    if (body) body.classList.remove('hidden');
+    caState.tab = caNormTab(caState.tab);
+    document.querySelectorAll('[data-ca-tab]').forEach(t => {
+      const on = caNormTab(t.dataset.caTab) === caState.tab;
+      t.classList.toggle('active', on); t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    CA_PANELS.forEach(([name, tab]) => {
+      const p = document.getElementById('caPanel' + name);
+      if (p) p.classList.toggle('hidden', tab !== caState.tab);
+    });
+    renderCaOverview(); renderCaTrial(); renderCaSchedules(); renderCaMsme();
+    renderCaConfirmations(); renderCaAllocations(); renderCaPbc(); renderCaClauses();
+  }
+
+  function caPerson(v) {
+    if (!v) return '';
+    if (typeof v === 'string') return v;
+    return [v.name || v.by || v.signoff_by, v.date || v.signed_at ? fmtDate(v.date || v.signed_at) : '']
+      .filter(Boolean).join(' · ');
+  }
+
+  function renderCaOverview() {
+    const panel = document.getElementById('caPanelOverview');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const r = ws.readiness || {};
+    const s = ws.summary || {};
+    const score = caScore(ws) ?? 0;
+    const checklist = caArr(r.checklist || (ws.checklist || {}).items);
+    const blockers = caArr(r.blockers || (ws.checklist || {}).blockers);
+    const warnings = caArr(r.warnings || (ws.checklist || {}).warnings);
+    const signoff = ws.signoff || {};
+    const lock = ws.lock || {};
+    const trail = caArr(ws.audit_trail);
+    const kpi = (val, label) => `<div><strong>${escapeHtml(val)}</strong><br><span class="text-dim-sm">${escapeHtml(label)}</span></div>`;
+    panel.innerHTML = `
+      <div class="tb-card">
+        <div class="tb-readiness">
+          <span class="tb-ring" style="--pct:${score}" role="img" aria-label="Balance-sheet readiness ${score}%"><span class="tb-ring-value">${score}%</span></span>
+          <div><div class="tb-score">${score}%</div>
+          <div class="text-dim-sm">balance-sheet readiness · ${escapeHtml(ws.client || '')} · ${escapeHtml(ws.fy_label || ('FY ' + (ws.fy || '')))}${ws.entity_type ? ' · ' + escapeHtml(ws.entity_type) : ''}</div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${score}" aria-valuemin="0" aria-valuemax="100" aria-label="Close readiness"><div style="width:${score}%"></div></div>
+          ${caBlocked(ws) ? pill('Blocked', 'danger') : pill('Not blocked', 'ok')}
+          ${lock.locked ? pill('Locked', 'info') : ''}
+        </div>
+        <div class="tb-kpi-row">
+          ${kpi(inr(s.tb_difference), 'Trial-balance difference')}
+          ${kpi(`${s.unmapped_count || 0} · ${inr(s.unmapped_amount)}`, 'Unmapped ledgers')}
+          ${kpi(inr(s.suspense_amount), 'In suspense')}
+          ${kpi(inr(s.msme_disallowance_screening), `MSME 43B(h) screening (${inr(s.msme_overdue_amount)} overdue)`)}
+          ${kpi(`${s.confirmations_open || 0} · ${inr(s.confirmations_difference)}`, 'Confirmations open · difference')}
+          ${kpi(`${s.allocations_open || 0} · ${inr(s.allocations_amount)}`, 'Allocations open')}
+          ${kpi(`${s.pbc_open || 0} (${s.pbc_overdue || 0} overdue)`, 'PBC items open')}
+          ${kpi(`${s.schedules_ready || 0}/${s.schedules_total || 0}`, 'Schedules ready')}
+        </div>
+        ${blockers.length ? `<h3>Blockers</h3><ul class="tb-check-rows">${blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(caText(b))}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
+        ${warnings.length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(caText(w))}</span></li>`).join('')}</ul>` : ''}
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Close checklist</h2><span class="tb-count">${checklist.filter(i => i.done).length} of ${checklist.length} done</span></div>
+        <ul class="tb-check-rows">${checklist.map(i => `
+          <li>${pill(i.done ? 'Done' : 'Pending', i.done ? 'ok' : 'warn')}
+            <span class="tb-check-main"><label><input type="checkbox" data-ca-check="${escapeHtml(i.key || '')}"${i.done ? ' checked' : ''}${caDis()}> ${escapeHtml(i.label || i.key || '')}</label>
+            <small>${[i.area ? titleCase(i.area) : '', i.owner || '', i.due_date ? 'due ' + fmtDate(i.due_date) : ''].filter(Boolean).map(escapeHtml).join(' · ')}</small></span></li>`).join('')
+          || '<li>No checklist items.</li>'}</ul>
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Sign-off &amp; lock</h2>${lock.locked ? pill('Locked', 'info') : pill('Open', 'warn')}</div>
+        ${['preparer', 'reviewer'].map(role => `
+          <div class="tb-toolbar">
+            <span><strong>${titleCase(role)}:</strong> ${escapeHtml(caPerson(signoff[role]) || 'not signed off')}</span>
+            <label class="tb-field"><span>${titleCase(role)} name</span>
+              <input type="text" id="caSignoff${titleCase(role)}Name" placeholder="Name (record only)" aria-label="${titleCase(role)} sign-off name"${caDis()}></label>
+            <button type="button" class="btn-secondary tb-btn-sm" data-ca-signoff="${role}"${caDis()}>Record ${role} sign-off</button>
+          </div>`).join('')}
+        ${lock.locked
+          ? `<p class="text-dim-sm">Locked${lock.reason ? ': ' + escapeHtml(caText(lock.reason)) : ''}. Reopening needs a reason and is audit-trailed.</p>
+             <div class="tb-toolbar">
+               <label class="tb-field"><span>Reopen reason</span><input type="text" id="caReopenReason" placeholder="Why is this being reopened?" aria-label="Reopen reason"></label>
+               <button type="button" class="btn-secondary" id="btnCaReopen">Reopen workspace</button>
+             </div>`
+          : `<div class="tb-toolbar"><button type="button" class="btn-secondary" id="btnCaLock">Lock workspace</button>
+             <span class="text-dim-sm">Locking freezes recorded decisions until a reasoned reopen.</span></div>`}
+        ${ws.disclaimer ? `<p class="text-dim-sm">${escapeHtml(ws.disclaimer)}</p>` : ''}
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Audit trail</h2><span class="tb-count">${trail.length} entr${trail.length === 1 ? 'y' : 'ies'}</span></div>
+        <ul class="tb-check-rows">${[...trail].reverse().map(e => `
+          <li>${pill(titleCase(e.action || 'action'), 'info')}<span class="tb-check-main">${escapeHtml(caText(e.detail))}
+            <small>${escapeHtml(e.ts ? fmtDate(e.ts) + (String(e.ts).includes('T') ? ' ' + String(e.ts).slice(11, 16) : '') : '')}</small></span></li>`).join('')
+          || '<li>No actions recorded yet.</li>'}</ul>
+      </div>`;
+    panel.querySelectorAll('[data-ca-check]').forEach(box => box.addEventListener('change', () =>
+      caAction({ type: 'checklist_toggle', key: box.dataset.caCheck, done: box.checked }, 'Checklist updated')));
+    panel.querySelectorAll('[data-ca-signoff]').forEach(btn => btn.addEventListener('click', () => {
+      const role = btn.dataset.caSignoff;
+      const input = document.getElementById('caSignoff' + titleCase(role) + 'Name');
+      const name = input ? input.value.trim() : '';
+      if (!name) { showToast(`Enter the ${role} name first.`, 'error'); if (input) input.focus(); return; }
+      caAction({ type: 'signoff', role, name }, `${titleCase(role)} sign-off recorded`);
+    }));
+    const lockBtn = document.getElementById('btnCaLock');
+    if (lockBtn) lockBtn.addEventListener('click', () => {
+      if (window.confirm('Lock this close workspace? Decisions freeze until a reasoned reopen.')) {
+        caAction({ type: 'lock' }, 'Workspace locked');
+      }
+    });
+    const reopenBtn = document.getElementById('btnCaReopen');
+    if (reopenBtn) reopenBtn.addEventListener('click', () => {
+      const input = document.getElementById('caReopenReason');
+      const reason = input ? input.value.trim() : '';
+      if (!reason) { showToast('Enter a reopen reason first.', 'error'); if (input) input.focus(); return; }
+      caAction({ type: 'reopen', reason }, 'Workspace reopened');
+    });
+  }
+
+  function renderCaTrial() {
+    const panel = document.getElementById('caPanelTrial');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const tb = ws.trial_balance || {};
+    const rows = caArr(tb.rows);
+    const totals = tb.totals || {};
+    const schedTotals = Array.isArray(tb.schedule_totals)
+      ? tb.schedule_totals.map(x => [x.label || x.schedule || x.key || '—', x])
+      : Object.entries(tb.schedule_totals || {}).map(([k, v]) =>
+          [k, (v && typeof v === 'object') ? v : { amount: v }]);
+    const varPct = (v) => (v === null || v === undefined || v === '') ? '—'
+      : `${caNum(v) > 0 ? '+' : ''}${caNum(v).toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`;
+    panel.innerHTML = `
+      <div class="tb-card">
+        <div class="tb-kpi-row">
+          <div><strong>${inr(totals.debit)}</strong><br><span class="text-dim-sm">Total debit</span></div>
+          <div><strong>${inr(totals.credit)}</strong><br><span class="text-dim-sm">Total credit</span></div>
+          <div><strong>${inr(totals.difference ?? (ws.summary || {}).tb_difference)}</strong><br><span class="text-dim-sm">Difference (must be ₹0)</span></div>
+          <div><strong>${rows.length}</strong><br><span class="text-dim-sm">Ledgers · ${(ws.summary || {}).unmapped_count || 0} unmapped</span></div>
+        </div>
+        ${schedTotals.length ? `<h3>Schedule totals</h3><div class="tb-kpi-row">${schedTotals.map(([label, v]) =>
+          `<div><strong>${inr(v.amount ?? ((caNum(v.debit) - caNum(v.credit)) || v.total))}</strong><br><span class="text-dim-sm">${escapeHtml(titleCase(label))}${v.debit !== undefined || v.credit !== undefined ? ` · Dr ${inr(v.debit)} / Cr ${inr(v.credit)}` : ''}</span></div>`).join('')}</div>` : ''}
+      </div>
+      <div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+        <caption class="tb-sr">Trial balance with mapping, prior-year variance and flags</caption>
+        <thead><tr><th scope="col">Ledger</th><th scope="col">Group / Schedule</th><th scope="col" class="tb-num">Debit</th><th scope="col" class="tb-num">Credit</th><th scope="col" class="tb-num">Prior Dr / Cr</th><th scope="col" class="tb-num">Variance</th><th scope="col">Age</th><th scope="col">Flags</th></tr></thead>
+        <tbody>${rows.map(r => `<tr>
+          <td><strong>${escapeHtml(r.ledger || '—')}</strong></td>
+          <td>${escapeHtml(r.group || '—')}<br><span class="text-dim-sm">${r.mapped_schedule ? escapeHtml(titleCase(r.mapped_schedule)) : pill('Unmapped', 'danger')}</span></td>
+          <td class="tb-num">${caNum(r.debit) ? inr(r.debit) : '—'}</td>
+          <td class="tb-num">${caNum(r.credit) ? inr(r.credit) : '—'}</td>
+          <td class="tb-num">${inr(r.prior_debit)} / ${inr(r.prior_credit)}</td>
+          <td class="tb-num">${varPct(r.variance_pct)}</td>
+          <td>${r.age_days === null || r.age_days === undefined ? '—' : `${caNum(r.age_days)}d`}</td>
+          <td>${caFlags(r.flags)}</td></tr>`).join('')
+          || '<tr><td colspan="8" style="text-align:center;padding:20px;">No trial-balance rows.</td></tr>'}</tbody>
+        <tfoot><tr><td colspan="2"><strong>Totals</strong></td><td class="tb-num"><strong>${inr(totals.debit)}</strong></td><td class="tb-num"><strong>${inr(totals.credit)}</strong></td><td colspan="4"><span class="text-dim-sm">Difference ${inr(totals.difference ?? (ws.summary || {}).tb_difference)}</span></td></tr></tfoot>
+      </table></div></div>`;
+  }
+
+  function renderCaSchedules() {
+    const panel = document.getElementById('caPanelSchedules');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const schedules = caArr(ws.schedules);
+    caState._evidence = [];
+    panel.innerHTML = schedules.length ? `<div class="tb-kpi-grid">${schedules.map(sc => {
+      const pct = caPct(sc.readiness_pct);
+      const ev = caArr(sc.evidence);
+      return `<div class="tb-card">
+        <div class="tb-card-head"><h2>${escapeHtml(sc.label || titleCase(sc.key || 'Schedule'))}</h2>${pct >= 100 ? pill('Ready', 'ok') : pill(`${pct}%`, pct >= 60 ? 'warn' : 'danger')}</div>
+        <p><strong>${inr(sc.amount)}</strong> <span class="text-dim-sm">· evidence ${sc.evidence_have ?? ev.filter(e => e.have).length}/${sc.evidence_total ?? ev.length}</span></p>
+        <div class="tb-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(sc.label || 'Schedule')} readiness"><div style="width:${pct}%"></div></div>
+        <ul class="tb-check-rows">${ev.map(e => {
+          const idx = caState._evidence.push({ schedule_key: sc.key, label: e.label }) - 1;
+          return `<li>${pill(e.have ? 'Have' : 'Missing', e.have ? 'ok' : 'warn')}
+            <span class="tb-check-main"><label><input type="checkbox" data-ca-ev="${idx}"${e.have ? ' checked' : ''}${caDis()}> ${escapeHtml(e.label || '')}</label></span></li>`;
+        }).join('') || '<li>No evidence items listed.</li>'}</ul>
+        ${sc.note ? `<p class="text-dim-sm">${escapeHtml(caText(sc.note))}</p>` : ''}
+      </div>`;
+    }).join('')}</div>`
+      : '<div class="tb-card"><p>No schedules yet for this workspace.</p></div>';
+    panel.querySelectorAll('[data-ca-ev]').forEach(box => box.addEventListener('change', () => {
+      const ref = caState._evidence[Number(box.dataset.caEv)] || {};
+      caAction({ type: 'schedule_evidence', schedule_key: ref.schedule_key, label: ref.label, have: box.checked },
+        'Evidence updated');
+    }));
+  }
+
+  function renderCaMsme() {
+    const panel = document.getElementById('caPanelMsme');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const msme = ws.msme || {};
+    const rows = caArr(msme.rows);
+    const t = msme.totals || {};
+    panel.innerHTML = `
+      <div class="tb-card">
+        <div class="tb-kpi-row">
+          <div><strong>${inr(t.disallowance_screening ?? (ws.summary || {}).msme_disallowance_screening)}</strong><br><span class="text-dim-sm">43B(h) disallowance screening</span></div>
+          <div><strong>${inr(t.overdue_amount ?? (ws.summary || {}).msme_overdue_amount)}</strong><br><span class="text-dim-sm">Overdue to MSME vendors</span></div>
+          <div><strong>${rows.length}</strong><br><span class="text-dim-sm">Vendor rows tracked</span></div>
+        </div>
+        <p class="text-dim-sm">Screening only — 43B(h) disallowance depends on the vendor's Udyam category, agreed terms (15/45 days) and actual payment date. Verify before computing taxable income; nothing is filed automatically.</p>
+      </div>
+      <div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+        <caption class="tb-sr">MSME payables and section 43B(h) screening</caption>
+        <thead><tr><th scope="col">Vendor</th><th scope="col">Category / Udyam</th><th scope="col" class="tb-num">Amount</th><th scope="col">Due</th><th scope="col">State</th><th scope="col" class="tb-num">Disallowance screening</th><th scope="col">Paid</th><th scope="col">Flags</th></tr></thead>
+        <tbody>${rows.map(r => `<tr>
+          <td><strong>${escapeHtml(r.vendor || '—')}</strong></td>
+          <td>${escapeHtml(titleCase(r.category || '—'))}<br><span class="text-dim-sm">${escapeHtml(r.udyam || 'No Udyam on record')}</span></td>
+          <td class="tb-num">${inr(r.amount)}</td>
+          <td>${fmtDate(r.due_date)}${caNum(r.days_overdue) > 0 ? `<br><span class="text-dim-sm">${caNum(r.days_overdue)}d overdue</span>` : ''}</td>
+          <td>${caPill(r.state)}</td>
+          <td class="tb-num">${caNum(r.disallowance_screening) ? `<strong>${inr(r.disallowance_screening)}</strong>` : '—'}</td>
+          <td>${r.paid_date ? fmtDate(r.paid_date) : '<span class="text-dim-sm">Unpaid</span>'}</td>
+          <td>${caFlags(r.flags)}</td></tr>`).join('')
+          || '<tr><td colspan="8" style="text-align:center;padding:20px;">No MSME vendor rows.</td></tr>'}</tbody>
+      </table></div></div>`;
+  }
+
+  function caConfKey(r) { return `${r.party || ''}|${r.type || ''}`; }
+  function renderCaConfirmations() {
+    const panel = document.getElementById('caPanelConfirmations');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const searchEl = document.getElementById('caConfSearch');
+    if (searchEl && !searchEl.dataset.caBound) {
+      searchEl.dataset.caBound = '1';
+      searchEl.addEventListener('input', (e) => { caState.confSearch = e.target.value; renderCaConfTable(); });
+      const stEl = document.getElementById('caConfState');
+      if (stEl) stEl.addEventListener('change', (e) => { caState.confState = e.target.value; renderCaConfTable(); });
+    }
+    if (!searchEl) {
+      panel.innerHTML = `
+        <div class="tb-toolbar" role="search">
+          <label class="tb-field"><span>Search</span><input type="search" id="caConfSearch" placeholder="Party, type, contact…" aria-label="Search confirmations" value="${escapeHtml(caState.confSearch)}"></label>
+          <label class="tb-field"><span>State</span><select id="caConfState" aria-label="Filter confirmations by state"></select></label>
+          <span class="tb-count" id="caConfCount" aria-live="polite"></span>
+        </div>
+        <div id="caConfTableWrap"></div>
+        <div id="caConfDetail"></div>`;
+      document.getElementById('caConfSearch').addEventListener('input', (e) => {
+        caState.confSearch = e.target.value; renderCaConfTable();
+      });
+      document.getElementById('caConfState').addEventListener('change', (e) => {
+        caState.confState = e.target.value; renderCaConfTable();
+      });
+    }
+    const rows = caArr((ws.confirmations || {}).rows);
+    const stateSel = document.getElementById('caConfState');
+    const states = [...new Set(rows.map(r => r.state || r.status).filter(Boolean).map(String))];
+    stateSel.innerHTML = '<option value="">All states</option>' +
+      states.map(st => `<option value="${escapeHtml(st)}"${st === caState.confState ? ' selected' : ''}>${escapeHtml(titleCase(st))}</option>`).join('');
+    renderCaConfTable();
+  }
+  function renderCaConfTable() {
+    const wrap = document.getElementById('caConfTableWrap');
+    const tbody = document.getElementById('caConfBody');
+    const ws = caState.ws;
+    if ((!wrap && !tbody) || !ws) return;
+    const conf = ws.confirmations || {};
+    const rows = caArr(conf.rows);
+    const q = String(caState.confSearch || '').toLowerCase();
+    const shown = rows.filter(r =>
+      (!caState.confState || String(r.state || r.status || '') === caState.confState) &&
+      (!q || `${r.party || ''} ${r.type || ''} ${caText(r.contact)}`.toLowerCase().includes(q)));
+    const count = document.getElementById('caConfCount');
+    if (count) {
+      const sum = conf.summary || {};
+      count.textContent = `${shown.length} of ${rows.length} · ${sum.open ?? (ws.summary || {}).confirmations_open ?? 0} open · difference ${inr(sum.difference ?? (ws.summary || {}).confirmations_difference)}`;
+    }
+    const rowHtml = (r) => `<tr>
+        <td><strong>${escapeHtml(r.party || '—')}</strong><br><span class="text-dim-sm">${escapeHtml(titleCase(r.type || ''))}${r.contact ? ' · ' + escapeHtml(caText(r.contact)) : ''}</span></td>
+        <td class="tb-num">${inr(r.balance)}</td>
+        <td>${r.confirmed_balance === null || r.confirmed_balance === undefined ? '<span class="text-dim-sm">Not received</span>' : inr(r.confirmed_balance)}${caNum(r.difference) ? `<br><span class="text-dim-sm">diff <strong>${inr(r.difference)}</strong></span>` : ''}</td>
+        <td>${caPill(r.state)}${r.status && r.status !== r.state ? '<br>' + caPill(r.status) : ''}</td>
+        <td>${r.age_days === null || r.age_days === undefined ? '—' : `${caNum(r.age_days)}d`}</td>
+        <td><button type="button" class="btn-secondary tb-btn-sm" data-ca-conf="${escapeHtml(caConfKey(r))}" aria-label="Detail for ${escapeHtml(r.party || 'party')}">Detail</button></td></tr>`;
+    const emptyRow = '<tr><td colspan="6" style="text-align:center;padding:20px;">No confirmations match this search/filter.</td></tr>';
+    if (tbody) {
+      tbody.innerHTML = shown.map(rowHtml).join('') || emptyRow;
+    } else {
+      wrap.innerHTML = `<div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+      <caption class="tb-sr">External confirmations — select Detail for the draft letter and status</caption>
+      <thead><tr><th scope="col">Party / Ledger</th><th scope="col" class="tb-num">Balance</th><th scope="col">Confirmation</th><th scope="col">State</th><th scope="col">Age / Due</th><th scope="col"><span class="tb-sr">Detail</span></th></tr></thead>
+      <tbody>${shown.map(rowHtml).join('') || emptyRow}</tbody>
+    </table></div></div>`;
+    }
+    const confRoot = tbody || wrap;
+    confRoot.querySelectorAll('[data-ca-conf]').forEach(btn => btn.addEventListener('click', () => {
+      caState.selectedConf = btn.dataset.caConf;
+      renderCaConfDetail();
+      const d = document.getElementById('caConfDetail');
+      if (d) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }));
+    renderCaConfDetail();
+  }
+  function renderCaConfDetail() {
+    const box = document.getElementById('caConfDetail');
+    const ws = caState.ws;
+    if (!box || !ws) return;
+    const rows = caArr((ws.confirmations || {}).rows);
+    const r = rows.find(x => caConfKey(x) === caState.selectedConf) || null;
+    if (!r) {
+      box.innerHTML = '<p class="text-dim-sm">Select Detail on a row for the draft confirmation letter, status and resolution.</p>';
+      return;
+    }
+    const statuses = [...new Set(rows.map(x => x.status).filter(Boolean).map(String))];
+    box.innerHTML = `
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>${escapeHtml(r.party || 'Party')} — ${escapeHtml(titleCase(r.type || 'confirmation'))}</h2>${caPill(r.state)}</div>
+        <p>Books ${inr(r.balance)} · confirmed ${r.confirmed_balance === null || r.confirmed_balance === undefined ? 'not received' : inr(r.confirmed_balance)} · difference ${inr(r.difference)}${r.contact ? ' · contact: ' + escapeHtml(caText(r.contact)) : ''}</p>
+        ${r.draft ? `<h3>Draft confirmation letter (human sends)</h3>
+          <textarea class="tb-draft" id="caConfDraft" rows="10" aria-label="Draft confirmation letter">${escapeHtml(r.draft)}</textarea>
+          <div class="tb-toolbar"><label><input type="checkbox" id="caConfApprove"> I reviewed this draft</label>
+          <button type="button" class="btn-secondary tb-btn-sm" id="btnCaConfCopy" disabled>Copy draft</button>
+          <span class="text-dim-sm">TallyBridge sends nothing.</span></div>`
+          : '<p class="text-dim-sm">No draft letter for this row.</p>'}
+        <div class="tb-toolbar">
+          <label class="tb-field"><span>Status (manual)</span>
+            <select id="caConfStatus" aria-label="Confirmation status"${caDis()}>
+              ${caOptions(r.status, ['open', 'requested', 'received', 'agreed', 'difference', 'disputed', 'no_reply', 'alternative_procedure', 'closed'], statuses)}
+            </select></label>
+          <label class="tb-field"><span>Resolution</span><input type="text" id="caConfResolution" value="${escapeHtml(r.resolution || '')}" placeholder="How was the difference resolved?" aria-label="Resolution"${caDis()}></label>
+          <label class="tb-field"><span>Alternative procedure</span><input type="text" id="caConfAlt" value="${escapeHtml(r.alternative_procedure || '')}" placeholder="e.g. subsequent receipts tested" aria-label="Alternative procedure"${caDis()}></label>
+          <button type="button" class="btn-secondary" id="btnCaConfSave"${caDis()}>Save status</button>
+        </div>
+      </div>`;
+    const approve = document.getElementById('caConfApprove');
+    const copy = document.getElementById('btnCaConfCopy');
+    if (approve && copy) approve.addEventListener('change', () => { copy.disabled = !approve.checked; });
+    if (copy) copy.addEventListener('click', () =>
+      copyText(document.getElementById('caConfDraft').value, 'Confirmation draft copied'));
+    const save = document.getElementById('btnCaConfSave');
+    if (save) save.addEventListener('click', () => caAction({
+      type: 'confirmation_status', party: r.party, confirmation_type: r.type, party_type: r.type,
+      status: document.getElementById('caConfStatus').value,
+      resolution: document.getElementById('caConfResolution').value.trim(),
+      alternative_procedure: document.getElementById('caConfAlt').value.trim(),
+    }, 'Confirmation status recorded'));
+  }
+
+  function renderCaAllocations() {
+    const panel = document.getElementById('caPanelAllocations');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const alloc = ws.allocations || {};
+    const rows = caArr(alloc.rows);
+    const sum = alloc.summary || {};
+    caState._alloc = [];
+    panel.innerHTML = `
+      <div class="tb-card"><div class="tb-kpi-row">
+        <div><strong>${sum.open ?? (ws.summary || {}).allocations_open ?? rows.length}</strong><br><span class="text-dim-sm">Unallocated items open</span></div>
+        <div><strong>${inr(sum.amount ?? (ws.summary || {}).allocations_amount)}</strong><br><span class="text-dim-sm">Amount awaiting allocation</span></div>
+      </div><p class="text-dim-sm">Suggestions are never auto-posted — approve or reject each match; the decision is audit-trailed.</p></div>
+      ${rows.map(r => {
+        const decided = /approved|rejected|allocated|closed|done/i.test(String(r.status || ''));
+        return `<div class="tb-card">
+          <div class="tb-card-head"><h2>${escapeHtml(r.party || 'Party')} · ${inr(r.amount)}</h2>${caPill(r.status || 'open')}</div>
+          <p class="text-dim-sm">${escapeHtml(titleCase(r.type || ''))} · ${fmtDate(r.date)}${r.reference ? ' · ref ' + escapeHtml(r.reference) : ''}</p>
+          ${caArr(r.suggestions).length ? `<ul class="tb-check-rows">${caArr(r.suggestions).map(sg => {
+            const idx = caState._alloc.push({ id: r.id, bill: sg.bill }) - 1;
+            const conf = sg.confidence === null || sg.confidence === undefined ? null
+              : caPct(caNum(sg.confidence) <= 1 ? caNum(sg.confidence) * 100 : sg.confidence);
+            return `<li>${conf === null ? pill('Match', 'info') : pill(`${conf}% match`, conf >= 80 ? 'ok' : conf >= 50 ? 'warn' : 'danger')}
+              <span class="tb-check-main"><strong>${escapeHtml(caText(sg.bill) || 'Bill')}</strong> · ${inr(sg.amount)}
+              <small>${escapeHtml(caText(sg.reasons))}</small></span>
+              ${decided ? '' : `<button type="button" class="btn-secondary tb-btn-sm" data-ca-alloc-approve="${idx}"${caDis()}>Approve</button>
+              <button type="button" class="btn-secondary tb-btn-sm" data-ca-alloc-reject="${idx}"${caDis()}>Reject</button>`}</li>`;
+          }).join('')}</ul>` : '<p class="text-dim-sm">No bill suggestions for this item — allocate manually in Tally.</p>'}
+        </div>`;
+      }).join('') || '<div class="tb-card"><p>No unallocated items.</p></div>'}`;
+    const decide = (idx, decision) => {
+      const ref = caState._alloc[idx] || {};
+      caAction({ type: 'allocation_decision', id: ref.id, decision, bill: ref.bill },
+        decision === 'approved' ? 'Allocation approved (record only — post in Tally)' : 'Suggestion rejected');
+    };
+    panel.querySelectorAll('[data-ca-alloc-approve]').forEach(b =>
+      b.addEventListener('click', () => decide(Number(b.dataset.caAllocApprove), 'approved')));
+    panel.querySelectorAll('[data-ca-alloc-reject]').forEach(b =>
+      b.addEventListener('click', () => decide(Number(b.dataset.caAllocReject), 'rejected')));
+  }
+
+  function renderCaPbc() {
+    const panel = document.getElementById('caPanelPbc');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const pbc = ws.pbc || {};
+    const rows = caArr(pbc.rows);
+    const sum = pbc.summary || {};
+    const statuses = [...new Set(rows.map(r => r.status).filter(Boolean).map(String))];
+    panel.innerHTML = `
+      <div class="tb-card"><div class="tb-kpi-row">
+        <div><strong>${sum.open ?? (ws.summary || {}).pbc_open ?? rows.length}</strong><br><span class="text-dim-sm">PBC items open</span></div>
+        <div><strong>${sum.overdue ?? (ws.summary || {}).pbc_overdue ?? 0}</strong><br><span class="text-dim-sm">Overdue</span></div>
+        <div><strong>${rows.length}</strong><br><span class="text-dim-sm">Total requested</span></div>
+      </div></div>
+      <div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+        <caption class="tb-sr">Provided-by-client (PBC) request list</caption>
+        <thead><tr><th scope="col">Area / Clause</th><th scope="col">Item requested</th><th scope="col">Owner</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr>
+          <td>${escapeHtml(titleCase(r.area || '—'))}<br><span class="text-dim-sm">${escapeHtml(r.clause || '')}</span></td>
+          <td><strong>${escapeHtml(r.item || '—')}</strong>${r.overdue ? ' ' + pill('Overdue', 'danger') : ''}</td>
+          <td>${escapeHtml(r.owner || '—')}</td>
+          <td>${fmtDate(r.due_date)}</td>
+          <td><select data-ca-pbc="${i}" aria-label="PBC status for ${escapeHtml(r.item || 'item')}"${caDis()}>
+            ${caOptions(r.status, ['pending', 'requested', 'received', 'reviewed', 'accepted', 'overdue', 'not_applicable'], statuses)}
+          </select></td>
+          <td>${escapeHtml(caText(r.evidence) || '—')}</td></tr>`).join('')
+          || '<tr><td colspan="6" style="text-align:center;padding:20px;">No PBC items.</td></tr>'}</tbody>
+      </table></div></div>`;
+    panel.querySelectorAll('[data-ca-pbc]').forEach(sel => sel.addEventListener('change', () => {
+      const r = rows[Number(sel.dataset.caPbc)] || {};
+      caAction({ type: 'pbc_status', item: r.item, status: sel.value }, 'PBC status recorded');
+    }));
+  }
+
+  function renderCaClauses() {
+    const panel = document.getElementById('caPanelClauses');
+    const ws = caState.ws;
+    if (!panel || !ws) return;
+    const rows = caArr(ws.clauses);
+    const statuses = [...new Set(rows.map(r => r.status).filter(Boolean).map(String))];
+    panel.innerHTML = `
+      <div class="tb-card"><p class="text-dim-sm">Tax-audit clause readiness (screening) — applicability and reporting stay with the signing CA. Nothing is filed automatically.</p></div>
+      <div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+        <caption class="tb-sr">Tax-audit clauses, applicability and evidence</caption>
+        <thead><tr><th scope="col">Clause</th><th scope="col">Reporting area</th><th scope="col">Applicable</th><th scope="col">Status</th><th scope="col" class="tb-num">Amount</th><th scope="col">Evidence</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr>
+          <td><strong>${escapeHtml(r.clause || '—')}</strong></td>
+          <td>${escapeHtml(r.label || '—')}</td>
+          <td>${r.applicable === false || /^(no|false|not)/i.test(String(r.applicable)) ? pill('Not applicable', 'info') : pill('Applicable', 'warn')}</td>
+          <td><select data-ca-clause="${i}" aria-label="Clause ${escapeHtml(r.clause || '')} status"${caDis()}>
+            ${caOptions(r.status, ['pending', 'in_progress', 'done', 'blocked', 'not_applicable'], statuses)}
+          </select></td>
+          <td class="tb-num">${r.amount === null || r.amount === undefined ? '—' : inr(r.amount)}</td>
+          <td>${escapeHtml(caText(r.evidence) || '—')}</td></tr>`).join('')
+          || '<tr><td colspan="6" style="text-align:center;padding:20px;">No clauses tracked for this entity type.</td></tr>'}</tbody>
+      </table></div></div>`;
+    panel.querySelectorAll('[data-ca-clause]').forEach(sel => sel.addEventListener('change', () => {
+      const r = rows[Number(sel.dataset.caClause)] || {};
+      caAction({ type: 'clause_status', clause: r.clause, status: sel.value }, 'Clause status recorded');
+    }));
+  }
+
+  function initPhase5Ui() {
+    const bind = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
+    ['btnCaDemo', 'btnCaDemo2', 'btnCloseAuditDemo', 'btnCloseAuditDemo2'].forEach(id => bind(id, 'click', caLoadDemo));
+    ['btnCaExport', 'btnCloseAuditExport'].forEach(id => bind(id, 'click', caExport));
+    const onClient = async (e) => {
+      const fys = caState.list.filter(w => w.client === e.target.value).map(w => String(w.fy)).sort().reverse();
+      caState.selectedConf = null;
+      try { await fetchCaWorkspace(e.target.value, fys[0]); } catch (err) { showToast(err.message, 'error'); }
+    };
+    const onFy = async (e) => {
+      const clientSel = caEl('caClientSelect', 'closeAuditClientSelect');
+      caState.selectedConf = null;
+      try { await fetchCaWorkspace(clientSel ? clientSel.value : undefined, e.target.value); }
+      catch (err) { showToast(err.message, 'error'); }
+    };
+    bind('caClientSelect', 'change', onClient); bind('closeAuditClientSelect', 'change', onClient);
+    bind('caFySelect', 'change', onFy); bind('closeAuditFySelect', 'change', onFy);
+    document.querySelectorAll('[data-ca-tab]').forEach(t => t.addEventListener('click', () => {
+      caState.tab = caNormTab(t.dataset.caTab); renderCloseAudit();
+    }));
+    renderHomeQuickActions();
+  }
+
+  // ==========================================================================
+  // PHASE 6 UI: Export Desk (shipments, incentives/refunds, RFD deficiencies,
+  // realization/e-BRC, EPCG/AA obligations)
+  // API: POST /api/phase6/{demo,workspaces,workspace,action,export,import/csv}
+  // Screening/working papers only. Nothing is filed, submitted or sent;
+  // actions only record human decisions, drafts need human review.
+  // ==========================================================================
+  const EX_PANELS = [['Overview', 'overview'], ['Shipments', 'shipments'],
+    ['Incentives', 'incentives'], ['Rfd', 'rfd'], ['Realization', 'realization'],
+    ['Obligations', 'obligations']];
+  const EX_STUCK_CATS = [
+    ['incentives', 'Incentives', '#2DD4BF'], ['refunds', 'Refunds', '#38BDF8'],
+    ['realization', 'Realization', '#FB7185'], ['scrip_expiring', 'Scrip expiring', '#FBBF24'],
+    ['obligations', 'Obligations', '#A78BFA'],
+  ];
+  const EX_AGE_COLORS = ['#34D399', '#2DD4BF', '#FBBF24', '#FB923C', '#FB7185', '#E11D48'];
+
+  function exScore(ws) {
+    if (!ws) return null;
+    const v = (ws.readiness || {}).score ?? ws.readiness_score;
+    return (v === null || v === undefined || v === '') ? null : caPct(v);
+  }
+  function exBlocked(ws) {
+    if (!ws) return false;
+    if ((ws.readiness || {}).blocked !== undefined) return Boolean(ws.readiness.blocked);
+    return (ws.readiness || {}).status === 'blocked' ||
+      caArr((ws.readiness || {}).blockers).length > 0;
+  }
+  function exRows(section) {
+    const ws = exState.ws;
+    if (!ws) return [];
+    const sec = ws[section];
+    if (Array.isArray(sec)) return sec;
+    return caArr(sec && sec.rows);
+  }
+  function exSecSummary(section) {
+    const ws = exState.ws;
+    const sec = ws && ws[section];
+    return (sec && !Array.isArray(sec) && sec.summary) || {};
+  }
+  function exPill(st) {
+    const v = String(st || '').toLowerCase();
+    const kind = /credited|realized|realised|issued|fulfilled|accepted|closed|done|ready|matched|filed|egm|leo|complete|utilised|utilized|approved|paid/.test(v) ? 'ok'
+      : /overdue|expired|blocked|reject|deficiency|mismatch|missing|caution|critical|error|shortfall/.test(v) ? 'danger'
+      : /pending|open|expected|claimed|watch|due|partial|draft|in_progress|expiring|requested|outstanding|warn/.test(v) ? 'warn' : 'info';
+    return pill(st ? titleCase(st) : '—', kind);
+  }
+  function exUrgencyPill(u) {
+    const v = String(u || '').toLowerCase();
+    return pill(u ? titleCase(u) : '—',
+      (v === 'critical' || v === 'overdue') ? 'danger'
+        : (v === 'high' || v === 'due_7') ? 'warn'
+        : (v === 'medium' || v === 'due_30') ? 'info' : '');
+  }
+  function exFlags(flags) {
+    const list = caArr(flags).map(caText).filter(Boolean);
+    return list.length
+      ? list.map(f => pill(titleCase(f),
+          /overdue|expired|missing|mismatch|caution|deficiency|blocked/.test(f.toLowerCase()) ? 'danger' : 'warn')).join(' ')
+      : '<span class="text-dim-sm">—</span>';
+  }
+  function exDaysPill(days, overdueLabel) {
+    if (days === null || days === undefined || days === '') return '';
+    const d = caNum(days);
+    if (d < 0) return pill(`${Math.abs(d)}d ${overdueLabel || 'overdue'}`, 'danger');
+    if (d === 0) return pill('Due today', 'warn');
+    return pill(`${d}d left`, d <= 30 ? 'warn' : 'info');
+  }
+  function exSchemeLabel(sc) {
+    const map = { rodtep: 'RoDTEP', rosctl: 'RoSCTL', drawback: 'Duty Drawback',
+      igst_refund: 'IGST refund', lut: 'LUT', epcg: 'EPCG', meis: 'MEIS', seis: 'SEIS' };
+    return map[String(sc || '').toLowerCase()] || titleCase(sc || 'Incentive');
+  }
+  function exKeyOf(r, fallback) {
+    return String((r && (r.id ?? r.key ?? r.ref ?? r.arn ?? r.invoice_no)) ?? fallback ?? '');
+  }
+  function exWsFrom(json, client, fy, iec) {
+    if (!json || typeof json !== 'object') return null;
+    if (json.workspace && typeof json.workspace === 'object') return json.workspace;
+    const list = caArr(json.workspaces);
+    if (list.length) {
+      return list.find(w => (!client || w.client === client) &&
+        (!fy || String(w.fy) === String(fy)) &&
+        (!iec || String(w.iec || '') === String(iec))) || list[0];
+    }
+    return (json.client || json.readiness || json.summary) ? json : null;
+  }
+  function exIsEvaluated(ws) {
+    return Boolean(ws && (ws.shipments || ws.checklist || ws.exceptions || ws.incentives));
+  }
+
+  async function loadExportDesk(force) {
+    if (exState.loaded && !force) { renderExportDesk(); return; }
+    if (exState.loading) return;
+    exState.loading = true;
+    try {
+      const list = await p2Post('/api/phase6/workspaces', {});
+      exState.list = caArr(list.workspaces);
+      exState.loaded = true;
+      if (!exState.list.length) { exState.ws = null; renderExportDesk(); return; }
+      const cur = exState.ws;
+      const pick = (cur && exState.list.find(w => w.client === cur.client &&
+          String(w.fy) === String(cur.fy) && String(w.iec || '') === String(cur.iec || '')))
+        || exState.list.find(w => exBlocked(w)) || exState.list[0];
+      if (exIsEvaluated(pick) && !force) { exState.ws = pick; renderExportDesk(); return; }
+      await fetchExWorkspace(pick.client, pick.fy, pick.iec);
+    } catch (err) {
+      exState.loaded = true;
+      showToast(`Couldn't load Export Desk: ${err.message}`, 'error');
+      exState.ws = null; renderExportDesk();
+    } finally { exState.loading = false; }
+  }
+
+  async function fetchExWorkspace(client, fy, iec) {
+    const json = await p2Post('/api/phase6/workspace', { client, fy, iec });
+    exState.ws = exWsFrom(json, client, fy, iec);
+    if (exState.ws && !exState.list.some(w => w.client === exState.ws.client &&
+        String(w.fy) === String(exState.ws.fy) &&
+        String(w.iec || '') === String(exState.ws.iec || ''))) {
+      exState.list = [...exState.list,
+        { client: exState.ws.client, fy: exState.ws.fy, fy_label: exState.ws.fy_label, iec: exState.ws.iec }];
+    }
+    renderExportDesk();
+  }
+
+  async function exLoadDemo() {
+    try {
+      const json = await p2Post('/api/phase6/demo', {});
+      const list = await p2Post('/api/phase6/workspaces', {}).catch(() => ({ workspaces: [] }));
+      exState.list = caArr(list.workspaces);
+      exState.loaded = true;
+      exState.ws = exWsFrom(json) || (exState.list.length ? exWsFrom(list) : null);
+      exState.sel = {};
+      if (exState.ws && !exIsEvaluated(exState.ws)) {
+        await fetchExWorkspace(exState.ws.client, exState.ws.fy, exState.ws.iec);
+      } else if (!exState.ws && exState.list.length) {
+        await fetchExWorkspace(exState.list[0].client, exState.list[0].fy, exState.list[0].iec);
+      } else renderExportDesk();
+      showToast('Sample export desk loaded (invented names, IECs and amounts)', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  async function exAction(action, okMsg) {
+    const ws = exState.ws;
+    if (!ws) { showToast('Load an export workspace first.', 'error'); return; }
+    try {
+      const json = await p2Post('/api/phase6/action', {
+        action: { client: ws.client, fy: ws.fy, iec: ws.iec, ...action },
+      });
+      const next = exWsFrom(json, ws.client, ws.fy, ws.iec);
+      if (next && exIsEvaluated(next)) { exState.ws = next; renderExportDesk(); }
+      else await fetchExWorkspace(ws.client, ws.fy, ws.iec);
+      showToast(okMsg || 'Recorded', 'success');
+    } catch (err) { showToast(err.message, 'error'); renderExportDesk(); }
+  }
+
+  async function exExport() {
+    const ws = exState.ws;
+    if (!ws) { showToast('Load an export workspace first, then export.', 'error'); return; }
+    const sel = document.getElementById('exExportWhat');
+    const what = (sel && sel.value) || 'export_pack_json';
+    try {
+      const json = await p2Post('/api/phase6/export',
+        { what, client: ws.client, fy: ws.fy, iec: ws.iec });
+      const content = json.content !== undefined ? json.content
+        : (json.csv !== undefined ? json.csv : JSON.stringify(json.json || json, null, 2));
+      const blob = new Blob([typeof content === 'string' ? content : JSON.stringify(content, null, 2)],
+        { type: json.content_type || 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = json.filename || 'export_desk_export';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      showToast(`Exported ${a.download}`, 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  }
+
+  function renderExSelectors() {
+    const clientSel = document.getElementById('exClientSelect');
+    const fySel = document.getElementById('exFySelect');
+    const iecSel = document.getElementById('exIecSelect');
+    const clients = [...new Set(exState.list.map(w => w.client).filter(Boolean))];
+    const curClient = exState.ws ? exState.ws.client : clients[0];
+    if (clientSel) {
+      clientSel.innerHTML = clients.length
+        ? clients.map(c => `<option value="${escapeHtml(c)}"${c === curClient ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')
+        : '<option value="">No client yet</option>';
+    }
+    const fyRows = exState.list.filter(w => w.client === curClient);
+    const fys = [...new Set(fyRows.map(w => String(w.fy)).filter(Boolean))].sort().reverse();
+    const curFy = exState.ws ? String(exState.ws.fy) : fys[0];
+    if (fySel) {
+      fySel.innerHTML = fys.length
+        ? fys.map(f => {
+            const lbl = (fyRows.find(w => String(w.fy) === f) || {}).fy_label;
+            return `<option value="${escapeHtml(f)}"${f === curFy ? ' selected' : ''}>${escapeHtml(lbl || ('FY ' + f))}</option>`;
+          }).join('')
+        : '<option value="">—</option>';
+    }
+    const iecs = [...new Set(exState.list
+      .filter(w => w.client === curClient && String(w.fy) === String(curFy))
+      .map(w => String(w.iec || '')).filter(Boolean))];
+    const curIec = exState.ws ? String(exState.ws.iec || '') : iecs[0];
+    if (iecSel) {
+      iecSel.innerHTML = iecs.length
+        ? iecs.map(i => `<option value="${escapeHtml(i)}"${i === curIec ? ' selected' : ''}>${escapeHtml(i)}</option>`).join('')
+        : '<option value="">—</option>';
+    }
+    const meta = document.getElementById('exWsMeta');
+    if (meta) {
+      const ws = exState.ws;
+      meta.textContent = ws ? [
+        ws.iec ? `IEC ${ws.iec}` : '',
+        caArr(ws.gstins).length ? `GSTIN ${caArr(ws.gstins).join(', ')}` : '',
+        ws.ad_bank ? `AD bank ${ws.ad_bank}${ws.ad_branch ? ' · ' + ws.ad_branch : ''}${ws.ad_code ? ' · AD code ' + ws.ad_code : ''}` : '',
+        ws.cha ? `CHA ${caText(ws.cha)}` : '',
+        ws.as_of ? `as of ${fmtDate(ws.as_of)}` : '',
+      ].filter(Boolean).join(' · ') : '';
+    }
+  }
+
+  function renderExportDesk() {
+    renderExSelectors();
+    const empty = document.getElementById('exEmpty');
+    const body = document.getElementById('exBody');
+    if (!exState.ws) {
+      if (empty) empty.classList.remove('hidden');
+      if (body) body.classList.add('hidden');
+      return;
+    }
+    if (empty) empty.classList.add('hidden');
+    if (body) body.classList.remove('hidden');
+    if (!EX_PANELS.some(([, k]) => k === exState.tab)) exState.tab = 'overview';
+    document.querySelectorAll('[data-ex-tab]').forEach(t => {
+      const on = t.dataset.exTab === exState.tab;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    EX_PANELS.forEach(([name, tab]) => {
+      const p = document.getElementById('exPanel' + name);
+      if (p) p.classList.toggle('hidden', tab !== exState.tab);
+    });
+    renderExOverview(); renderExShipments(); renderExIncentives();
+    renderExRfd(); renderExRealization(); renderExObligations();
+  }
+
+  function exAgeingBars(buckets) {
+    const rows = caArr(buckets);
+    if (!rows.length) return '<p class="text-dim-sm">No ageing buckets yet.</p>';
+    const max = Math.max(1, ...rows.map(b => caNum(b.amount)));
+    return `<div class="ex-bars" role="img" aria-label="Realization ageing: ${escapeHtml(rows.map(b => `${b.label || ''} ${inr(b.amount)}`).join(', '))}">` +
+      rows.map((b, i) => `
+        <div class="ex-bar-row">
+          <span class="ex-bar-label">${escapeHtml(b.label || '—')}</span>
+          <span class="ex-bar-track"><span class="ex-bar-fill" style="width:${Math.round(caNum(b.amount) / max * 100)}%;background:${EX_AGE_COLORS[Math.min(i, EX_AGE_COLORS.length - 1)]}"></span></span>
+          <span class="ex-bar-amt"><strong>${inr(b.amount)}</strong> <span class="text-dim-sm">(${b.count || 0})</span></span>
+        </div>`).join('') + '</div>';
+  }
+
+  function exDonut(byCat, total) {
+    const cats = EX_STUCK_CATS.map(([key, label, color]) =>
+      ({ key, label, color, amount: caNum((byCat || {})[key]) }));
+    const extra = Object.keys(byCat || {}).filter(k => !EX_STUCK_CATS.some(([key]) => key === k));
+    extra.forEach((k, i) => cats.push({ key: k, label: titleCase(k),
+      color: EX_AGE_COLORS[i % EX_AGE_COLORS.length], amount: caNum(byCat[k]) }));
+    const sum = cats.reduce((a, c) => a + c.amount, 0);
+    const denom = sum > 0 ? sum : 1;
+    let acc = 0;
+    const stops = cats.filter(c => c.amount > 0).map(c => {
+      const from = acc / denom * 100; acc += c.amount;
+      return `${c.color} ${from.toFixed(2)}% ${(acc / denom * 100).toFixed(2)}%`;
+    });
+    const bg = stops.length ? `conic-gradient(from -90deg, ${stops.join(', ')})` : 'var(--p-track)';
+    return `<div class="ex-donut-wrap">
+      <div class="ex-donut" style="background:${bg}" role="img"
+        aria-label="Stuck money by category: ${escapeHtml(cats.map(c => `${c.label} ${inr(c.amount)}`).join(', '))}">
+        <span class="ex-donut-centre"><strong>${inr(total ?? sum)}</strong><small>stuck</small></span>
+      </div>
+      <ul class="ex-legend">${cats.map(c => `
+        <li><span class="ex-dot" style="background:${c.color}" aria-hidden="true"></span>
+          <span class="ex-legend-label">${escapeHtml(c.label)}</span>
+          <strong>${inr(c.amount)}</strong>
+          <span class="text-dim-sm">${sum ? Math.round(c.amount / sum * 100) : 0}%</span></li>`).join('')}
+      </ul></div>`;
+  }
+
+  function exDraftBlock(idPrefix, label, draft) {
+    if (!draft) return `<p class="text-dim-sm">No ${escapeHtml(label.toLowerCase())} draft for this row.</p>`;
+    return `<h3>${escapeHtml(label)} draft (review, then send it yourself)</h3>
+      <textarea class="tb-draft" id="${idPrefix}Draft" rows="8" aria-label="${escapeHtml(label)} draft">${escapeHtml(draft)}</textarea>
+      <div class="tb-toolbar tb-approve">
+        <label><input type="checkbox" id="${idPrefix}Approve"> I reviewed this draft</label>
+        <button type="button" class="btn-secondary tb-btn-sm" id="btn${idPrefix}Copy" disabled>Copy draft</button>
+        <span class="text-dim-sm">TallyBridge sends nothing.</span>
+      </div>`;
+  }
+  function exBindDraft(root, idPrefix, okMsg) {
+    const approve = root.querySelector('#' + idPrefix + 'Approve');
+    const copy = root.querySelector('#btn' + idPrefix + 'Copy');
+    if (approve && copy) approve.addEventListener('change', () => { copy.disabled = !approve.checked; });
+    if (copy) copy.addEventListener('click', () => {
+      const ta = root.querySelector('#' + idPrefix + 'Draft');
+      if (ta) copyText(ta.value, okMsg || 'Draft copied');
+    });
+  }
+  function exStatusSaveHtml(idPrefix, label, current, defaults, allValues) {
+    return `<div class="tb-toolbar">
+      <label class="tb-field"><span>${escapeHtml(label)} (record only)</span>
+        <select id="${idPrefix}Status" aria-label="${escapeHtml(label)}">${caOptions(current, defaults, allValues)}</select></label>
+      <label class="tb-field"><span>Note</span>
+        <input type="text" id="${idPrefix}Note" placeholder="Evidence / reference" aria-label="Status note"></label>
+      <button type="button" class="btn-secondary" id="btn${idPrefix}Save">Save status</button>
+    </div>`;
+  }
+  function exBindStatusSave(root, idPrefix, type, id, okMsg) {
+    const save = root.querySelector('#btn' + idPrefix + 'Save');
+    if (!save) return;
+    save.addEventListener('click', () => {
+      const sel = root.querySelector('#' + idPrefix + 'Status');
+      const note = root.querySelector('#' + idPrefix + 'Note');
+      exAction({ type, id, status: sel ? sel.value : '',
+        note: note ? note.value.trim() : '' }, okMsg);
+    });
+  }
+
+  function renderExOverview() {
+    const panel = document.getElementById('exPanelOverview');
+    const ws = exState.ws;
+    if (!panel || !ws) return;
+    const r = ws.readiness || {};
+    const s = ws.summary || {};
+    const score = exScore(ws) ?? 0;
+    const checklist = caArr(ws.checklist);
+    const blockers = caArr(r.blockers);
+    const warnings = caArr(r.warnings);
+    const signoff = ws.signoff || {};
+    const trail = caArr(ws.audit_trail);
+    const exceptions = [...caArr(ws.exceptions)]
+      .sort((a, b) => caNum(b.score) - caNum(a.score));
+    const buckets = caArr((ws.realization || {}).ageing_buckets);
+    const kpi = (val, label) =>
+      `<div><strong>${escapeHtml(val)}</strong><br><span class="text-dim-sm">${escapeHtml(label)}</span></div>`;
+    panel.innerHTML = `
+      <div class="tb-card ex-hero">
+        <div class="ex-hero-main">
+          <p class="tb-hero-eyebrow">${escapeHtml(ws.client || 'Exporter')} &middot; ${escapeHtml(ws.fy_label || ('FY ' + (ws.fy || '')))}${ws.iec ? ' &middot; IEC ' + escapeHtml(ws.iec) : ''}</p>
+          <p class="ex-hero-amount">${inr(s.stuck_total)}</p>
+          <p class="ex-hero-sub">stuck across incentives, refunds and unrealised export proceeds (expiring scrips and export obligations tracked separately below)
+            &middot; ${s.exceptions_open || 0} exceptions open (${s.exceptions_overdue || 0} overdue)
+            &middot; ${s.shipments_open || 0} of ${s.shipments_total || 0} shipments open. Nothing is filed or sent automatically.</p>
+          <div class="ex-hero-pills">${exBlocked(ws) ? pill('Blocked', 'danger') : pill('Not blocked', 'ok')}
+            ${r.status && !exBlocked(ws) ? exPill(r.status) : ''}
+            ${signoff.complete || s.signoff_complete ? pill('Sign-off complete', 'ok') : pill('Sign-off pending', 'warn')}</div>
+        </div>
+        <div class="ex-hero-ring">
+          <span class="tb-ring" style="--pct:${score}" role="img" aria-label="Export readiness ${score}%">
+            <span class="tb-ring-value">${score}%</span></span>
+          <span class="ex-hero-ring-label">Export readiness</span>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${score}" aria-valuemin="0"
+            aria-valuemax="100" aria-label="Export readiness"><div style="width:${score}%"></div></div>
+        </div>
+      </div>
+      <div class="tb-card"><div class="tb-kpi-row">
+        ${kpi(inr(s.stuck_total), 'Total stuck')}
+        ${kpi(inr(s.realization_overdue_amount), `Realization overdue (${inr(s.realization_open_amount)} open)`)}
+        ${kpi(inr(s.incentives_stuck), 'Incentives stuck')}
+        ${kpi(inr(s.scrip_expiring_amount), 'Scrip expiring / expired')}
+        ${kpi(`${s.exceptions_open || 0} (${s.exceptions_overdue || 0} overdue)`, 'Exceptions open')}
+        ${kpi(`${score}%`, 'Readiness')}
+        ${kpi(String(s.ebrc_pending || 0), 'e-BRC pending')}
+        ${kpi(String(s.rfd_deficiency_open || 0), 'RFD deficiencies open')}
+        ${kpi(String(s.obligations_open || 0), 'Obligations open')}
+      </div></div>
+      <div class="tb-two-col">
+        <div class="tb-card">
+          <div class="tb-card-head"><h2>Stuck by category</h2></div>
+          ${exDonut(s.stuck_by_category || {}, s.stuck_total)}
+        </div>
+        <div class="tb-card">
+          <div class="tb-card-head"><h2>Realization ageing</h2>
+            <button type="button" class="btn-secondary tb-btn-sm" data-ex-goto="realization">Open realization</button></div>
+          ${exAgeingBars(buckets)}
+        </div>
+      </div>
+      <div class="tb-card">
+        <div class="tb-card-head"><h2>Exception queue</h2>
+          <span class="tb-count">${exceptions.length} ranked by amount &times; deadline</span></div>
+        <div class="tb-table-wrap"><table class="tb-table">
+          <caption class="tb-sr">Ranked export exceptions</caption>
+          <thead><tr><th scope="col">Exception</th><th scope="col" class="tb-num">Amount</th>
+            <th scope="col">Due</th><th scope="col">Urgency</th><th scope="col">State</th>
+            <th scope="col">Next action</th></tr></thead>
+          <tbody>${exceptions.map(e => `<tr>
+            <td><strong>${escapeHtml(e.title || titleCase(e.category || 'Exception'))}</strong>
+              <br><span class="text-dim-sm">${escapeHtml(titleCase(e.category || ''))}${e.ref ? ' · ' + escapeHtml(caText(e.ref)) : ''}</span></td>
+            <td class="tb-num"><strong>${inr(e.amount)}</strong></td>
+            <td>${fmtDate(e.due_date)}<br>${exDaysPill(e.days_to_due)}</td>
+            <td>${exUrgencyPill(e.urgency)}</td>
+            <td>${exPill(e.state || e.status)}</td>
+            <td>${escapeHtml(caText(e.next_action) || '—')}</td></tr>`).join('')
+            || '<tr><td colspan="6" style="text-align:center;padding:20px;">No open exceptions — this export desk is clear.</td></tr>'}
+          </tbody></table></div>
+      </div>
+      <div class="tb-two-col">
+        <div class="tb-card">
+          <div class="tb-card-head"><h2>Readiness</h2>
+            <span class="tb-count">${checklist.filter(i => i.done).length} of ${checklist.length} checklist done</span></div>
+          ${blockers.length ? `<h3>Blockers</h3><ul class="tb-check-rows">${blockers.map(b =>
+            `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(caText(b))}</span></li>`).join('')}</ul>`
+            : '<p>No blockers recorded.</p>'}
+          ${warnings.length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${warnings.map(w =>
+            `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(caText(w))}</span></li>`).join('')}</ul>` : ''}
+          <h3 style="margin-top:14px;">Export checklist</h3>
+          <ul class="tb-check-rows">${checklist.map(i => `
+            <li>${pill(i.done ? 'Done' : 'Pending', i.done ? 'ok' : 'warn')}
+              <span class="tb-check-main"><label><input type="checkbox" data-ex-check="${escapeHtml(i.key || '')}"${i.done ? ' checked' : ''}> ${escapeHtml(i.label || i.key || '')}</label>
+              <small>${[i.area ? titleCase(i.area) : '', i.blocking ? 'blocking' : '',
+                i.done_source ? i.done_source : '', i.owner || '',
+                i.due_date ? 'due ' + fmtDate(i.due_date) : ''].filter(Boolean).map(escapeHtml).join(' · ')}</small></span></li>`).join('')
+            || '<li>No checklist items.</li>'}</ul>
+        </div>
+        <div>
+          <div class="tb-card">
+            <div class="tb-card-head"><h2>Sign-off</h2>
+              ${signoff.complete || s.signoff_complete ? pill('Complete', 'ok') : pill('Pending', 'warn')}</div>
+            ${['preparer', 'reviewer'].map(role => `
+              <div class="tb-toolbar">
+                <span><strong>${titleCase(role)}:</strong> ${escapeHtml(caPerson(signoff[role]) || 'not signed off')}</span>
+                <label class="tb-field"><span>${titleCase(role)} name</span>
+                  <input type="text" id="exSignoff${titleCase(role)}Name" placeholder="Name (record only)"
+                    aria-label="${titleCase(role)} sign-off name"></label>
+                <button type="button" class="btn-secondary tb-btn-sm" data-ex-signoff="${role}">Record ${role} sign-off</button>
+              </div>`).join('')}
+            ${ws.disclaimer ? `<p class="text-dim-sm">${escapeHtml(ws.disclaimer)}</p>` : ''}
+          </div>
+          <div class="tb-card">
+            <div class="tb-card-head"><h2>Audit trail</h2>
+              <span class="tb-count">${trail.length} entr${trail.length === 1 ? 'y' : 'ies'}</span></div>
+            <ul class="tb-check-rows">${[...trail].reverse().slice(0, 12).map(e => `
+              <li>${pill(titleCase(e.action || e.type || 'action'), 'info')}
+                <span class="tb-check-main">${escapeHtml(caText(e.detail || e.note || e.details))}
+                <small>${escapeHtml(e.ts ? fmtDate(e.ts) + (String(e.ts).includes('T') ? ' ' + String(e.ts).slice(11, 16) : '')
+                  : (e.at ? new Date(caNum(e.at) * 1000).toLocaleString('en-IN') : ''))}${e.by ? ' · ' + escapeHtml(caText(e.by)) : ''}</small></span></li>`).join('')
+              || '<li>No actions recorded yet.</li>'}</ul>
+          </div>
+        </div>
+      </div>`;
+    panel.querySelectorAll('[data-ex-check]').forEach(box => box.addEventListener('change', () =>
+      exAction({ type: 'checklist', key: box.dataset.exCheck, done: box.checked },
+        'Checklist updated')));
+    panel.querySelectorAll('[data-ex-signoff]').forEach(btn => btn.addEventListener('click', () => {
+      const role = btn.dataset.exSignoff;
+      const input = document.getElementById('exSignoff' + titleCase(role) + 'Name');
+      const name = input ? input.value.trim() : '';
+      if (!name) { showToast(`Enter the ${role} name first.`, 'error'); if (input) input.focus(); return; }
+      exAction({ type: 'signoff', role, name }, `${titleCase(role)} sign-off recorded`);
+    }));
+    panel.querySelectorAll('[data-ex-goto]').forEach(btn => btn.addEventListener('click', () => {
+      exState.tab = btn.dataset.exGoto; renderExportDesk();
+    }));
+  }
+
+  function exFilterSelect(id, values, current, allLabel) {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.innerHTML = `<option value="">${escapeHtml(allLabel)}</option>` +
+      values.map(v => `<option value="${escapeHtml(v)}"${v === current ? ' selected' : ''}>${escapeHtml(titleCase(v))}</option>`).join('');
+  }
+  function exTable(caption, heads, bodyHtml, cols) {
+    return `<div class="tb-card"><div class="tb-table-wrap"><table class="tb-table">
+      <caption class="tb-sr">${escapeHtml(caption)}</caption>
+      <thead><tr>${heads.map(h =>
+        `<th scope="col"${h.num ? ' class="tb-num"' : ''}>${escapeHtml(h.label)}</th>`).join('')}</tr></thead>
+      <tbody>${bodyHtml || `<tr><td colspan="${cols}" style="text-align:center;padding:20px;">No rows match this search/filter.</td></tr>`}</tbody>
+      </table></div></div>`;
+  }
+  function exBindRowDetail(root, attr, selKey, renderDetail) {
+    root.querySelectorAll('[' + attr + ']').forEach(node => {
+      node.addEventListener('click', (e) => {
+        if (e.target.closest('select,input,textarea,a')) return;
+        exState.sel[selKey] = node.getAttribute(attr);
+        renderDetail();
+        root.querySelectorAll('tr[' + attr + ']').forEach(tr =>
+          tr.classList.toggle('ex-row-selected', tr.getAttribute(attr) === exState.sel[selKey]));
+        const d = document.getElementById(renderDetail.detailId);
+        if (d) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+  }
+
+  function renderExShipments() {
+    const rows = exRows('shipments');
+    const sum = exSecSummary('shipments');
+    const states = [...new Set(rows.map(r => r.state || r.status).filter(Boolean).map(String))];
+    exFilterSelect('exShipState', states, exState.filter.shipState || '', 'All states');
+    const q = String(exState.search.ship || '').toLowerCase();
+    const shown = rows.filter(r =>
+      (!exState.filter.shipState || String(r.state || r.status || '') === exState.filter.shipState) &&
+      (!q || [r.invoice_no, r.shipping_bill_no, r.buyer, r.country, r.port,
+        caArr(r.schemes).join(' ')].join(' ').toLowerCase().includes(q)));
+    const count = document.getElementById('exShipCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} shipments · ${sum.open ?? (exState.ws.summary || {}).shipments_open ?? 0} open`;
+    const summaryEl = document.getElementById('exShipSummary');
+    if (summaryEl) summaryEl.innerHTML = `<div class="tb-card"><div class="tb-kpi-row">
+      <div><strong>${rows.length}</strong><br><span class="text-dim-sm">Shipments</span></div>
+      <div><strong>${inr(sum.fob_total ?? rows.reduce((a, r) => a + caNum(r.fob_inr), 0))}</strong><br><span class="text-dim-sm">FOB value</span></div>
+      <div><strong>${inr(sum.igst_total ?? sum.igst_paid_total ?? rows.reduce((a, r) => a + caNum(r.igst_paid), 0))}</strong><br><span class="text-dim-sm">IGST paid</span></div>
+      <div><strong>${sum.mismatch_rows ?? sum.mismatches ?? rows.reduce((a, r) => a + caArr(r.mismatches).length, 0)}</strong><br><span class="text-dim-sm">Mismatches</span></div>
+      </div></div>`;
+    const tableEl = document.getElementById('exShipTable');
+    if (!tableEl) return;
+    tableEl.innerHTML = exTable('Shipments — select a row for documents, mismatches and timeline',
+      [{ label: 'Invoice / Buyer' }, { label: 'Shipping bill / Port' }, { label: 'LEO / EGM' },
+       { label: 'FOB', num: true }, { label: 'IGST paid', num: true }, { label: 'Schemes' },
+       { label: 'State' }, { label: 'Mismatches' }, { label: 'Detail' }],
+      shown.map((r, i) => {
+        const key = exKeyOf(r, i);
+        const mism = caArr(r.mismatches);
+        return `<tr data-ex-ship="${escapeHtml(key)}" class="${key === exState.sel.ship ? 'ex-row-selected' : ''}">
+          <td><strong>${escapeHtml(r.invoice_no || '—')}</strong><br><span class="text-dim-sm">${escapeHtml(r.buyer || '')}${r.country ? ' · ' + escapeHtml(r.country) : ''}${r.currency ? ' · ' + escapeHtml(r.currency) : ''}</span></td>
+          <td><span class="tb-mono">${escapeHtml(r.shipping_bill_no || '—')}</span><br><span class="text-dim-sm">${escapeHtml(r.port || '')}</span></td>
+          <td>${fmtDate(r.leo_date)}<br><span class="text-dim-sm">EGM ${fmtDate(r.egm_date)}</span></td>
+          <td class="tb-num"><strong>${inr(r.fob_inr)}</strong></td>
+          <td class="tb-num">${inr(r.igst_paid)}</td>
+          <td>${caArr(r.schemes).map(sc => pill(exSchemeLabel(sc), 'info')).join(' ') || '<span class="text-dim-sm">—</span>'}</td>
+          <td>${exPill(r.state || r.status)}</td>
+          <td>${mism.length ? pill(`${mism.length} mismatch${mism.length === 1 ? '' : 'es'}`, 'danger') : pill('Clear', 'ok')}</td>
+          <td><button type="button" class="btn-secondary tb-btn-sm" data-ex-ship="${escapeHtml(key)}"
+            aria-label="Detail for shipment ${escapeHtml(r.invoice_no || key)}">Detail</button></td></tr>`;
+      }).join(''), 9);
+    renderExShipDetail();
+    exBindRowDetail(tableEl, 'data-ex-ship', 'ship', renderExShipDetail);
+  }
+  renderExShipDetail.detailId = 'exShipDetail';
+  function exDocRows(documents) {
+    if (Array.isArray(documents)) return documents.map(d =>
+      (d && typeof d === 'object')
+        ? { label: d.label || d.name || d.document || d.type || 'Document',
+            done: Boolean(d.done ?? d.have ?? d.received ??
+              /have|received|done|filed|ok/i.test(String(d.status || ''))),
+            note: d.note || d.status || '' }
+        : { label: String(d), done: true, note: '' });
+    if (documents && typeof documents === 'object') return Object.entries(documents).map(([k, v]) =>
+      ({ label: titleCase(k), done: Boolean(v === true || (v && typeof v === 'object' && (v.done ?? v.have))),
+         note: typeof v === 'string' ? v : '' }));
+    return [];
+  }
+  function renderExShipDetail() {
+    const box = document.getElementById('exShipDetail');
+    if (!box || !exState.ws) return;
+    const rows = exRows('shipments');
+    const r = rows.find((x, i) => exKeyOf(x, i) === exState.sel.ship) || null;
+    if (!r) {
+      box.innerHTML = '<p class="text-dim-sm">Select Detail on a shipment for its document checklist, mismatches and timeline.</p>';
+      return;
+    }
+    const docs = exDocRows(r.documents);
+    const steps = [
+      ['Invoice', r.invoice_date || r.date, r.invoice_no],
+      ['Shipping bill', r.shipping_bill_date || r.sb_date, r.shipping_bill_no],
+      ['LEO', r.leo_date, r.port],
+      ['EGM', r.egm_date, r.egm_no],
+    ];
+    const statuses = [...new Set(rows.map(x => x.state || x.status).filter(Boolean).map(String))];
+    box.innerHTML = `<div class="tb-card">
+      <div class="tb-card-head"><h2>${escapeHtml(r.invoice_no || 'Shipment')} — ${escapeHtml(r.buyer || '')}</h2>${exPill(r.state || r.status)}</div>
+      <p>FOB ${inr(r.fob_inr)}${r.currency ? ' · ' + escapeHtml(r.currency) : ''} · IGST paid ${inr(r.igst_paid)}
+        · SB <span class="tb-mono">${escapeHtml(r.shipping_bill_no || '—')}</span> at ${escapeHtml(r.port || '—')}
+        ${caArr(r.schemes).length ? ' · schemes ' + escapeHtml(caArr(r.schemes).map(exSchemeLabel).join(', ')) : ''}</p>
+      <ol class="ex-timeline" aria-label="Shipment timeline">${steps.map(([label, date, ref]) => `
+        <li class="${date ? 'done' : ''}"><span class="ex-timeline-dot" aria-hidden="true"></span>
+          <strong>${escapeHtml(label)}</strong>
+          <small>${date ? fmtDate(date) : 'pending'}${ref ? ' · ' + escapeHtml(caText(ref)) : ''}</small></li>`).join('')}
+      </ol>
+      <div class="tb-two-col">
+        <div><h3>Documents</h3>
+          <ul class="tb-check-rows">${docs.map(d => `
+            <li>${pill(d.done ? 'Have' : 'Missing', d.done ? 'ok' : 'warn')}
+              <span class="tb-check-main">${escapeHtml(d.label)}
+              ${d.note ? `<small>${escapeHtml(caText(d.note))}</small>` : ''}</span></li>`).join('')
+            || '<li>No document checklist recorded.</li>'}</ul></div>
+        <div><h3>Mismatches &amp; flags</h3>
+          <ul class="tb-check-rows">${caArr(r.mismatches).map(m =>
+            `<li>${pill('Mismatch', 'danger')}<span class="tb-check-main">${escapeHtml(caText(m))}</span></li>`).join('')
+            || '<li>No mismatches recorded.</li>'}</ul>
+          <p style="margin-top:8px;">${exFlags(r.flags)}</p>
+          ${r.next_action ? `<p><strong>Next action:</strong> ${escapeHtml(caText(r.next_action))}</p>` : ''}
+        </div>
+      </div>
+      ${exStatusSaveHtml('exShip', 'Shipment status',
+        ['draft', 'filed', 'leo', 'egm_filed', 'closed', 'cancelled'].includes(r.status) ? r.status : (r.state || r.status),
+        ['draft', 'filed', 'leo', 'egm_filed', 'closed', 'cancelled'], [])}
+    </div>`;
+    exBindStatusSave(box, 'exShip', 'shipment_status', r.id ?? exState.sel.ship,
+      'Shipment status recorded');
+  }
+
+  function renderExIncentives() {
+    const rows = exRows('incentives');
+    const sum = exSecSummary('incentives');
+    const schemes = [...new Set(rows.map(r => r.scheme).filter(Boolean).map(String))];
+    exFilterSelect('exIncScheme', schemes, exState.filter.incScheme || '', 'All schemes');
+    const q = String(exState.search.inc || '').toLowerCase();
+    const shown = rows.filter(r =>
+      (!exState.filter.incScheme || String(r.scheme || '') === exState.filter.incScheme) &&
+      (!q || [r.scheme, r.ref, r.scroll_no, r.arn, r.scrip_no, r.status]
+        .join(' ').toLowerCase().includes(q)));
+    const count = document.getElementById('exIncCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} incentive rows · stuck ${inr(sum.stuck_total ?? (exState.ws.summary || {}).incentives_stuck)}`;
+    const summaryEl = document.getElementById('exIncSummary');
+    if (summaryEl) summaryEl.innerHTML = `<div class="tb-card"><div class="tb-kpi-row">
+      <div><strong>${inr(sum.expected_total ?? rows.reduce((a, r) => a + caNum(r.expected_amount), 0))}</strong><br><span class="text-dim-sm">Expected</span></div>
+      <div><strong>${inr(sum.credited_total ?? rows.reduce((a, r) => a + caNum(r.credited_amount), 0))}</strong><br><span class="text-dim-sm">Credited</span></div>
+      <div><strong>${inr(sum.stuck_total ?? (exState.ws.summary || {}).incentives_stuck)}</strong><br><span class="text-dim-sm">Stuck</span></div>
+      <div><strong>${inr(sum.scrip_expiring_amount ?? (exState.ws.summary || {}).scrip_expiring_amount)}</strong><br><span class="text-dim-sm">Scrip expiring / expired</span></div>
+      </div></div>`;
+    const tableEl = document.getElementById('exIncTable');
+    if (!tableEl) return;
+    tableEl.innerHTML = exTable('Incentives and refunds — select a row for detail and status',
+      [{ label: 'Scheme / Ref' }, { label: 'Expected', num: true }, { label: 'Claimed', num: true },
+       { label: 'Credited', num: true }, { label: 'Stuck', num: true }, { label: 'Status' },
+       { label: 'Scrip expiry' }, { label: 'Detail' }],
+      shown.map((r, i) => {
+        const key = exKeyOf(r, i);
+        const days = (r.days_to_expiry === null || r.days_to_expiry === undefined)
+          ? null : caNum(r.days_to_expiry);
+        const rowCls = days !== null && days < 0 ? 'ex-row-danger'
+          : days !== null && days <= 30 ? 'ex-row-warn' : '';
+        return `<tr data-ex-inc="${escapeHtml(key)}" class="${rowCls}${key === exState.sel.inc ? ' ex-row-selected' : ''}">
+          <td><strong>${escapeHtml(exSchemeLabel(r.scheme))}</strong>
+            <br><span class="text-dim-sm tb-mono">${escapeHtml(caText(r.ref || r.scroll_no || r.arn || r.scrip_no) || '—')}</span></td>
+          <td class="tb-num">${r.expected_amount === null || r.expected_amount === undefined ? '—' : inr(r.expected_amount)}</td>
+          <td class="tb-num">${r.claimed_amount === null || r.claimed_amount === undefined ? '—' : inr(r.claimed_amount)}</td>
+          <td class="tb-num">${inr(r.credited_amount)}</td>
+          <td class="tb-num"><strong>${inr(r.stuck_amount)}</strong></td>
+          <td>${exPill(r.status)}</td>
+          <td>${r.scrip_expiry ? fmtDate(r.scrip_expiry) : '<span class="text-dim-sm">—</span>'}
+            ${days !== null ? '<br>' + exDaysPill(days, 'expired') : ''}</td>
+          <td><button type="button" class="btn-secondary tb-btn-sm" data-ex-inc="${escapeHtml(key)}"
+            aria-label="Detail for ${escapeHtml(exSchemeLabel(r.scheme))} ${escapeHtml(caText(r.ref))}">Detail</button></td></tr>`;
+      }).join(''), 8);
+    renderExIncDetail();
+    exBindRowDetail(tableEl, 'data-ex-inc', 'inc', renderExIncDetail);
+  }
+  renderExIncDetail.detailId = 'exIncDetail';
+  function renderExIncDetail() {
+    const box = document.getElementById('exIncDetail');
+    if (!box || !exState.ws) return;
+    const rows = exRows('incentives');
+    const r = rows.find((x, i) => exKeyOf(x, i) === exState.sel.inc) || null;
+    if (!r) {
+      box.innerHTML = '<p class="text-dim-sm">Select Detail on an incentive row for scroll / ARN / scrip references and status.</p>';
+      return;
+    }
+    const statuses = [...new Set(rows.map(x => x.status).filter(Boolean).map(String))];
+    box.innerHTML = `<div class="tb-card">
+      <div class="tb-card-head"><h2>${escapeHtml(exSchemeLabel(r.scheme))} — ${escapeHtml(caText(r.ref) || '')}</h2>${exPill(r.status)}</div>
+      <div class="tb-kpi-row">
+        <div><strong>${r.expected_amount === null || r.expected_amount === undefined ? '—' : inr(r.expected_amount)}</strong><br><span class="text-dim-sm">Expected</span></div>
+        <div><strong>${r.claimed_amount === null || r.claimed_amount === undefined ? '—' : inr(r.claimed_amount)}</strong><br><span class="text-dim-sm">Claimed</span></div>
+        <div><strong>${inr(r.credited_amount)}</strong><br><span class="text-dim-sm">Credited</span></div>
+        <div><strong>${inr(r.stuck_amount)}</strong><br><span class="text-dim-sm">Stuck${(r.ageing_days ?? r.age_days) !== null && (r.ageing_days ?? r.age_days) !== undefined ? ' · ' + caNum(r.ageing_days ?? r.age_days) + 'd old' : ''}</span></div>
+      </div>
+      <p>${[r.scroll_no ? 'Scroll ' + r.scroll_no : '', r.arn ? 'ARN ' + r.arn : '',
+        r.scrip_no ? 'Scrip ' + r.scrip_no : '',
+        r.scrip_expiry ? 'scrip expiry ' + fmtDate(r.scrip_expiry) : '']
+        .filter(Boolean).map(escapeHtml).join(' · ') || 'No scroll / ARN / scrip reference recorded.'}
+        ${r.days_to_expiry !== null && r.days_to_expiry !== undefined ? ' ' + exDaysPill(r.days_to_expiry, 'expired') : ''}</p>
+      <p>${exFlags(r.flags)}</p>
+      ${r.next_action ? `<p><strong>Next action:</strong> ${escapeHtml(caText(r.next_action))}</p>` : ''}
+      ${exStatusSaveHtml('exInc', 'Incentive status', r.status,
+        ['expected', 'claimed', 'scroll_generated', 'deficiency', 'reply_filed_by_human',
+         'approved', 'credited', 'scrip_generated', 'transferred', 'used', 'expired', 'rejected'],
+        statuses.filter(st => ['expected', 'claimed', 'scroll_generated', 'deficiency',
+          'reply_filed_by_human', 'approved', 'credited', 'scrip_generated', 'transferred',
+          'used', 'expired', 'rejected'].includes(st)))}
+    </div>`;
+    exBindStatusSave(box, 'exInc', 'incentive_status', r.id ?? exState.sel.inc,
+      'Incentive status recorded');
+  }
+
+  function renderExRfd() {
+    const rows = exRows('rfd');
+    const sum = exSecSummary('rfd');
+    const statuses = [...new Set(rows.map(r => r.status).filter(Boolean).map(String))];
+    exFilterSelect('exRfdStatus', statuses, exState.filter.rfdStatus || '', 'All statuses');
+    const q = String(exState.search.rfd || '').toLowerCase();
+    const shown = rows.filter(r =>
+      (!exState.filter.rfdStatus || String(r.status || '') === exState.filter.rfdStatus) &&
+      (!q || [r.arn, r.category, r.owner, r.status].join(' ').toLowerCase().includes(q)));
+    const count = document.getElementById('exRfdCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} RFD deficiencies · ${sum.open ?? (exState.ws.summary || {}).rfd_deficiency_open ?? 0} open`;
+    const summaryEl = document.getElementById('exRfdSummary');
+    if (summaryEl) summaryEl.innerHTML = `<div class="tb-card"><div class="tb-kpi-row">
+      <div><strong>${sum.open ?? rows.length}</strong><br><span class="text-dim-sm">Deficiencies open</span></div>
+      <div><strong>${sum.overdue ?? rows.filter(r => r.overdue).length}</strong><br><span class="text-dim-sm">Reply overdue</span></div>
+      <div><strong>${inr(sum.amount_open ?? sum.amount_total ?? rows.reduce((a, r) => a + caNum(r.amount), 0))}</strong><br><span class="text-dim-sm">Refund amount at stake</span></div>
+      </div><p class="text-dim-sm">Reply drafts are working papers — file the reply yourself on the GST portal after review.</p></div>`;
+    const tableEl = document.getElementById('exRfdTable');
+    if (!tableEl) return;
+    tableEl.innerHTML = exTable('RFD deficiencies — select a row for evidence and reply draft',
+      [{ label: 'ARN / Category' }, { label: 'Amount', num: true }, { label: 'Memo' },
+       { label: 'Reply due' }, { label: 'Owner' }, { label: 'Status' }, { label: 'Detail' }],
+      shown.map((r, i) => {
+        const key = exKeyOf(r, i);
+        return `<tr data-ex-rfd="${escapeHtml(key)}" class="${r.overdue ? 'ex-row-danger' : ''}${key === exState.sel.rfd ? ' ex-row-selected' : ''}">
+          <td><strong class="tb-mono">${escapeHtml(r.arn || '—')}</strong>
+            <br><span class="text-dim-sm">${escapeHtml(titleCase(r.category || ''))}</span></td>
+          <td class="tb-num"><strong>${inr(r.amount)}</strong></td>
+          <td>${fmtDate(r.memo_date)}</td>
+          <td>${fmtDate(r.reply_due_date)}${r.overdue ? '<br>' + pill('Overdue', 'danger') : ''}</td>
+          <td>${escapeHtml(r.owner || '—')}</td>
+          <td>${exPill(r.status)}</td>
+          <td><button type="button" class="btn-secondary tb-btn-sm" data-ex-rfd="${escapeHtml(key)}"
+            aria-label="Detail for RFD deficiency ${escapeHtml(r.arn || key)}">Detail</button></td></tr>`;
+      }).join(''), 7);
+    renderExRfdDetail();
+    exBindRowDetail(tableEl, 'data-ex-rfd', 'rfd', renderExRfdDetail);
+  }
+  renderExRfdDetail.detailId = 'exRfdDetail';
+  function renderExRfdDetail() {
+    const box = document.getElementById('exRfdDetail');
+    if (!box || !exState.ws) return;
+    const rows = exRows('rfd');
+    const r = rows.find((x, i) => exKeyOf(x, i) === exState.sel.rfd) || null;
+    if (!r) {
+      box.innerHTML = '<p class="text-dim-sm">Select Detail on an RFD deficiency for its evidence list and reply draft.</p>';
+      return;
+    }
+    const evidence = Array.isArray(r.evidence) ? r.evidence
+      : (r.evidence ? [r.evidence] : []);
+    const statuses = [...new Set(rows.map(x => x.status).filter(Boolean).map(String))];
+    box.innerHTML = `<div class="tb-card">
+      <div class="tb-card-head"><h2>RFD ${escapeHtml(r.arn || '')} — ${escapeHtml(titleCase(r.category || 'deficiency'))}</h2>
+        ${r.overdue ? pill('Reply overdue', 'danger') : exPill(r.status)}</div>
+      <p>Amount ${inr(r.amount)} · memo ${fmtDate(r.memo_date)} · reply due ${fmtDate(r.reply_due_date)}
+        · owner ${escapeHtml(r.owner || '—')}</p>
+      <h3>Evidence to attach</h3>
+      <ul class="tb-check-rows">${evidence.map(e =>
+        `<li>${pill('Evidence', 'info')}<span class="tb-check-main">${escapeHtml(caText(e))}</span></li>`).join('')
+        || '<li>No evidence list recorded.</li>'}</ul>
+      ${exDraftBlock('exRfd', 'RFD reply', r.reply_draft)}
+      ${exStatusSaveHtml('exRfd', 'RFD status', r.status,
+        ['open', 'reply_drafted', 'resubmitted_by_human', 'accepted', 'rejected', 'closed'],
+        statuses.filter(st => ['open', 'reply_drafted', 'resubmitted_by_human',
+          'accepted', 'rejected', 'closed'].includes(st)))}
+    </div>`;
+    exBindDraft(box, 'exRfd', 'RFD reply draft copied');
+    exBindStatusSave(box, 'exRfd', 'rfd_status', r.id ?? exState.sel.rfd,
+      'RFD status recorded');
+  }
+
+  function exRealIsEbrcPending(r) {
+    if (r.ebrc_pending !== undefined && r.ebrc_pending !== null) return Boolean(r.ebrc_pending);
+    return !r.ebrc_no || /pending/i.test(String(r.status || r.edpms_status || ''));
+  }
+  function exOutstanding(r) { return r.outstanding ?? r.outstanding_inr; }
+  function exEffectiveDue(r) { return r.effective_due || r.effective_due_date || r.due_date; }
+  function exRealIsCaution(r) {
+    const v = r.caution_risk;
+    return v === true || (typeof v === 'string' && /high|caution|listed|yes/i.test(v)) ||
+      caNum(v) > 0;
+  }
+  function renderExRealization() {
+    const rows = exRows('realization');
+    const sum = exSecSummary('realization');
+    const buckets = caArr((exState.ws.realization || {}).ageing_buckets);
+    const ageingEl = document.getElementById('exRealAgeing');
+    if (ageingEl) ageingEl.innerHTML = `<div class="tb-card">
+      <div class="tb-card-head"><h2>Realization ageing</h2>
+        <span class="tb-count">open ${inr(sum.open_amount ?? (exState.ws.summary || {}).realization_open_amount)}
+          · overdue ${inr(sum.overdue_amount ?? (exState.ws.summary || {}).realization_overdue_amount)}
+          · e-BRC pending ${sum.ebrc_pending ?? (exState.ws.summary || {}).ebrc_pending ?? 0}</span></div>
+      ${exAgeingBars(buckets)}</div>`;
+    const f = exState.filter.real || '';
+    const q = String(exState.search.real || '').toLowerCase();
+    const shown = rows.filter(r =>
+      (!f || (f === 'overdue' && caNum(r.overdue_days) > 0) ||
+        (f === 'ebrc_pending' && exRealIsEbrcPending(r)) ||
+        (f === 'caution' && exRealIsCaution(r))) &&
+      (!q || [r.buyer, r.invoice_no, r.shipping_bill_no, r.edpms_status, r.ebrc_no]
+        .join(' ').toLowerCase().includes(q)));
+    const count = document.getElementById('exRealCount');
+    if (count) count.textContent = `${shown.length} of ${rows.length} realization rows`;
+    const tableEl = document.getElementById('exRealTable');
+    if (!tableEl) return;
+    tableEl.innerHTML = exTable('Realization and e-BRC — select a row for chase drafts and status',
+      [{ label: 'Buyer / Invoice' }, { label: 'Amount', num: true }, { label: 'Realized', num: true },
+       { label: 'Outstanding', num: true }, { label: 'Due' }, { label: 'EDPMS / e-BRC' },
+       { label: 'Ageing' }, { label: 'Detail' }],
+      shown.map((r, i) => {
+        const key = exKeyOf(r, i);
+        const overdue = caNum(r.overdue_days) > 0;
+        return `<tr data-ex-real="${escapeHtml(key)}" class="${overdue ? 'ex-row-danger' : ''}${key === exState.sel.real ? ' ex-row-selected' : ''}">
+          <td><strong>${escapeHtml(r.buyer || '—')}</strong>
+            <br><span class="text-dim-sm">${escapeHtml(r.invoice_no || '')} · SB <span class="tb-mono">${escapeHtml(r.shipping_bill_no || '—')}</span>${r.currency ? ' · ' + escapeHtml(r.currency) : ''}</span>
+            ${exRealIsCaution(r) ? '<br>' + pill('Caution-list risk', 'danger') : ''}</td>
+          <td class="tb-num">${inr(r.amount_inr)}</td>
+          <td class="tb-num">${inr(r.realized_inr)}</td>
+          <td class="tb-num"><strong>${inr(exOutstanding(r))}</strong></td>
+          <td>${fmtDate(exEffectiveDue(r))}
+            ${overdue ? '<br>' + pill(`${caNum(r.overdue_days)}d overdue`, 'danger') : ''}</td>
+          <td>${exPill(r.edpms_status || r.status)}
+            <br><span class="text-dim-sm">${r.ebrc_no ? 'e-BRC ' + escapeHtml(r.ebrc_no) : 'e-BRC pending'}${r.fira_ref ? ' · FIRA ' + escapeHtml(r.fira_ref) : ''}</span></td>
+          <td>${escapeHtml(r.ageing_bucket || '—')}</td>
+          <td><button type="button" class="btn-secondary tb-btn-sm" data-ex-real="${escapeHtml(key)}"
+            aria-label="Detail for realization ${escapeHtml(r.invoice_no || key)}">Detail</button></td></tr>`;
+      }).join(''), 8);
+    renderExRealDetail();
+    exBindRowDetail(tableEl, 'data-ex-real', 'real', renderExRealDetail);
+  }
+  renderExRealDetail.detailId = 'exRealDetail';
+  function renderExRealDetail() {
+    const box = document.getElementById('exRealDetail');
+    if (!box || !exState.ws) return;
+    const rows = exRows('realization');
+    const r = rows.find((x, i) => exKeyOf(x, i) === exState.sel.real) || null;
+    if (!r) {
+      box.innerHTML = '<p class="text-dim-sm">Select Detail on a realization row for buyer / AD-bank drafts and status.</p>';
+      return;
+    }
+    const statuses = [...new Set(rows.map(x => x.status || x.edpms_status).filter(Boolean).map(String))];
+    box.innerHTML = `<div class="tb-card">
+      <div class="tb-card-head"><h2>${escapeHtml(r.buyer || 'Buyer')} — ${escapeHtml(r.invoice_no || '')}</h2>
+        ${caNum(r.overdue_days) > 0 ? pill(`${caNum(r.overdue_days)}d overdue`, 'danger') : exPill(r.edpms_status || r.status)}</div>
+      <p>Shipped ${fmtDate(r.shipment_date)} · amount ${inr(r.amount_inr)} · realized ${inr(r.realized_inr)}
+        · outstanding <strong>${inr(exOutstanding(r))}</strong> · due ${fmtDate(exEffectiveDue(r))}
+        · EDPMS ${escapeHtml(titleCase(r.edpms_status || '—'))}
+        · ${r.ebrc_no ? 'e-BRC ' + escapeHtml(r.ebrc_no) : 'e-BRC pending'}${r.fira_ref ? ' · FIRA ' + escapeHtml(r.fira_ref) : ''}
+        ${exRealIsCaution(r) ? ' · ' + pill('Caution-list risk', 'danger') : ''}</p>
+      <p>${exFlags(r.flags)}</p>
+      ${r.next_action ? `<p><strong>Next action:</strong> ${escapeHtml(caText(r.next_action))}</p>` : ''}
+      ${exDraftBlock('exRealChase', 'Buyer chase', r.chase_draft)}
+      ${exDraftBlock('exRealBank', 'AD-bank', r.ad_bank_draft)}
+      ${exStatusSaveHtml('exReal', 'Realization status',
+        ['open', 'partial', 'overdue', 'closed', 'written_off'].includes(r.status) ? r.status
+          : (['open', 'partial', 'overdue', 'closed'].includes(r.state) ? r.state : 'open'),
+        ['open', 'partial', 'overdue', 'closed', 'written_off'], [])}
+    </div>`;
+    exBindDraft(box, 'exRealChase', 'Buyer chase draft copied');
+    exBindDraft(box, 'exRealBank', 'AD-bank draft copied');
+    exBindStatusSave(box, 'exReal', 'realization_status', r.id ?? exState.sel.real,
+      'Realization status recorded');
+  }
+
+  function renderExObligations() {
+    const rows = exRows('obligations');
+    const sum = exSecSummary('obligations');
+    const summaryEl = document.getElementById('exOblSummary');
+    if (summaryEl) summaryEl.innerHTML = `<div class="tb-card"><div class="tb-kpi-row">
+      <div><strong>${sum.open ?? (exState.ws.summary || {}).obligations_open ?? rows.length}</strong><br><span class="text-dim-sm">Obligations open</span></div>
+      <div><strong>${sum.overdue ?? rows.filter(r => caNum(r.days_to_deadline) < 0).length}</strong><br><span class="text-dim-sm">Past deadline</span></div>
+      <div><strong>${inr(sum.eo_remaining_total ?? rows.reduce((a, r) => a + caNum(r.eo_remaining), 0))}</strong><br><span class="text-dim-sm">Export obligation remaining</span></div>
+      </div><p class="text-dim-sm">EPCG / Advance Authorisation screening only — confirm EO, block-wise periods and extensions on DGFT before acting.</p></div>`;
+    const bodyEl = document.getElementById('exOblBody');
+    if (!bodyEl) return;
+    const statuses = [...new Set(rows.map(r => r.status).filter(Boolean).map(String))];
+    bodyEl.innerHTML = rows.length ? `<div class="tb-kpi-grid">${rows.map((r, i) => {
+      const pct = caNum(r.eo_required)
+        ? caPct(caNum(r.eo_fulfilled) / caNum(r.eo_required) * 100)
+        : caPct(r.eo_pct);
+      const days = (r.days_to_deadline === null || r.days_to_deadline === undefined)
+        ? null : caNum(r.days_to_deadline);
+      return `<div class="tb-card ex-obl-card${days !== null && days < 0 ? ' ex-card-danger' : ''}">
+        <div class="tb-card-head"><h2>${escapeHtml(titleCase(r.type || 'Obligation'))}</h2>${exPill(r.status)}</div>
+        <p><span class="tb-mono">${escapeHtml(caText(r.ref) || '—')}</span>
+          ${r.owner ? ' · owner ' + escapeHtml(r.owner) : ''}</p>
+        <p>Deadline <strong>${fmtDate(r.deadline)}</strong> ${days !== null ? exDaysPill(days) : ''}
+          ${r.valid_until ? '<br><span class="text-dim-sm">valid until ' + fmtDate(r.valid_until) + '</span>' : ''}</p>
+        <div class="tb-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
+          aria-label="Export obligation fulfilled ${pct}%">
+          <div class="tb-bar-fill ${pct >= 100 ? 'ok' : pct >= 60 ? '' : pct >= 30 ? 'warn' : 'bad'}"
+            style="--pct:${pct}"></div></div>
+        <p class="text-dim-sm" style="margin-top:6px;">EO ${pct}% fulfilled ·
+          ${inr(r.eo_fulfilled)} of ${inr(r.eo_required)} · remaining <strong>${inr(r.eo_remaining)}</strong></p>
+        <p>${exFlags(r.flags)}</p>
+        <div class="tb-toolbar">
+          <label class="tb-field"><span>Status (record only)</span>
+            <select id="exOblStatus${i}" aria-label="Obligation status for ${escapeHtml(caText(r.ref))}">
+              ${caOptions(r.status, ['open', 'completed', 'fulfilled', 'closed', 'done',
+                'renewed', 'overdue'],
+                statuses.filter(st => ['open', 'completed', 'fulfilled', 'closed', 'done',
+                  'renewed', 'overdue'].includes(st)))}</select></label>
+          <button type="button" class="btn-secondary tb-btn-sm" data-ex-obl-save="${i}">Save status</button>
+        </div>
+      </div>`;
+    }).join('')}</div>`
+      : '<div class="tb-card"><p>No export obligations tracked for this IEC.</p></div>';
+    bodyEl.querySelectorAll('[data-ex-obl-save]').forEach(btn =>
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.exOblSave);
+        const r = rows[i] || {};
+        const sel = document.getElementById('exOblStatus' + i);
+        exAction({ type: 'obligation_status', id: r.id ?? exKeyOf(r, i),
+          status: sel ? sel.value : '' }, 'Obligation status recorded');
+      }));
+  }
+
+  async function exImportPayload(commit) {
+    const ws = exState.ws;
+    if (!ws) throw new Error('Load an export workspace first, then import into it.');
+    const kindSel = document.getElementById('exImportKind');
+    const fileInput = document.getElementById('exImportFile');
+    const textEl = document.getElementById('exImportText');
+    const file = fileInput && fileInput.files && fileInput.files[0];
+    let content = textEl ? textEl.value : '';
+    let filename = '';
+    if (file) { content = await file.text(); filename = file.name; }
+    if (!String(content || '').trim()) throw new Error('Choose a CSV file or paste CSV content first.');
+    return { kind: kindSel ? kindSel.value : 'shipments', content,
+      client: ws.client, fy: ws.fy, iec: ws.iec, commit: Boolean(commit), filename };
+  }
+  function renderExImportResult(json, committed) {
+    const box = document.getElementById('exImportResult');
+    if (!box) return;
+    const sum = json.summary || (json.import && json.import.summary) || {};
+    const errors = caArr(json.errors || (json.import && json.import.errors_detail));
+    const warnings = caArr(json.warnings || (json.import && json.import.warnings_detail));
+    const preview = caArr(json.preview_rows || json.rows || json.preview);
+    const accepted = sum.accepted ?? json.accepted ?? json.added ??
+      (json.import && json.import.added) ??
+      (typeof json.rows === 'number' ? json.rows : preview.length);
+    let previewHtml = '';
+    if (preview.length && typeof preview[0] === 'object') {
+      const keys = Object.keys(preview[0]).filter(k => !k.startsWith('_')).slice(0, 6);
+      previewHtml = `<p><strong>Preview (first ${Math.min(preview.length, 5)} rows):</strong></p>
+        <div class="tb-table-wrap"><table class="tb-table"><thead><tr>
+        ${keys.map(k => `<th scope="col">${escapeHtml(k.replace(/_/g, ' '))}</th>`).join('')}
+        </tr></thead><tbody>
+        ${preview.slice(0, 5).map(r => '<tr>' + keys.map(k =>
+          `<td>${escapeHtml(caText(r[k]) || '—')}</td>`).join('') + '</tr>').join('')}
+        </tbody></table></div>`;
+    }
+    const issueList = (title, list) => list.length
+      ? `<p><strong>${escapeHtml(title)}:</strong></p><ul>${list.slice(0, 20).map(e =>
+          `<li>${typeof e === 'string' ? escapeHtml(e)
+            : `Row ${e.row ?? '—'} ${escapeHtml(e.field || '')}: ${escapeHtml(e.message || caText(e))}`}</li>`).join('')}</ul>`
+      : '';
+    box.innerHTML = `<p><strong>${committed ? 'Import committed' : 'Preview only — nothing stored yet'}</strong>
+        · rows ${accepted} · errors ${sum.errors ?? errors.length}
+        · warnings ${sum.warnings ?? warnings.length}
+        ${json.added !== undefined ? `· added ${json.added}` : ''}
+        ${json.duplicates_skipped !== undefined ? `· duplicates skipped ${json.duplicates_skipped}` : ''}</p>
+      ${issueList('Errors (rows skipped)', errors)}
+      ${issueList('Warnings', warnings)}${previewHtml}`;
+    const commitBtn = document.getElementById('btnExImportCommit');
+    if (commitBtn && !committed) {
+      commitBtn.disabled = false;
+      commitBtn.title = 'Commit the previewed CSV';
+    }
+  }
+
+  function initPhase6Ui() {
+    const bind = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
+    ['btnExDemo', 'btnExDemo2'].forEach(id => bind(id, 'click', exLoadDemo));
+    bind('btnExExport', 'click', exExport);
+    bind('btnExRefresh', 'click', () => loadExportDesk(true));
+    const pickFor = (client, fy) => {
+      const rows = exState.list.filter(w => w.client === client &&
+        (!fy || String(w.fy) === String(fy)))
+        .sort((a, b) => String(b.fy).localeCompare(String(a.fy)));
+      return rows[0] || null;
+    };
+    const goTo = async (pick) => {
+      if (!pick) return;
+      exState.sel = {};
+      try { await fetchExWorkspace(pick.client, pick.fy, pick.iec); }
+      catch (err) { showToast(err.message, 'error'); }
+    };
+    bind('exClientSelect', 'change', (e) => goTo(pickFor(e.target.value)));
+    bind('exFySelect', 'change', (e) => {
+      const clientSel = document.getElementById('exClientSelect');
+      goTo(pickFor(clientSel ? clientSel.value : '', e.target.value));
+    });
+    bind('exIecSelect', 'change', (e) => {
+      const clientSel = document.getElementById('exClientSelect');
+      const fySel = document.getElementById('exFySelect');
+      exState.sel = {};
+      fetchExWorkspace(clientSel ? clientSel.value : undefined,
+        fySel ? fySel.value : undefined, e.target.value)
+        .catch(err => showToast(err.message, 'error'));
+    });
+    const tabs = [...document.querySelectorAll('[data-ex-tab]')];
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => { exState.tab = t.dataset.exTab; renderExportDesk(); });
+      t.addEventListener('keydown', (e) => {
+        let next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        else if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        else if (e.key === 'Home') next = tabs[0];
+        else if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (next) {
+          e.preventDefault();
+          exState.tab = next.dataset.exTab;
+          renderExportDesk();
+          next.focus();
+        }
+      });
+    });
+    const searchBind = (id, key, render) => bind(id, 'input', (e) => {
+      exState.search[key] = e.target.value; render();
+    });
+    const filterBind = (id, key, render) => bind(id, 'change', (e) => {
+      exState.filter[key] = e.target.value; render();
+    });
+    searchBind('exShipSearch', 'ship', renderExShipments);
+    filterBind('exShipState', 'shipState', renderExShipments);
+    searchBind('exIncSearch', 'inc', renderExIncentives);
+    filterBind('exIncScheme', 'incScheme', renderExIncentives);
+    searchBind('exRfdSearch', 'rfd', renderExRfd);
+    filterBind('exRfdStatus', 'rfdStatus', renderExRfd);
+    searchBind('exRealSearch', 'real', renderExRealization);
+    filterBind('exRealFilter', 'real', renderExRealization);
+    const invalidateImport = () => {
+      const b = document.getElementById('btnExImportCommit');
+      if (b) { b.disabled = true; b.title = 'Preview the current CSV first'; }
+    };
+    ['exImportKind', 'exImportFile', 'exImportText'].forEach(id =>
+      bind(id, id === 'exImportText' ? 'input' : 'change', invalidateImport));
+    bind('btnExImportPreview', 'click', async () => {
+      try {
+        renderExImportResult(
+          await p2Post('/api/phase6/import/csv', await exImportPayload(false)), false);
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('btnExImportCommit', 'click', async () => {
+      if (!window.confirm('Commit this CSV import into the current export workspace? Previewed rows will be stored.')) return;
+      try {
+        const json = await p2Post('/api/phase6/import/csv', await exImportPayload(true));
+        renderExImportResult(json, true);
+        await fetchExWorkspace(exState.ws.client, exState.ws.fy, exState.ws.iec);
+        showToast('Export CSV import committed', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  function initPhase3Ui() {
+    document.addEventListener('click', (e) => {
+      const go = e.target.closest('[data-goto]');
+      if (go) { e.preventDefault(); switchSuiteTab(go.dataset.goto); }
+    });
+    window.addEventListener('hashchange', () => {
+      if (suppressHashRoute || !state.authenticated) return;
+      const suite = HASH_SUITE[(window.location.hash || '').split('?')[0]];
+      if (suite && suite !== suiteState.activeSuite) switchSuiteTab(suite);
+    });
+    const bind = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
+    bind('btnHomeRefresh', 'click', loadHomeDashboard);
+    bind('btnHomeSample', 'click', async () => {
+      try {
+        const json = await p2Post('/api/phase2/import/demo', {});
+        renderP2Queue(json);
+        await p2Post('/api/phase3/demo', {});
+        await p2Post('/api/phase4/demo', {});
+        try { await p2Post('/api/phase5/demo', {}); caState.loaded = false; } catch (e) { /* Close & Audit sample is optional */ }
+        try { await p2Post('/api/phase6/demo', {}); exState.loaded = false; } catch (e) { /* Export Desk sample is optional */ }
+        gstState.loaded = false;
+        showToast('Sample data loaded (invented names and amounts)', 'success');
+        loadHomeDashboard();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    initPhase4Ui();
+    initPhase5Ui();
+    initPhase6Ui();
+    bind('btnGstDemo', 'click', gstLoadDemo);
+    bind('btnGstDemo2', 'click', gstLoadDemo);
+    bind('btnGstFromImports', 'click', async () => {
+      const client = (document.getElementById('gstClientSelect') || {}).value || undefined;
+      const period = (document.getElementById('gstPeriodSelect') || {}).value || undefined;
+      if (!window.confirm('Build a GST close pack from purchase register / GSTR-2B / payables already imported, and store it?')) return;
+      try {
+        const json = await p2Post('/api/phase3/from-phase2', { client, period, commit: true });
+        if (!(json.workspaces || []).length) {
+          showToast('No close pack could be built yet — import a purchase register and GSTR-2B for the client first (Imports).', 'error');
+          return;
+        }
+        gstState.loaded = false; gstState.ws = json.workspaces[0];
+        await loadGstClose(true);
+        showToast('GST close pack built from imports. Check the flags — imported rows may lack tax-head splits or payment dates.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('gstClientSelect', 'change', async (e) => {
+      const periods = gstState.list.filter(w => w.client === e.target.value).map(w => w.period).sort().reverse();
+      gstState.selectedEntry = null;
+      const st = document.getElementById('gstRegState'); if (st) st.innerHTML = '';
+      try { await fetchGstWorkspace(e.target.value, periods[0]); } catch (err) { showToast(err.message, 'error'); }
+    });
+    bind('gstPeriodSelect', 'change', async (e) => {
+      gstState.selectedEntry = null;
+      const st = document.getElementById('gstRegState'); if (st) st.innerHTML = '';
+      try { await fetchGstWorkspace(document.getElementById('gstClientSelect').value, e.target.value); }
+      catch (err) { showToast(err.message, 'error'); }
+    });
+    document.querySelectorAll('[data-gst-tab]').forEach(t => t.addEventListener('click', () => {
+      gstState.tab = t.dataset.gstTab; renderGstClose();
+    }));
+    bind('btnGstExport', 'click', async () => {
+      if (!gstState.ws) { showToast('Load a GST close pack first, then export.', 'error'); return; }
+      const what = document.getElementById('gstExportWhat').value;
+      try {
+        const json = await p2Post('/api/phase3/export', { what, client: gstState.ws.client, period: gstState.ws.period });
+        const isJson = what === 'json';
+        const blob = new Blob([isJson ? JSON.stringify(json.json, null, 2) : json.csv],
+          { type: isJson ? 'application/json' : 'text/csv' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = json.filename || (isJson ? 'gst_close_pack.json' : 'gst_export.csv');
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        showToast(`Exported ${a.download}`, 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    ['gstRegSearch', 'gstRegState', 'gstRegSupplier'].forEach(id =>
+      bind(id, id === 'gstRegSearch' ? 'input' : 'change', () => renderGstRegister()));
+    bind('stuckSearch', 'input', () => renderStuckQueue());
+    bind('stuckPriorityFilter', 'change', () => renderStuckQueue());
+    bind('p2QueueSearch', 'input', () => renderP2Queue());
+    bind('p2QueueContactFilter', 'change', () => renderP2Queue());
+    bind('p2ContactTypeFilter', 'change', () => renderP2ContactsTable());
+    bind('btnP2ContactClear', 'click', () => {
+      ['p2ContactId', 'p2ContactName', 'p2ContactClient', 'p2ContactGstin', 'p2ContactTan', 'p2ContactEmail', 'p2ContactPhone']
+        .forEach(id => { const n = document.getElementById(id); if (n) n.value = ''; });
+      document.getElementById('p2ContactName').focus();
+    });
+    bind('btnIntakeCopy', 'click', () =>
+      copyText(document.getElementById('intakeQuery').value, 'Client query draft copied'));
+    // Import: direction only matters for tally outstanding; preview invalidation
+    const kindSel = document.getElementById('p2Kind');
+    const dirWrap = document.getElementById('p2Direction');
+    const syncDirection = () => {
+      if (!kindSel || !dirWrap) return;
+      const relevant = kindSel.value === 'tally_outstanding';
+      dirWrap.disabled = !relevant;
+      dirWrap.title = relevant ? '' : 'Direction only applies to Tally outstanding imports';
+      if (dirWrap.parentElement) dirWrap.parentElement.style.opacity = relevant ? '' : '0.55';
+    };
+    const invalidatePreview = () => {
+      const b = document.getElementById('btnP2Commit');
+      if (b) { b.disabled = true; b.title = 'Preview the current file first'; }
+      syncDirection();
+    };
+    ['p2Kind', 'p2Client', 'p2Direction', 'p2File'].forEach(id => bind(id, 'change', invalidatePreview));
+    syncDirection();
+  }
+
   function initSuiteModules() {
     document.querySelectorAll('.suite-tab').forEach(btn => {
       btn.addEventListener('click', () => switchSuiteTab(btn.dataset.suite));
@@ -2601,6 +6039,17 @@
 
     const btnRecon = document.getElementById('btnRunRecon');
     if (btnRecon) btnRecon.addEventListener('click', runGstr2bRecon);
+
+    initPhase2();
+    initPhase3Ui();
+    const btnStuckDemo = document.getElementById('btnStuckDemo');
+    if (btnStuckDemo) btnStuckDemo.addEventListener('click', loadStuckDemo);
+    const btnStuckExport = document.getElementById('btnStuckExport');
+    if (btnStuckExport) btnStuckExport.addEventListener('click', exportStuckCsv);
+    const btnIntakeMessy = document.getElementById('btnIntakeMessy');
+    if (btnIntakeMessy) btnIntakeMessy.addEventListener('click', () => loadIntakeDemo('messy'));
+    const btnIntakeClean = document.getElementById('btnIntakeClean');
+    if (btnIntakeClean) btnIntakeClean.addEventListener('click', () => loadIntakeDemo('clean'));
 
     const btnCheckGstin = document.getElementById('btnCheckGstin');
     if (btnCheckGstin) btnCheckGstin.addEventListener('click', async () => {

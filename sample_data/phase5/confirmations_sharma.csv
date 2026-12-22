@@ -1,0 +1,4 @@
+party,type,balance,confirmed_balance,status,sent_date,received_date,contact,alternative_procedure,resolution
+Term Lender (Demo),borrowings,4200000,4350000,received_difference,2026-12-01,2026-12-12,loans@demo.example,,
+Customer Alpha (Demo),receivables,1800000,,no_reply,2026-11-20,,alpha@demo.example,Subsequent receipts traced to bank,
+Supplier Beta (Demo),payables,950000,,sent_by_human,2026-12-15,,beta@demo.example,,

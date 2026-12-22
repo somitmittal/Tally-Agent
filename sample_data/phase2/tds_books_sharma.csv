@@ -1,0 +1,5 @@
+Deductor Name,TAN,Quarter,Section,Amount Paid/Credited,TDS as per Books
+BigRetail Ltd,MUMB12345E,Q2,194C,"50,00,000","1,00,000"
+EuroMart India,DELE67890F,Q2,194J,"5,00,000","50,000"
+Ghost Deductor,,Q2,194C,"1,00,000","2,000"
+Broken TDS Co,MUMX11111A,Q2,194C,,

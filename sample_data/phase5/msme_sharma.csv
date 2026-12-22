@@ -1,0 +1,4 @@
+vendor,category,udyam,activity,invoice_date,acceptance_date,agreed_days,amount,paid_date,paid_amount,evidence,bank_rate_pct
+Micro Components (Demo),micro,UDYAM-DL-00-0000001,manufacturer,2026-09-01,2026-09-03,60,850000,,0,Udyam + invoice on file,5.5
+Small Packaging (Demo),small,UDYAM-MH-00-0000002,manufacturer,2026-10-01,2026-10-02,30,700000,2026-11-20,300000,Udyam on file,5.5
+Medium Metals (Demo),medium,UDYAM-TN-00-0000005,manufacturer,2026-09-15,2026-09-16,30,900000,,0,Medium enterprise,5.5

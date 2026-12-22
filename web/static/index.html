@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#6366F1">
+  <meta name="theme-color" content="#0B1220">
   <link rel="manifest" href="/manifest.json">
   <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=5.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=8.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
+  <a class="tb-skip" href="#mainContent">Skip to content</a>
   <div class="app-container">
     <!-- TOP NAVIGATION -->
     <header class="top-nav">
@@ -145,29 +146,34 @@
       </div>
     </header>
 
-    <!-- SUITE MODULE SWITCHER (Visible when signed in) -->
-    <div class="suite-nav-bar hidden" id="suiteNavBar">
-      <div class="suite-nav-pills">
-        <button type="button" class="suite-tab active" data-suite="bridge" id="suiteTabBridge">
-          <span>🌉</span> Voucher Bridge
-        </button>
-        <button type="button" class="suite-tab" data-suite="gstr2b" id="suiteTabGstr2b">
-          <span>🧾</span> GSTR-2B &amp; GST Audit
-        </button>
-        <button type="button" class="suite-tab" data-suite="mis" id="suiteTabMis">
-          <span>📊</span> MIS &amp; Cash Flow
-        </button>
-        <button type="button" class="suite-tab" data-suite="rules" id="suiteTabRules">
-          <span>🧠</span> Ledger Rules
-        </button>
-        <button type="button" class="suite-tab" data-suite="statutory" id="suiteTabStatutory">
-          <span>📱</span> WhatsApp, TDS &amp; E-Way
-        </button>
+    <!-- APP SHELL: SIDEBAR NAV + MAIN (Phase 3) -->
+    <div class="tb-shell">
+    <nav class="suite-nav-bar tb-sidebar hidden" id="suiteNavBar" aria-label="Primary">
+      <div class="suite-nav-pills tb-nav-list">
+        <div class="tb-nav-group" aria-hidden="true">Overview</div>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="home" id="suiteTabHome" aria-label="Home dashboard"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 9.5 12 3l9 6.5V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg></span><span class="tb-nav-label">Home</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="stuckmoney" id="suiteTabStuckMoney" aria-label="Stuck-Money Desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span><span class="tb-nav-label">Stuck-Money</span></button>
+        <div class="tb-nav-group" aria-hidden="true">Compliance</div>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="gstclose" id="suiteTabGstClose" aria-label="GST monthly close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/></svg></span><span class="tb-nav-label">GST Close</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="incometax" id="suiteTabIncomeTax" aria-label="Income Tax and TDS desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/></svg></span><span class="tb-nav-label">Income Tax / TDS</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="closeaudit" id="suiteTabCloseAudit" aria-label="Balance Sheet and Audit close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span><span class="tb-nav-label">Balance Sheet / Audit</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="exportdesk" id="suiteTabExportDesk" aria-label="Export Desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/></svg></span><span class="tb-nav-label">Export Desk</span></button>
+        <div class="tb-nav-group" aria-hidden="true">Operations</div>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="importcentre" id="suiteTabImportCentre" aria-label="Imports"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></span><span class="tb-nav-label">Imports</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="contacts" id="suiteTabContacts" aria-label="Contacts and follow-ups"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></span><span class="tb-nav-label">Contacts &amp; Follow-ups</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="bridge" id="suiteTabBridge" aria-label="Vouchers"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="tb-nav-label">Vouchers</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="intake" id="suiteTabIntake" aria-label="Month-Close Gate"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg></span><span class="tb-nav-label">Month-Close</span></button>
+        <div class="tb-nav-group" aria-hidden="true">More</div>
+        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="gstr2b" id="suiteTabGstr2b" aria-label="GSTR-2B reconciliation"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg></span><span class="tb-nav-label">GSTR-2B Recon</span></button>
+        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="mis" id="suiteTabMis" aria-label="MIS and cash flow"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 20v-6M12 20V8M18 20V4"/></svg></span><span class="tb-nav-label">MIS &amp; Cash Flow</span></button>
+        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="rules" id="suiteTabRules" aria-label="Ledger rules"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/></svg></span><span class="tb-nav-label">Ledger Rules</span></button>
+        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="statutory" id="suiteTabStatutory" aria-label="WhatsApp, TDS and e-way bill"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></span><span class="tb-nav-label">WhatsApp, TDS &amp; E-Way</span></button>
       </div>
-    </div>
+      <p class="tb-sidebar-note">Nothing is filed or sent automatically. Drafts and decisions need your approval.</p>
+    </nav>
 
     <!-- MAIN WORKSPACE -->
-    <main class="main-content">
+    <main class="main-content" id="mainContent" tabindex="-1">
 
       <!-- ==============================================
            STEP 0: GOOGLE SIGN-IN GATE
@@ -213,6 +219,424 @@
         </div>
       </section>
       
+      <!-- ==============================================
+           HOME DASHBOARD
+           ============================================== -->
+      <section class="view-panel hidden" id="viewHome" aria-labelledby="homeTitle">
+        <div class="tb-hero" id="homeHero">
+          <div class="tb-hero-main">
+            <p class="tb-hero-eyebrow" id="homeHeroEyebrow">Across clients &middot; today</p>
+            <h1 id="homeTitle">Home</h1>
+            <p class="tb-subtitle" id="homeGreeting">What needs attention today, across clients.</p>
+            <p class="tb-hero-amount" id="homeHeroAmount" aria-live="polite">&mdash;</p>
+            <p class="tb-hero-sub" id="homeHeroSub">Money at stake, readiness and deadlines &mdash; ranked so the next action is obvious.</p>
+            <div class="tb-head-actions tb-hero-actions">
+              <button type="button" class="btn-primary-commit" data-goto="importcentre">Import data</button>
+              <button type="button" class="btn-secondary" id="btnHomeRefresh">Refresh</button>
+            </div>
+          </div>
+          <div class="tb-hero-side">
+            <div class="tb-rings" id="homeRings" aria-live="polite" aria-label="Readiness by desk"></div>
+          </div>
+        </div>
+        <div class="tb-quick-grid" id="homeQuickActions" aria-label="Quick actions">
+            <button type="button" class="tb-quick-tile" data-goto="gstclose"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/></svg></span><span class="tb-quick-tile-main"><strong>GST Close</strong><span>ITC readiness &amp; Table 4</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="incometax"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/></svg></span><span class="tb-quick-tile-main"><strong>Income Tax / TDS</strong><span>Credits, AIS &amp; advance tax</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="closeaudit"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span><span class="tb-quick-tile-main"><strong>Balance Sheet / Audit</strong><span>Trial balance &amp; schedules</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="exportdesk"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/></svg></span><span class="tb-quick-tile-main"><strong>Export Desk</strong><span>Incentives, realization &amp; e-BRC</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="bridge"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="tb-quick-tile-main"><strong>Upload documents</strong><span>Statements &amp; invoices to vouchers</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="contacts"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></span><span class="tb-quick-tile-main"><strong>Contacts &amp; follow-ups</strong><span>Chases you approve</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+            <button type="button" class="tb-quick-tile" data-goto="intake"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg></span><span class="tb-quick-tile-main"><strong>Month-Close check</strong><span>Completeness before posting</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
+        </div>
+        <div id="homeEmpty" class="tb-empty hidden">
+          <h2>Start with one client file</h2>
+          <p>1. Import outstanding, a purchase register or GSTR-2B &nbsp;&rarr;&nbsp; 2. See stuck money and GST readiness &nbsp;&rarr;&nbsp; 3. Chase with drafts you approve.</p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" data-goto="importcentre">Import data</button>
+            <button type="button" class="btn-secondary" id="btnHomeSample">Try with sample data</button>
+          </div>
+          <p class="text-dim-sm">Sample data uses invented names and amounts.</p>
+        </div>
+        <div class="tb-kpi-grid" id="homeKpis" aria-live="polite"></div>
+        <div class="tb-two-col">
+          <div class="tb-card">
+            <div class="tb-card-head"><h2>Needs attention</h2><button type="button" class="btn-secondary tb-btn-sm" data-goto="stuckmoney">View full queue</button></div>
+            <div id="homeAttention"><p class="text-dim-sm">Loading&hellip;</p></div>
+          </div>
+          <div>
+            <div class="tb-card">
+              <div class="tb-card-head"><h2>Getting started</h2></div>
+              <ul class="tb-checklist" id="homeChecklist"><li>Loading&hellip;</li></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           GST MONTHLY CLOSE
+           ============================================== -->
+      <section class="view-panel hidden" id="viewGstClose" aria-labelledby="gstTitle">
+        <div class="tb-page-head">
+          <div>
+            <h1 id="gstTitle">GST Close</h1>
+            <p class="tb-subtitle">Monthly ITC close pack: readiness, Table 4, Rule 37/37A and IMS.</p>
+          </div>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-secondary" id="btnGstFromImports" title="Build a close pack from purchase register / GSTR-2B / payables already imported">Build from Imports</button>
+            <button type="button" class="btn-primary-commit" id="btnGstDemo">Load sample close</button>
+          </div>
+        </div>
+        <p class="tb-banner tb-banner-info" role="note">Working papers only — a screening aid. Verify every figure on the GST portal before filing. Nothing is filed automatically; IMS decisions recorded here still need the portal action, then a GSTR-2B recompute.</p>
+        <div class="tb-toolbar tb-gst-toolbar">
+          <label class="tb-field"><span>Client</span><select id="gstClientSelect" aria-label="GST close client"></select></label>
+          <label class="tb-field"><span>Period</span><select id="gstPeriodSelect" aria-label="GST close period"></select></label>
+          <span class="tb-count" id="gstWsMeta" aria-live="polite"></span>
+          <span class="tb-spacer"></span>
+          <label class="tb-field"><span>Export</span>
+            <select id="gstExportWhat" aria-label="Export type">
+              <option value="register">ITC register (CSV)</option>
+              <option value="table4">Table 4 (CSV)</option>
+              <option value="ims">IMS ageing (CSV)</option>
+              <option value="chases">Supplier chases (CSV)</option>
+              <option value="checklist">Checklist (CSV)</option>
+              <option value="json">Full pack (JSON)</option>
+            </select></label>
+          <button type="button" class="btn-secondary" id="btnGstExport">Export</button>
+        </div>
+        <div id="gstEmpty" class="tb-empty hidden">
+          <h2>No GST close pack yet</h2>
+          <p>Load the sample close to explore, import a purchase register + GSTR-2B and choose “Build from Imports”, or import a close dataset.</p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnGstDemo2">Load sample close</button>
+            <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
+          </div>
+          <p class="text-dim-sm">Sample data uses invented names, GSTINs and amounts.</p>
+        </div>
+        <div id="gstBody" class="hidden">
+          <div class="tb-tabs" role="tablist" aria-label="GST close sections">
+            <button type="button" role="tab" class="tb-tab active" data-gst-tab="readiness" aria-selected="true">Readiness</button>
+            <button type="button" role="tab" class="tb-tab" data-gst-tab="table4" aria-selected="false">Table 4 (GSTR-3B)</button>
+            <button type="button" role="tab" class="tb-tab" data-gst-tab="register" aria-selected="false">ITC Register</button>
+            <button type="button" role="tab" class="tb-tab" data-gst-tab="rule37" aria-selected="false">Rule 37 / 37A</button>
+            <button type="button" role="tab" class="tb-tab" data-gst-tab="ims" aria-selected="false">IMS Ageing</button>
+            <button type="button" role="tab" class="tb-tab" data-gst-tab="chases" aria-selected="false">Supplier Chases</button>
+          </div>
+          <div id="gstPanelReadiness" class="tb-gst-panel"></div>
+          <div id="gstPanelTable4" class="tb-gst-panel hidden"></div>
+          <div id="gstPanelRegister" class="tb-gst-panel hidden">
+            <div class="tb-toolbar" role="search">
+              <label class="tb-field"><span>Search register</span><input type="search" id="gstRegSearch" placeholder="Supplier, invoice, GSTIN…" aria-label="Search ITC register"></label>
+              <label class="tb-field"><span>State</span><select id="gstRegState" aria-label="Filter register by state"></select></label>
+              <label class="tb-field"><span>Supplier</span><select id="gstRegSupplier" aria-label="Filter register by supplier"></select></label>
+              <span class="tb-count" id="gstRegCount" aria-live="polite"></span>
+            </div>
+            <div id="gstRegTotals" class="tb-kpi-row"></div>
+            <div class="results-table-wrap tb-table-wrap">
+              <table class="results-table tb-table">
+                <caption class="tb-sr">ITC register — select a row for detail and IMS decision</caption>
+                <thead><tr><th scope="col">Supplier</th><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col" class="tb-num">Taxable</th><th scope="col" class="tb-num">ITC</th><th scope="col">In 2B</th><th scope="col">IMS</th><th scope="col">State</th><th scope="col"><span class="tb-sr">Detail</span></th></tr></thead>
+                <tbody id="gstRegBody"></tbody>
+              </table>
+            </div>
+            <div id="gstRegDetail"></div>
+          </div>
+          <div id="gstPanelRule37" class="tb-gst-panel hidden"></div>
+          <div id="gstPanelIms" class="tb-gst-panel hidden"></div>
+          <div id="gstPanelChases" class="tb-gst-panel hidden"></div>
+        </div>
+      </section>
+
+
+      <!-- ==============================================
+           INCOME TAX / TDS DESK (Phase 4)
+           ============================================== -->
+      <section class="view-panel hidden" id="viewIncomeTax" aria-labelledby="itTitle">
+        <div class="tb-page-head">
+          <div>
+            <h1 id="itTitle">Income Tax / TDS</h1>
+            <p class="tb-subtitle">TDS credits, deductor corrections, AIS feedback, payable ageing and advance tax — per client, per financial year.</p>
+          </div>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-secondary" id="btnItFromImports" title="Build TDS receivables from TDS books / 26AS / AIS already imported">Build from Imports</button>
+            <button type="button" class="btn-primary-commit" id="btnItDemo">Load sample desk</button>
+          </div>
+        </div>
+        <p class="tb-banner tb-banner-info" role="note">Working papers only — a screening aid, not tax advice. FY 2026-27 is a tax year under the Income-tax Act, 2025 (renumbered forms/sections); earlier years stay under the 1961 Act. Verify with a CA and on TRACES / the e-filing portal. Nothing is filed, submitted or sent automatically.</p>
+        <div class="tb-toolbar tb-gst-toolbar">
+          <label class="tb-field"><span>Client</span><select id="itClientSelect" aria-label="Income tax client"></select></label>
+          <label class="tb-field"><span>Financial year</span><select id="itFySelect" aria-label="Financial year"></select></label>
+          <span class="tb-count" id="itWsMeta" aria-live="polite"></span>
+          <span class="tb-spacer"></span>
+          <label class="tb-field"><span>Export</span>
+            <select id="itExportWhat" aria-label="Export type">
+              <option value="receivables">Receivable exceptions (CSV)</option>
+              <option value="corrections">Correction tracker (CSV)</option>
+              <option value="ais">AIS feedback pack (CSV)</option>
+              <option value="payables">Payable ageing (CSV)</option>
+              <option value="advance">Advance-tax schedule (CSV)</option>
+              <option value="readiness">Readiness summary (CSV)</option>
+              <option value="json">Full pack (JSON)</option>
+            </select></label>
+          <button type="button" class="btn-secondary" id="btnItExport">Export</button>
+        </div>
+        <div id="itEmpty" class="tb-empty hidden">
+          <h2>No income-tax workspace yet</h2>
+          <p>Load the sample desk to explore, or import TDS books / Form 26AS / AIS in Imports and choose “Build from Imports”.</p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnItDemo2">Load sample desk</button>
+            <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
+          </div>
+          <p class="text-dim-sm">Sample data uses invented names, PANs, TANs and amounts.</p>
+        </div>
+        <div id="itBody" class="hidden">
+          <div class="tb-tabs" role="tablist" aria-label="Income tax sections">
+            <button type="button" role="tab" class="tb-tab active" data-it-tab="overview" aria-selected="true">Overview</button>
+            <button type="button" role="tab" class="tb-tab" data-it-tab="receivables" aria-selected="false">TDS Receivable</button>
+            <button type="button" role="tab" class="tb-tab" data-it-tab="ais" aria-selected="false">AIS Feedback</button>
+            <button type="button" role="tab" class="tb-tab" data-it-tab="payable" aria-selected="false">TDS Payable</button>
+            <button type="button" role="tab" class="tb-tab" data-it-tab="advance" aria-selected="false">Advance Tax</button>
+          </div>
+          <div id="itPanelOverview" class="tb-gst-panel"></div>
+          <div id="itPanelReceivables" class="tb-gst-panel hidden">
+            <div class="tb-toolbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="itRecvSearch" placeholder="Deductor, TAN…" aria-label="Search TDS receivables"></label>
+              <label class="tb-field"><span>State</span><select id="itRecvState" aria-label="Filter by state"></select></label>
+              <span class="tb-count" id="itRecvCount" aria-live="polite"></span>
+            </div>
+            <div class="results-table-wrap tb-table-wrap">
+              <table class="results-table tb-table">
+                <caption class="tb-sr">TDS receivable lifecycle — select a row for evidence, correction tracker and chase draft</caption>
+                <thead><tr><th scope="col">Deductor</th><th scope="col">Qtr</th><th scope="col" class="tb-num">Books</th><th scope="col" class="tb-num">26AS</th><th scope="col" class="tb-num">AIS</th><th scope="col" class="tb-num">At stake</th><th scope="col">State</th><th scope="col">Correction</th><th scope="col"><span class="tb-sr">Detail</span></th></tr></thead>
+                <tbody id="itRecvBody"></tbody>
+              </table>
+            </div>
+            <div id="itRecvDetail"></div>
+          </div>
+          <div id="itPanelAis" class="tb-gst-panel hidden">
+            <div class="tb-toolbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="itAisSearch" placeholder="Source, description…" aria-label="Search AIS items"></label>
+              <label class="tb-field"><span>Category</span><select id="itAisCategory" aria-label="Filter by category"></select></label>
+              <span class="tb-count" id="itAisCount" aria-live="polite"></span>
+            </div>
+            <div class="results-table-wrap tb-table-wrap">
+              <table class="results-table tb-table">
+                <caption class="tb-sr">AIS items vs books — select a row for feedback draft and evidence</caption>
+                <thead><tr><th scope="col">Information</th><th scope="col">Source</th><th scope="col" class="tb-num">AIS</th><th scope="col" class="tb-num">Books</th><th scope="col" class="tb-num">Variance</th><th scope="col">Category</th><th scope="col">Feedback</th><th scope="col"><span class="tb-sr">Detail</span></th></tr></thead>
+                <tbody id="itAisBody"></tbody>
+              </table>
+            </div>
+            <div id="itAisDetail"></div>
+          </div>
+          <div id="itPanelPayable" class="tb-gst-panel hidden"></div>
+          <div id="itPanelAdvance" class="tb-gst-panel hidden"></div>
+        </div>
+      </section>
+
+
+      <!-- ==============================================
+           BALANCE SHEET / AUDIT CLOSE (Phase 5)
+           ============================================== -->
+      <section class="view-panel hidden" id="viewCloseAudit" aria-labelledby="caTitle">
+        <div class="tb-page-head">
+          <div>
+            <p class="tb-hero-eyebrow">Year-end close</p>
+            <h1 id="caTitle">Balance Sheet / Audit</h1>
+            <p class="tb-subtitle">Trial balance, schedules, MSME 43B(h) screening, confirmations, allocations and PBC evidence &mdash; per client, per financial year.</p>
+          </div>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnCaDemo">Load sample close</button>
+          </div>
+        </div>
+        <p class="tb-banner tb-banner-info" role="note"><strong>Screening and working papers only.</strong> This is not an audit opinion, a certified balance sheet, or tax advice. Verify every figure against books, source documents and the applicable law with the engagement CA before signing, filing or sending anything. Nothing is filed, submitted or sent automatically.</p>
+        <div class="tb-toolbar tb-gst-toolbar">
+          <label class="tb-field"><span>Client</span><select id="caClientSelect" aria-label="Balance sheet and audit client"></select></label>
+          <label class="tb-field"><span>Financial year</span><select id="caFySelect" aria-label="Financial year"></select></label>
+          <span class="tb-count" id="caWsMeta" aria-live="polite"></span>
+          <span class="tb-spacer"></span>
+          <label class="tb-field"><span>Export</span>
+            <select id="caExportWhat" aria-label="Export type">
+              <option value="close_pack_json">Full close pack (JSON)</option>
+              <option value="trial_balance_csv">Trial balance (CSV)</option>
+              <option value="schedules_csv">Schedules (CSV)</option>
+              <option value="msme_43bh_csv">MSME 43B(h) screening (CSV)</option>
+              <option value="confirmations_csv">Confirmations (CSV)</option>
+              <option value="allocations_csv">Allocations (CSV)</option>
+              <option value="pbc_csv">PBC / evidence list (CSV)</option>
+              <option value="clauses_csv">Clause screening (CSV)</option>
+            </select></label>
+          <button type="button" class="btn-secondary" id="btnCaExport">Export</button>
+        </div>
+        <div id="caEmpty" class="tb-empty hidden">
+          <h2>No balance-sheet close pack yet</h2>
+          <p>Load the sample close to explore the trial balance, schedules, confirmations and PBC list, or import a trial balance / ledger export in Imports first.</p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnCaDemo2">Load sample close</button>
+            <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
+          </div>
+          <p class="text-dim-sm">Sample data uses invented names and amounts.</p>
+        </div>
+        <div id="caBody" class="hidden">
+          <div class="tb-tabs" role="tablist" aria-label="Balance sheet and audit sections">
+            <button type="button" role="tab" class="tb-tab active" data-ca-tab="overview" aria-selected="true">Overview</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="trial" aria-selected="false">Trial Balance</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="schedules" aria-selected="false">Schedules</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="msme" aria-selected="false">MSME 43B(h)</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="confirmations" aria-selected="false">Confirmations</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="allocations" aria-selected="false">Allocations</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="pbc" aria-selected="false">PBC / Evidence</button>
+            <button type="button" role="tab" class="tb-tab" data-ca-tab="clauses" aria-selected="false">Clauses</button>
+          </div>
+          <div id="caPanelOverview" class="tb-gst-panel tb-ca-panel"></div>
+          <div id="caPanelTrial" class="tb-gst-panel tb-ca-panel hidden"></div>
+          <div id="caPanelSchedules" class="tb-gst-panel tb-ca-panel hidden"></div>
+          <div id="caPanelMsme" class="tb-gst-panel tb-ca-panel hidden"></div>
+          <div id="caPanelConfirmations" class="tb-gst-panel tb-ca-panel hidden">
+            <div class="tb-toolbar tb-searchbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="caConfSearch" placeholder="Party, ledger&hellip;" aria-label="Search confirmations"></label>
+              <label class="tb-field"><span>State</span><select id="caConfState" aria-label="Filter confirmations by state"></select></label>
+              <span class="tb-count" id="caConfCount" aria-live="polite"></span>
+            </div>
+            <div class="results-table-wrap tb-table-wrap">
+              <table class="results-table tb-table">
+                <caption class="tb-sr">Balance confirmations &mdash; select a row for detail, evidence and chase draft</caption>
+                <thead><tr><th scope="col">Party / Ledger</th><th scope="col" class="tb-num">Balance</th><th scope="col">Confirmation</th><th scope="col">State</th><th scope="col">Age / Due</th><th scope="col"><span class="tb-sr">Detail</span></th></tr></thead>
+                <tbody id="caConfBody"></tbody>
+              </table>
+            </div>
+            <div id="caConfDetail"></div>
+          </div>
+          <div id="caPanelAllocations" class="tb-gst-panel tb-ca-panel hidden"></div>
+          <div id="caPanelPbc" class="tb-gst-panel tb-ca-panel hidden"></div>
+          <div id="caPanelClauses" class="tb-gst-panel tb-ca-panel hidden"></div>
+        </div>
+      </section>
+
+
+      <!-- ==============================================
+           EXPORT DESK (Phase 6)
+           ============================================== -->
+      <section class="view-panel hidden" id="viewExportDesk" aria-labelledby="exTitle">
+        <div class="tb-page-head">
+          <div>
+            <p class="tb-hero-eyebrow">Exports &middot; incentives &middot; realization</p>
+            <h1 id="exTitle">Export Desk</h1>
+            <p class="tb-subtitle">Shipments, RoDTEP / Drawback / IGST incentives, RFD deficiencies, realization &amp; e-BRC, and EPCG / Advance Authorisation obligations &mdash; per client, per IEC.</p>
+          </div>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-secondary" id="btnExRefresh">Refresh</button>
+            <button type="button" class="btn-primary-commit" id="btnExDemo">Load sample desk</button>
+          </div>
+        </div>
+        <p class="tb-banner tb-banner-info" role="note"><strong>Screening and working papers only.</strong> Nothing is filed, submitted or sent automatically &mdash; not to DGFT, ICEGATE, the GST portal or your AD bank. Verify every figure, deadline and status on DGFT / ICEGATE / GST and with your AD bank and CHA before acting; drafts here need your review before you send them yourself.</p>
+        <div class="tb-toolbar tb-gst-toolbar">
+          <label class="tb-field"><span>Client</span><select id="exClientSelect" aria-label="Export desk client"></select></label>
+          <label class="tb-field"><span>Financial year</span><select id="exFySelect" aria-label="Financial year"></select></label>
+          <label class="tb-field"><span>IEC</span><select id="exIecSelect" aria-label="Importer Exporter Code"></select></label>
+          <span class="tb-count" id="exWsMeta" aria-live="polite"></span>
+          <span class="tb-spacer"></span>
+          <label class="tb-field"><span>Export</span>
+            <select id="exExportWhat" aria-label="Export type">
+              <option value="export_pack_json">Full export pack (JSON)</option>
+              <option value="shipments_csv">Shipments (CSV)</option>
+              <option value="incentives_csv">Incentives &amp; refunds (CSV)</option>
+              <option value="rfd_csv">RFD deficiencies (CSV)</option>
+              <option value="realization_csv">Realization / e-BRC (CSV)</option>
+              <option value="obligations_csv">Obligations (CSV)</option>
+              <option value="exceptions_csv">Exception queue (CSV)</option>
+            </select></label>
+          <button type="button" class="btn-secondary" id="btnExExport">Export</button>
+        </div>
+        <div id="exEmpty" class="tb-empty hidden">
+          <h2>No export desk yet</h2>
+          <p>Load the sample desk to explore shipments, stuck incentives, RFD deficiencies, realization ageing and export obligations for an invented exporter.</p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnExDemo2">Load sample desk</button>
+            <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
+          </div>
+          <p class="text-dim-sm">Sample data uses invented names, IECs, shipping bills and amounts.</p>
+        </div>
+        <div id="exBody" class="hidden">
+          <div class="tb-tabs" role="tablist" aria-label="Export desk sections">
+            <button type="button" role="tab" class="tb-tab active" id="exTabOverview" data-ex-tab="overview" aria-selected="true" aria-controls="exPanelOverview">Overview</button>
+            <button type="button" role="tab" class="tb-tab" id="exTabShipments" data-ex-tab="shipments" aria-selected="false" aria-controls="exPanelShipments">Shipments</button>
+            <button type="button" role="tab" class="tb-tab" id="exTabIncentives" data-ex-tab="incentives" aria-selected="false" aria-controls="exPanelIncentives">Incentives &amp; Refunds</button>
+            <button type="button" role="tab" class="tb-tab" id="exTabRfd" data-ex-tab="rfd" aria-selected="false" aria-controls="exPanelRfd">RFD Deficiencies</button>
+            <button type="button" role="tab" class="tb-tab" id="exTabRealization" data-ex-tab="realization" aria-selected="false" aria-controls="exPanelRealization">Realization / e-BRC</button>
+            <button type="button" role="tab" class="tb-tab" id="exTabObligations" data-ex-tab="obligations" aria-selected="false" aria-controls="exPanelObligations">Obligations</button>
+          </div>
+          <div id="exPanelOverview" class="tb-gst-panel tb-ex-panel" role="tabpanel" aria-labelledby="exTabOverview"></div>
+          <div id="exPanelShipments" class="tb-gst-panel tb-ex-panel hidden" role="tabpanel" aria-labelledby="exTabShipments">
+            <div class="tb-toolbar tb-searchbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="exShipSearch" placeholder="Invoice, shipping bill, buyer, port&hellip;" aria-label="Search shipments"></label>
+              <label class="tb-field"><span>State</span><select id="exShipState" aria-label="Filter shipments by state"></select></label>
+              <span class="tb-count" id="exShipCount" aria-live="polite"></span>
+            </div>
+            <div id="exShipSummary"></div>
+            <div id="exShipTable"></div>
+            <div id="exShipDetail"></div>
+          </div>
+          <div id="exPanelIncentives" class="tb-gst-panel tb-ex-panel hidden" role="tabpanel" aria-labelledby="exTabIncentives">
+            <div class="tb-toolbar tb-searchbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="exIncSearch" placeholder="Scheme, scroll, ARN, scrip&hellip;" aria-label="Search incentives and refunds"></label>
+              <label class="tb-field"><span>Scheme</span><select id="exIncScheme" aria-label="Filter by scheme"></select></label>
+              <span class="tb-count" id="exIncCount" aria-live="polite"></span>
+            </div>
+            <div id="exIncSummary"></div>
+            <div id="exIncTable"></div>
+            <div id="exIncDetail"></div>
+          </div>
+          <div id="exPanelRfd" class="tb-gst-panel tb-ex-panel hidden" role="tabpanel" aria-labelledby="exTabRfd">
+            <div class="tb-toolbar tb-searchbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="exRfdSearch" placeholder="ARN, category, owner&hellip;" aria-label="Search RFD deficiencies"></label>
+              <label class="tb-field"><span>Status</span><select id="exRfdStatus" aria-label="Filter RFD deficiencies by status"></select></label>
+              <span class="tb-count" id="exRfdCount" aria-live="polite"></span>
+            </div>
+            <div id="exRfdSummary"></div>
+            <div id="exRfdTable"></div>
+            <div id="exRfdDetail"></div>
+          </div>
+          <div id="exPanelRealization" class="tb-gst-panel tb-ex-panel hidden" role="tabpanel" aria-labelledby="exTabRealization">
+            <div class="tb-toolbar tb-searchbar" role="search">
+              <label class="tb-field"><span>Search</span><input type="search" id="exRealSearch" placeholder="Buyer, invoice, shipping bill&hellip;" aria-label="Search realization"></label>
+              <label class="tb-field"><span>Filter</span>
+                <select id="exRealFilter" aria-label="Filter realization rows">
+                  <option value="">All realization rows</option>
+                  <option value="overdue">Overdue only</option>
+                  <option value="ebrc_pending">e-BRC pending</option>
+                  <option value="caution">Caution-list risk</option>
+                </select></label>
+              <span class="tb-count" id="exRealCount" aria-live="polite"></span>
+            </div>
+            <div id="exRealAgeing"></div>
+            <div id="exRealTable"></div>
+            <div id="exRealDetail"></div>
+          </div>
+          <div id="exPanelObligations" class="tb-gst-panel tb-ex-panel hidden" role="tabpanel" aria-labelledby="exTabObligations">
+            <div id="exOblSummary"></div>
+            <div id="exOblBody"></div>
+          </div>
+          <div class="tb-card ex-import-card">
+            <div class="tb-card-head"><h2>Import CSV</h2><span class="tb-count">Preview first &mdash; nothing is stored until you commit</span></div>
+            <div class="tb-toolbar">
+              <label class="tb-field"><span>Kind</span>
+                <select id="exImportKind" aria-label="CSV import kind">
+                  <option value="shipments">Shipments</option>
+                  <option value="incentives">Incentives</option>
+                  <option value="realizations">Realizations</option>
+                  <option value="obligations">Obligations</option>
+                  <option value="rfd">RFD deficiencies</option>
+                </select></label>
+              <label class="tb-field"><span>CSV file</span><input type="file" id="exImportFile" accept=".csv,text/csv" aria-label="CSV file to import"></label>
+              <button type="button" class="btn-secondary" id="btnExImportPreview">Preview</button>
+              <button type="button" class="btn-primary-commit" id="btnExImportCommit" disabled title="Preview the current CSV first">Commit import</button>
+            </div>
+            <label class="tb-field ex-import-text-field"><span>Or paste CSV</span>
+              <textarea class="tb-draft" id="exImportText" rows="4" placeholder="invoice_no,shipping_bill_no,buyer,fob_inr&hellip;" aria-label="Paste CSV content"></textarea></label>
+            <div id="exImportResult" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- ==============================================
            STEP 1: UPLOAD & EXTRACTION SCREEN
            ============================================== -->
@@ -459,7 +883,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="text" id="filterSearchInput" placeholder="Filter by Party, Ledger, Narration, or Reference...">
+            <input type="text" id="filterSearchInput" aria-label="Filter vouchers" placeholder="Filter by Party, Ledger, Narration, or Reference...">
           </div>
           <div class="filter-tabs" id="voucherTypeFilterTabs">
             <button class="filter-tab active" data-vtype="ALL">All Vouchers</button>
@@ -703,7 +1127,7 @@
             <span class="text-dim-sm">Verify supplier GSTINs offline before booking ITC</span>
           </div>
           <div class="gstin-val-controls">
-            <input type="text" id="gstinCheckInput" class="text-input" maxlength="15" placeholder="e.g. 27AABCU9603R1ZM" style="width: 220px; text-transform: uppercase;">
+            <input type="text" id="gstinCheckInput" aria-label="GSTIN to validate" class="text-input" maxlength="15" placeholder="e.g. 27AABCU9603R1ZM" style="width: 220px; text-transform: uppercase;">
             <button type="button" class="btn-secondary" id="btnCheckGstin">Validate GSTIN</button>
             <span id="gstinCheckResult" class="gstin-check-badge hidden"></span>
           </div>
@@ -809,7 +1233,7 @@
             </div>
           </div>
           <div class="fullpage-header-right" style="display:flex; gap:10px; align-items:center;">
-            <input type="number" id="misOpeningCash" class="text-input" placeholder="Opening Cash (₹)" value="500000" style="width:160px;">
+            <input type="number" id="misOpeningCash" aria-label="Opening cash in rupees" class="text-input" placeholder="Opening Cash (₹)" value="500000" style="width:160px;">
             <button type="button" class="btn-secondary" id="btnRefreshMis">Refresh Analytics</button>
           </div>
         </div>
@@ -876,9 +1300,9 @@
         <div class="suite-card rule-form-card">
           <h3>Add / Update Ledger Mapping Rule</h3>
           <div class="rule-form-row">
-            <input type="text" id="rulePatternInput" class="text-input" placeholder="Keyword or Vendor (e.g. SWIGGY, AWS, AIRTEL)">
-            <input type="text" id="ruleLedgerInput" class="text-input" placeholder="Target Tally Ledger (e.g. Staff Welfare Expenses)">
-            <select id="ruleVtypeInput" class="text-input" style="max-width:160px;">
+            <input type="text" id="rulePatternInput" aria-label="Keyword or vendor pattern" class="text-input" placeholder="Keyword or Vendor (e.g. SWIGGY, AWS, AIRTEL)">
+            <input type="text" id="ruleLedgerInput" aria-label="Target Tally ledger" class="text-input" placeholder="Target Tally Ledger (e.g. Staff Welfare Expenses)">
+            <select id="ruleVtypeInput" aria-label="Voucher type" class="text-input" style="max-width:160px;">
               <option value="">Any Voucher Type</option>
               <option value="Payment">Payment</option>
               <option value="Receipt">Receipt</option>
@@ -886,7 +1310,7 @@
               <option value="Sales">Sales</option>
               <option value="Journal">Journal</option>
             </select>
-            <input type="text" id="ruleGstinInput" class="text-input" maxlength="15" placeholder="Optional GSTIN" style="max-width:190px; text-transform:uppercase;">
+            <input type="text" id="ruleGstinInput" aria-label="Optional GSTIN" class="text-input" maxlength="15" placeholder="Optional GSTIN" style="max-width:190px; text-transform:uppercase;">
             <button type="button" class="btn-primary-commit" id="btnAddRule" style="padding:10px 18px;">Save Rule</button>
           </div>
         </div>
@@ -929,13 +1353,13 @@
             <h3>💬 WhatsApp Invoice &amp; Payment Reminder</h3>
             <p class="text-dim-sm">Share invoices, payment confirmations, or polite overdue reminders in 1 click.</p>
             <div class="rule-form-row" style="margin-top:12px;">
-              <input type="text" id="waPartyInput" class="text-input" placeholder="Party / Customer Name">
-              <input type="tel" id="waPhoneInput" class="text-input" placeholder="WhatsApp # (e.g. 9876543210)">
+              <input type="text" id="waPartyInput" aria-label="Party or customer name" class="text-input" placeholder="Party / Customer Name">
+              <input type="tel" id="waPhoneInput" aria-label="WhatsApp number" class="text-input" placeholder="WhatsApp # (e.g. 9876543210)">
             </div>
             <div class="rule-form-row">
-              <input type="number" id="waAmountInput" class="text-input" placeholder="Amount (₹)">
-              <input type="text" id="waRefInput" class="text-input" placeholder="Invoice / Ref #">
-              <select id="waTemplateSelect" class="text-input">
+              <input type="number" id="waAmountInput" aria-label="Amount in rupees" class="text-input" placeholder="Amount (₹)">
+              <input type="text" id="waRefInput" aria-label="Invoice or reference number" class="text-input" placeholder="Invoice / Ref #">
+              <select id="waTemplateSelect" aria-label="WhatsApp message template" class="text-input">
                 <option value="payment_reminder">Payment Reminder</option>
                 <option value="invoice_share">Invoice Share</option>
                 <option value="payment_receipt">Payment Receipt</option>
@@ -954,13 +1378,13 @@
             <h3>🚚 E-Way Bill Readiness (&ge; ₹50,000) &amp; NIC JSON</h3>
             <p class="text-dim-sm">Auto-detects high-value Sales/Purchase vouchers and generates NIC Portal JSON v1.0.04.</p>
             <div class="rule-form-row" style="margin-top:12px;">
-              <input type="text" id="ewayFromGstin" class="text-input" value="27AAACH7409R1Z1" placeholder="Your GSTIN" maxlength="15" style="text-transform:uppercase;">
-              <input type="text" id="ewayFromPin" class="text-input" value="400001" placeholder="From Pincode" maxlength="6">
-              <input type="text" id="ewayToPin" class="text-input" value="400001" placeholder="To Pincode" maxlength="6">
+              <input type="text" id="ewayFromGstin" aria-label="Your GSTIN" class="text-input" value="27AAACH7409R1Z1" placeholder="Your GSTIN" maxlength="15" style="text-transform:uppercase;">
+              <input type="text" id="ewayFromPin" aria-label="From pincode" class="text-input" value="400001" placeholder="From Pincode" maxlength="6">
+              <input type="text" id="ewayToPin" aria-label="To pincode" class="text-input" value="400001" placeholder="To Pincode" maxlength="6">
             </div>
             <div class="rule-form-row">
-              <input type="text" id="ewayVehicle" class="text-input" placeholder="Vehicle No (e.g. MH01AB1234)" style="text-transform:uppercase;">
-              <input type="text" id="ewayHsn" class="text-input" value="9983" placeholder="HSN Code">
+              <input type="text" id="ewayVehicle" aria-label="Vehicle number" class="text-input" placeholder="Vehicle No (e.g. MH01AB1234)" style="text-transform:uppercase;">
+              <input type="text" id="ewayHsn" aria-label="HSN code" class="text-input" value="9983" placeholder="HSN Code">
               <button type="button" class="btn-secondary" id="btnScanEway">Scan Staged Vouchers</button>
             </div>
             <div id="ewayListBox" class="mis-top-list" style="margin-top:12px;"></div>
@@ -997,15 +1421,179 @@
         </div>
       </section>
 
+      <!-- ==============================================
+           SUITE VIEW: STUCK-MONEY DESK
+           ============================================== -->
+      <section class="view-panel hidden" id="viewStuckMoney">
+        <div class="fullpage-card">
+          <h1>Stuck-Money Desk</h1>
+          <p class="tb-subtitle">Money blocked or overdue across clients, ranked by &#8377; &times; deadline.</p>
+          <details class="tb-details"><summary>What is in this queue?</summary><p>One multi-client queue for money that is blocked or overdue: GST ITC stuck with non-filing suppliers, TDS credit missing in 26AS, MSME receivables past 15/45 days, AP 43B(h) risk, and export incentives/refunds in query. Ranked by rupees × deadline. Chase drafts need your approval — nothing is sent or filed automatically.</p></details>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;">
+            <button type="button" class="btn-primary-commit" id="btnStuckDemo">Try sample data</button>
+            <button type="button" class="btn-secondary" id="btnStuckExport">Export queue (CSV)</button>
+          </div>
+          <div id="stuckSummary" class="tb-kpi-row"></div>
+          <div class="tb-toolbar" role="search">
+            <label class="tb-field"><span>Search queue</span><input type="search" id="stuckSearch" placeholder="Counterparty, client, reference…" aria-label="Search stuck-money queue"></label>
+            <label class="tb-field"><span>Priority</span><select id="stuckPriorityFilter" aria-label="Filter by priority"><option value="">All priorities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+            <span class="tb-count" id="stuckCount" aria-live="polite"></span>
+          </div>
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead><tr>
+                <th>Priority</th><th>Source</th><th>Client</th><th>Counterparty</th>
+                <th>Reference</th><th>At stake</th><th>Deadline</th><th>Status</th><th></th>
+              </tr></thead>
+              <tbody id="stuckTableBody">
+                <tr><td colspan="9" style="text-align:center;padding:20px;">Load the demo data to see the ranked queue.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="stuckDetail" style="margin-top:16px;"></div>
+          <p class="text-dim-sm" id="stuckNote"></p>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           SUITE VIEW: MONTH-CLOSE GATE
+           ============================================== -->
+      <section class="view-panel hidden" id="viewIntake">
+        <div class="fullpage-card">
+          <h1>Month-Close Gate</h1>
+          <p class="tb-subtitle">Check a client-month is complete and safe before posting.</p>
+          <details class="tb-details"><summary>What does the gate check?</summary><p>Before posting a client-month, check it is complete and safe: expected documents received, no duplicate files/vouchers, no sister-concern GSTIN, statement continuity from last month, and totals that add up. Blocking exceptions stop the Tally push unless a reviewer records an override.</p></details>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;">
+            <button type="button" class="btn-primary-commit" id="btnIntakeMessy">Check messy sample month</button>
+            <button type="button" class="btn-secondary" id="btnIntakeClean">Check clean sample month</button>
+          </div>
+          <div id="intakeSummary" style="margin:10px 0;"></div>
+          <div id="intakeChecklist"></div>
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead><tr><th>Severity</th><th>Exception</th><th>Detail</th><th>Action</th></tr></thead>
+              <tbody id="intakeTableBody">
+                <tr><td colspan="4" style="text-align:center;padding:20px;">Run a demo check to see exceptions.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3 style="margin-top:16px;">Client query draft (approve before sending)</h3>
+          <textarea id="intakeQuery" rows="6" class="tb-textarea" readonly aria-label="Client query draft"></textarea>
+          <button type="button" class="btn-secondary" id="btnIntakeCopy">Copy query draft</button>
+        </div>
+      </section>
+
+
+      <!-- ==============================================
+           SUITE VIEW: IMPORT CENTRE (Phase 2)
+           ============================================== -->
+      <section class="view-panel hidden" id="viewImportCentre">
+        <div class="fullpage-card">
+          <h1>Imports</h1>
+          <p class="tb-subtitle">Preview first — nothing is stored until you commit.</p>
+          <details class="tb-details"><summary>Supported files</summary><p>Import real exports into the Stuck-Money Desk: Tally bill-wise outstanding (XML/Excel/CSV), receivables ageing, purchase register, GSTR-2B JSON, TDS books, AIS (decrypted JSON or category CSV), Form 26AS (TRACES text/CSV/JSON) and counterparty contacts. Preview first — mapping, row errors and duplicates are shown before anything is stored. Re-importing the same file adds nothing twice. Nothing is filed or sent automatically.</p></details>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:end;">
+            <label>Import type<br>
+              <select id="p2Kind">
+                <option value="tally_outstanding">Tally outstanding (XML/Excel/CSV)</option>
+                <option value="receivables_ageing">Receivables ageing (Excel/CSV)</option>
+                <option value="purchase_register">Purchase register (books)</option>
+                <option value="gstr2b">GSTR-2B JSON</option>
+                <option value="tds_books">TDS as per books</option>
+                <option value="ais">AIS (decrypted JSON / category CSV)</option>
+                <option value="form26as">Form 26AS (text/CSV/JSON)</option>
+                <option value="contacts">Counterparty contacts (CSV/Excel)</option>
+              </select>
+            </label>
+            <label>Client (CA-firm client this file belongs to)<br>
+              <input type="text" id="p2Client" placeholder="e.g. Sharma Traders" style="min-width:220px;">
+            </label>
+            <label>Direction<br>
+              <select id="p2Direction">
+                <option value="auto">Auto (XML sign/group)</option>
+                <option value="receivables">Receivables</option>
+                <option value="payables">Payables</option>
+              </select>
+            </label>
+            <label>File<br><input type="file" id="p2File"></label>
+            <button type="button" class="btn-secondary" id="btnP2Preview">Preview import</button>
+            <button type="button" class="btn-primary-commit" id="btnP2Commit" disabled title="Preview the current file first">Commit import</button>
+            <button type="button" class="btn-secondary" id="btnP2Demo">Try sample data</button>
+            <button type="button" class="btn-secondary" id="btnP2Queue">Show imported queue</button>
+          </div>
+          <div id="p2ImportSummary" style="margin:10px 0;"></div>
+          <div id="p2ImportDetail"></div>
+          <h3 style="margin-top:18px;">Stuck-Money queue from imports</h3>
+          <div id="p2QueueSummary" class="tb-kpi-row"></div>
+          <div class="tb-toolbar" role="search">
+            <label class="tb-field"><span>Search queue</span><input type="search" id="p2QueueSearch" placeholder="Counterparty, client, reference…" aria-label="Search imported queue"></label>
+            <label class="tb-field"><span>Contact</span><select id="p2QueueContactFilter" aria-label="Filter by contact match"><option value="">All</option><option value="matched">Matched</option><option value="unmatched">Unmatched</option></select></label>
+            <span class="tb-count" id="p2QueueCount" aria-live="polite"></span>
+          </div>
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead><tr><th>Priority</th><th>Source</th><th>Client</th><th>Counterparty</th><th>Reference</th><th>At stake</th><th>Deadline</th><th>Contact</th><th>Status</th><th></th></tr></thead>
+              <tbody id="p2QueueBody"><tr><td colspan="10" style="text-align:center;padding:20px;">Import a file or load the synthetic demo.</td></tr></tbody>
+            </table>
+          </div>
+          <div id="p2ItemDetail" style="margin-top:16px;"></div>
+        </div>
+      </section>
+
+      <!-- ==============================================
+           SUITE VIEW: CONTACTS & FOLLOW-UPS (Phase 2)
+           ============================================== -->
+      <section class="view-panel hidden" id="viewContacts">
+        <div class="fullpage-card">
+          <h1>Contacts &amp; Follow-ups</h1>
+          <p class="tb-subtitle">Who to chase, and what is due next. The software sends nothing.</p>
+          <details class="tb-details"><summary>How matching works</summary><p>Counterparty contact master matched to stuck-money exceptions by GSTIN/TAN/PAN/name. Unmatched counterparties are listed for resolution. Reply tracking records human-approved chases, replies, promises and recovered rupees with evidence — the software sends nothing.</p></details>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:end;">
+            <label class="tb-field"><span>Search contacts</span><input type="search" id="p2ContactSearch" placeholder="name, GSTIN, TAN, email"></label>
+            <label class="tb-field"><span>Type</span><select id="p2ContactTypeFilter" aria-label="Filter contacts by type"><option value="">All types</option><option>customer</option><option>supplier</option><option>vendor</option><option>deductor</option><option>authority</option><option>client</option><option>other</option></select></label>
+            <button type="button" class="btn-secondary" id="btnP2ContactSearch">Search</button>
+            <button type="button" class="btn-secondary" id="btnP2ContactsExport">Export contacts (CSV)</button>
+            <button type="button" class="btn-secondary" id="btnP2FollowupsExport">Export follow-ups (CSV)</button>
+            <button type="button" class="btn-secondary" id="btnP2TimelineExport">Export timeline (CSV)</button>
+          </div>
+          <div class="results-table-wrap fullpage-table-wrap">
+            <table class="results-table">
+              <thead><tr><th>Name</th><th>Type</th><th>Client</th><th>GSTIN</th><th>TAN</th><th>Email</th><th>Phone/WhatsApp</th><th>Udyam</th><th></th></tr></thead>
+              <tbody id="p2ContactsBody"><tr><td colspan="9" style="text-align:center;padding:20px;">No contacts loaded yet.</td></tr></tbody>
+            </table>
+          </div>
+          <h3 style="margin-top:18px;">Add / edit contact</h3>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+            <input type="hidden" id="p2ContactId">
+            <label>Name<br><input type="text" id="p2ContactName"></label>
+            <label>Type<br><select id="p2ContactType"><option>customer</option><option>supplier</option><option>vendor</option><option>deductor</option><option>authority</option><option>client</option><option>other</option></select></label>
+            <label>Client<br><input type="text" id="p2ContactClient"></label>
+            <label>GSTIN<br><input type="text" id="p2ContactGstin"></label>
+            <label>TAN<br><input type="text" id="p2ContactTan"></label>
+            <label>Email<br><input type="email" id="p2ContactEmail" placeholder="name@company.in"></label>
+            <label>Phone/WhatsApp<br><input type="text" id="p2ContactPhone"></label>
+            <label>Udyam category<br><select id="p2ContactUdyam"><option value="">—</option><option>Micro</option><option>Small</option><option>Medium</option></select></label>
+            <button type="button" class="btn-primary-commit" id="btnP2ContactSave">Save contact</button>
+            <button type="button" class="btn-secondary" id="btnP2ContactClear">Clear form</button>
+            <span class="text-dim-sm">Name and client are required. GSTIN/TAN are validated on save.</span>
+          </div>
+          <h3 style="margin-top:18px;">Unmatched counterparties</h3>
+          <div id="p2Unmatched"></div>
+          <h3 style="margin-top:18px;">Follow-ups due</h3>
+          <div id="p2Followups"></div>
+        </div>
+      </section>
+
     </main>
+    </div><!-- /tb-shell -->
 
     <!-- TOAST NOTIFICATION CONTAINER -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-label="Notifications"></div>
 
     <!-- AUTOCOMPLETE DROPDOWN PORTAL -->
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=5.1"></script>
+  <script src="/static/js/app.js?v=7.0"></script>
 </body>
 </html>

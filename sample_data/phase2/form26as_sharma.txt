@@ -1,0 +1,13 @@
+SYNTHETIC FORM 26AS - Annual Tax Statement
+PAN: AAQCS1234F  Name: SHARMA TRADERS (DEMO)  Assessment Year: 2027-28
+PART A - Details of Tax Deducted at Source
+Sr. No.^Name of Deductor^TAN of Deductor^Total Amount Paid/Credited^Total Tax Deducted^Total TDS Deposited
+1^BigRetail Ltd^MUMB12345E^5000000.00^100000.00^40000.00
+Sr. No.^Section^Transaction Date^Status of Booking^Date of Booking^Remarks^Amount Paid/Credited^Tax Deducted^TDS Deposited
+1^194C^15-Sep-2026^F^30-Oct-2026^^5000000.00^100000.00^40000.00
+2^EuroMart India^DELE67890F^500000.00^50000.00^50000.00
+Sr. No.^Section^Transaction Date^Status of Booking^Date of Booking^Remarks^Amount Paid/Credited^Tax Deducted^TDS Deposited
+1^194J^20-Sep-2026^F^30-Oct-2026^^500000.00^50000.00^50000.00
+PART C - Details of Tax Paid (other than TDS or TCS)
+Sr. No.^Major Head^Minor Head^Tax^Surcharge^Education Cess^Interest^Others^Total Tax^BSR Code^Date of Deposit^Challan Serial No.^Remarks
+1^0021^300^100000.00^0.00^4000.00^0.00^0.00^104000.00^0510308^15-Sep-2026^12345^

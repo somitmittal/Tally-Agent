@@ -1,0 +1,3 @@
+invoice_no,shipping_bill_no,buyer,shipment_date,invoice_date,currency,amount_inr,realized_inr,terms,inr_invoiced,due_date,extension_until,writeoff_amount,writeoff_approved,status,ebrc_no,ebrc_date,fira_ref,edpms_status
+EXP/26/101,SB-DEMO-1101,Nordwind Trading GmbH (Demo),2026-12-03,2026-12-01,EUR,900000,0,open_account,false,,,,,open,,,,open
+EXP/26/102,SB-DEMO-1102,BluePeak Imports LLC (Demo),2026-12-10,2026-12-08,USD,650000,200000,lc,false,,,,,partial,,,,open

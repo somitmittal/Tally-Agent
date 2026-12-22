@@ -5,7 +5,7 @@ Communicates with Tally's local XML server (default port 9000).
 
 import html
 import re
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 import defusedxml.ElementTree as ET
 import requests
 

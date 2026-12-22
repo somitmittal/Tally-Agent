@@ -22,3 +22,11 @@ src-tauri/binaries/
 .projectmem/watch.pid
 .projectmem/watch.log
 .projectmem/structure.json
+.stuck_money_state.json
+.intake_gate_state.json
+.ledger_rules.json
+.phase2_state.json
+.phase3_state.json
+.phase4_state.json
+.phase5_state.json
+.phase6_state.json

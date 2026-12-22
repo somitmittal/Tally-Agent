@@ -1,0 +1,7 @@
+Name,Type,Client,GSTIN,PAN,TAN,Email,Phone,Udyam Category,Notes
+Metro Packaging,supplier,Sharma Traders (Demo),27AAQCM4567R1Z8,,,accounts@metropackaging.example,9820011111,,Synthetic demo contact
+BigRetail Ltd,customer,Sharma Traders (Demo),27AAECB1234F1Z6,,MUMB12345E,ap@bigretail.example,9820022222,,Synthetic demo contact
+Tiny Tools,vendor,Sharma Traders (Demo),27AAKCT9876P1Z4,,,owner@tinytools.example,9820033333,Micro,Synthetic demo contact
+Surat Textiles,supplier,Sharma Traders (Demo),24AAQCS5555R1Z2,,,sales@surattextiles.example,9820044444,,Synthetic demo contact
+Metro Packging,supplier,Sharma Traders (Demo),,,,,9820011111,,Deliberate typo duplicate-name row for fuzzy-match testing
+Bad GSTIN Co,supplier,Sharma Traders (Demo),27BAD,,,,,,Invalid GSTIN row should error

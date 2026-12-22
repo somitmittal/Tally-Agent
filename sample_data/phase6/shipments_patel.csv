@@ -1,0 +1,3 @@
+invoice_no,invoice_date,shipping_bill_no,shipping_bill_date,port,leo_date,egm_date,buyer,country,currency,fob_inr,igst_paid,gstr1_invoice_no,gstr1_fob_inr,gstr3b_igst,gstin,schemes,status
+EXP/26/101,2026-12-01,SB-DEMO-1101,2026-12-02,INMUN1 (Demo),2026-12-03,2026-12-05,Nordwind Trading GmbH (Demo),DE,EUR,900000,0,EXP/26/101,900000,,24AAECP1234F1Z5,lut;rodtep,egm_filed
+EXP/26/102,2026-12-08,SB-DEMO-1102,2026-12-09,INNSA1 (Demo),2026-12-10,,BluePeak Imports LLC (Demo),US,USD,650000,117000,EXP/26/102,650000,117000,24AAECP1234F1Z5,igst,leo

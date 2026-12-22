@@ -1,0 +1,571 @@
+{
+  "as_of": "2026-12-21",
+  "label": "Synthetic Phase 3 GST close demo \u2014 invented names, GSTINs and amounts. Covers partial payment, credit note, exactly-180-days, Rule 37/37A reversal and reclaim, IMS pending/rejected, ineligible 17(5)/42-43, Sec 16(4) time-barred, missing payment date/status, duplicate, import/ISD/RCM, not-in-books.",
+  "synthetic": true,
+  "workspaces": [
+    {
+      "checklist_inputs": {
+        "human_signoff": "pending"
+      },
+      "client": "Sharma Traders (Demo)",
+      "client_gstin": "27AAQCS1234F1Z5",
+      "decisions": [
+        {
+          "decided_by": "Demo CA",
+          "decision": "reject",
+          "entry_id": "sharma-ims-rejected",
+          "note": "Duplicate of INV-77 already claimed in October (synthetic)",
+          "portal_action_done": true
+        }
+      ],
+      "entries": [
+        {
+          "cgst": 45000,
+          "claim_period": "2026-11",
+          "id": "sharma-metro-101",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-08",
+          "invoice_no": "INV-101",
+          "invoice_value": 590000,
+          "payments": [
+            {
+              "amount": 590000,
+              "date": "2026-11-20",
+              "reference": "NEFT-1"
+            }
+          ],
+          "sgst": 45000,
+          "source_period": "2026-11",
+          "supplier": "Metro Packaging",
+          "supplier_gstin": "27AAQCM4567R1Z8",
+          "taxable_value": 500000
+        },
+        {
+          "cgst": 45000,
+          "claim_period": "2026-11",
+          "id": "sharma-metro-101-duplicate",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-08",
+          "invoice_no": "INV-101",
+          "invoice_value": 590000,
+          "payments": [
+            {
+              "amount": 590000,
+              "date": "2026-11-20"
+            }
+          ],
+          "sgst": 45000,
+          "source_period": "2026-11",
+          "supplier": "Metro Packaging",
+          "supplier_gstin": "27AAQCM4567R1Z8",
+          "taxable_value": 500000
+        },
+        {
+          "claim_period": "2026-11",
+          "id": "sharma-surat-881",
+          "igst": 36000,
+          "ims_action": "no_action",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-20",
+          "invoice_no": "ST-881",
+          "invoice_value": 236000,
+          "payment_status": "unpaid",
+          "source_period": "2026-11",
+          "supplier": "Surat Textiles",
+          "supplier_gstin": "24AAQCS5555R1Z2",
+          "taxable_value": 200000
+        },
+        {
+          "cgst": 24750,
+          "claim_period": "2026-11",
+          "eligibility": "ineligible_17_5",
+          "id": "sharma-tiny-ineligible",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-10",
+          "invoice_no": "TT-309",
+          "invoice_value": 324500,
+          "payments": [
+            {
+              "amount": 324500,
+              "date": "2026-11-25"
+            }
+          ],
+          "sgst": 24750,
+          "source_period": "2026-11",
+          "supplier": "Tiny Tools",
+          "supplier_gstin": "27AAKCT9876P1Z4",
+          "taxable_value": 275000
+        },
+        {
+          "claim_period": "2026-04",
+          "id": "sharma-rule37-partial",
+          "igst": 36000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-04-10",
+          "invoice_no": "HP-40",
+          "invoice_value": 236000,
+          "itc_availed_date": "2026-05-20",
+          "payments": [
+            {
+              "amount": 118000,
+              "date": "2026-04-20",
+              "reference": "part payment"
+            }
+          ],
+          "source_period": "2026-04",
+          "supplier": "HalfPaid Hardware",
+          "supplier_gstin": "27AAQCH1111R1Z1",
+          "taxable_value": 200000
+        },
+        {
+          "cgst": 4500,
+          "claim_period": "2026-06",
+          "id": "sharma-exactly-180",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-06-24",
+          "invoice_no": "ED-180",
+          "invoice_value": 59000,
+          "payment_status": "unpaid",
+          "sgst": 4500,
+          "source_period": "2026-06",
+          "supplier": "ExactDay Enterprises",
+          "supplier_gstin": "27AAQCE2222R1Z2",
+          "taxable_value": 50000
+        },
+        {
+          "claim_period": "2026-01",
+          "id": "sharma-rule37-reclaim",
+          "igst": 18000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-01-10",
+          "invoice_no": "LP-9",
+          "invoice_value": 118000,
+          "payments": [
+            {
+              "amount": 118000,
+              "date": "2026-11-15"
+            }
+          ],
+          "prior_reversals": [
+            {
+              "amount": 18000,
+              "period": "2026-08",
+              "rule": "37"
+            }
+          ],
+          "source_period": "2026-01",
+          "supplier": "LatePaid Logistics",
+          "supplier_gstin": "27AAQCL3333R1Z3",
+          "taxable_value": 100000,
+          "supplier_gstr1_filed": true,
+          "supplier_gstr3b_filed": true,
+          "supplier_gstr3b_filed_date": "2026-02-20"
+        },
+        {
+          "id": "sharma-ims-pending",
+          "igst": 9000,
+          "ims_action": "pending",
+          "ims_communicated_date": "2026-09-12",
+          "in_gstr2b": false,
+          "invoice_date": "2026-09-05",
+          "invoice_no": "PP-55",
+          "invoice_value": 59000,
+          "payment_status": "unpaid",
+          "source_period": "2026-09",
+          "supplier": "Pending Parts Co",
+          "supplier_gstin": "27AAQCP4444R1Z4",
+          "taxable_value": 50000
+        },
+        {
+          "claim_period": "2026-11",
+          "id": "sharma-ims-rejected",
+          "igst": 7200,
+          "ims_action": "rejected",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-02",
+          "invoice_no": "WG-77",
+          "invoice_value": 47200,
+          "payment_status": "unpaid",
+          "source_period": "2026-11",
+          "supplier": "WrongGSTIN Traders",
+          "supplier_gstin": "27AAQCW5555R1Z5",
+          "taxable_value": 40000
+        },
+        {
+          "cgst": 9000,
+          "claim_period": "2026-11",
+          "id": "sharma-missing-2b",
+          "ims_action": "unknown",
+          "in_gstr2b": false,
+          "invoice_date": "2026-11-15",
+          "invoice_no": "GT-15",
+          "invoice_value": 118000,
+          "payments": [
+            {
+              "amount": 118000,
+              "date": "2026-11-28"
+            }
+          ],
+          "sgst": 9000,
+          "source_period": "2026-11",
+          "supplier": "Ghost Traders",
+          "supplier_gstin": "27AAQCG6666R1Z6",
+          "supplier_gstr1_filed": false,
+          "taxable_value": 100000
+        },
+        {
+          "claim_period": "2026-11",
+          "doc_type": "credit_note",
+          "id": "sharma-credit-note",
+          "igst": 1800,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-25",
+          "invoice_no": "CN-9",
+          "invoice_value": 11800,
+          "linked_invoice_no": "ST-881",
+          "source_period": "2026-11",
+          "supplier": "Surat Textiles",
+          "supplier_gstin": "24AAQCS5555R1Z2",
+          "taxable_value": 10000
+        },
+        {
+          "claim_period": "2025-08",
+          "id": "sharma-rule37a-due",
+          "igst": 27000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2025-08-10",
+          "invoice_no": "SF-100",
+          "invoice_value": 177000,
+          "payments": [
+            {
+              "amount": 177000,
+              "date": "2025-09-01"
+            }
+          ],
+          "source_period": "2025-08",
+          "supplier": "SlowFiler Supplies",
+          "supplier_gstin": "27AAQCS7777R1Z7",
+          "supplier_gstr1_filed": true,
+          "supplier_gstr3b_filed": false,
+          "taxable_value": 150000
+        },
+        {
+          "claim_period": "2025-06",
+          "id": "sharma-rule37a-reclaim",
+          "igst": 14400,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2025-06-10",
+          "invoice_no": "RF-200",
+          "invoice_value": 94400,
+          "payments": [
+            {
+              "amount": 94400,
+              "date": "2025-07-01"
+            }
+          ],
+          "prior_reversals": [
+            {
+              "amount": 14400,
+              "period": "2026-10",
+              "rule": "37A"
+            }
+          ],
+          "source_period": "2025-06",
+          "supplier": "Reformed Filer Ltd",
+          "supplier_gstin": "27AAQCR8888R1Z8",
+          "supplier_gstr1_filed": true,
+          "supplier_gstr3b_filed": true,
+          "supplier_gstr3b_filed_date": "2026-11-10",
+          "taxable_value": 80000
+        },
+        {
+          "cgst": 13500,
+          "claim_period": "2026-10",
+          "id": "sharma-missing-payment-date",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-10-05",
+          "invoice_no": "ND-31",
+          "invoice_value": 177000,
+          "payments": [
+            {
+              "amount": 177000,
+              "date": null
+            }
+          ],
+          "sgst": 13500,
+          "source_period": "2026-10",
+          "supplier": "NoDate Distributors",
+          "supplier_gstin": "27AAQCN9999R1Z9",
+          "taxable_value": 150000
+        },
+        {
+          "claim_period": "2026-10",
+          "id": "sharma-unknown-payment",
+          "igst": 5400,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-10-12",
+          "invoice_no": "MM-12",
+          "invoice_value": 35400,
+          "source_period": "2026-10",
+          "supplier": "Mystery Motors",
+          "supplier_gstin": "27AAQCM0001R1Z0",
+          "taxable_value": 30000
+        },
+        {
+          "claim_period": "2026-11",
+          "deemed_paid": true,
+          "doc_type": "import_goods",
+          "id": "sharma-import-goods",
+          "igst": 18000,
+          "ims_action": "no_action",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-03",
+          "invoice_no": "7654321",
+          "invoice_value": 118000,
+          "source_period": "2026-11",
+          "supplier": "Import BOE INNSA1",
+          "taxable_value": 100000
+        },
+        {
+          "claim_period": "2026-11",
+          "deemed_paid": true,
+          "doc_type": "isd",
+          "id": "sharma-isd",
+          "igst": 1800,
+          "ims_action": "no_action",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-05",
+          "invoice_no": "ISD-1",
+          "invoice_value": 11800,
+          "source_period": "2026-11",
+          "supplier": "Sharma HO ISD",
+          "supplier_gstin": "27AAQCH7777R1Z3",
+          "taxable_value": 10000
+        },
+        {
+          "amount_paid": 50000,
+          "cgst": 4500,
+          "claim_period": "2026-11",
+          "doc_type": "rcm_invoice",
+          "id": "sharma-rcm",
+          "ims_action": "unknown",
+          "in_gstr2b": false,
+          "invoice_date": "2026-11-12",
+          "invoice_no": "ADV-3",
+          "invoice_value": 59000,
+          "payment_date": "2026-11-30",
+          "payment_status": "paid",
+          "reverse_charge": true,
+          "sgst": 4500,
+          "source_period": "2026-11",
+          "supplier": "Advocate Services",
+          "taxable_value": 50000
+        },
+        {
+          "claim_period": "2026-11",
+          "id": "sharma-time-barred",
+          "igst": 3600,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2025-03-15",
+          "invoice_no": "AA-1",
+          "invoice_value": 23600,
+          "payments": [
+            {
+              "amount": 23600,
+              "date": "2025-04-01"
+            }
+          ],
+          "source_period": "2026-11",
+          "supplier": "Ancient Ancillaries",
+          "supplier_gstin": "27AAQCA1212R1Z1",
+          "taxable_value": 20000
+        },
+        {
+          "claim_period": "2026-11",
+          "id": "sharma-not-in-books",
+          "igst": 10800,
+          "ims_action": "no_action",
+          "in_books": false,
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-18",
+          "invoice_no": "UU-18",
+          "invoice_value": 70800,
+          "payment_status": "unpaid",
+          "source_period": "2026-11",
+          "supplier": "Unbooked Utilities",
+          "supplier_gstin": "27AAQCU3434R1Z2",
+          "taxable_value": 60000
+        },
+        {
+          "claim_period": "2026-11",
+          "eligibility": "rule42_43",
+          "id": "sharma-rule42",
+          "igst": 18000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "ineligible_amount": 5000,
+          "invoice_date": "2026-11-06",
+          "invoice_no": "CS-42",
+          "invoice_value": 118000,
+          "payments": [
+            {
+              "amount": 118000,
+              "date": "2026-11-20"
+            }
+          ],
+          "source_period": "2026-11",
+          "supplier": "Common Services Co",
+          "supplier_gstin": "27AAQCC5656R1Z3",
+          "taxable_value": 100000
+        }
+      ],
+      "opening_reclaim_balance": {
+        "total": 32400
+      },
+      "period": "2026-11",
+      "reported_table4": {
+        "4A5": {
+          "total": 230000
+        }
+      }
+    },
+    {
+      "client": "Sharma Traders (Demo)",
+      "client_gstin": "27AAQCS1234F1Z5",
+      "entries": [
+        {
+          "cgst": 9000,
+          "claim_period": "2026-10",
+          "id": "sharma-oct-metro",
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-10-08",
+          "invoice_no": "INV-090",
+          "invoice_value": 118000,
+          "payments": [
+            {
+              "amount": 118000,
+              "date": "2026-10-20"
+            }
+          ],
+          "sgst": 9000,
+          "source_period": "2026-10",
+          "supplier": "Metro Packaging",
+          "supplier_gstin": "27AAQCM4567R1Z8",
+          "taxable_value": 100000
+        },
+        {
+          "id": "sharma-oct-pending",
+          "igst": 4500,
+          "ims_action": "pending",
+          "ims_communicated_date": "2026-10-12",
+          "in_gstr2b": false,
+          "invoice_date": "2026-10-05",
+          "invoice_no": "PP-40",
+          "invoice_value": 29500,
+          "payment_status": "unpaid",
+          "source_period": "2026-10",
+          "supplier": "Pending Parts Co",
+          "supplier_gstin": "27AAQCP4444R1Z4",
+          "taxable_value": 25000
+        }
+      ],
+      "period": "2026-10"
+    },
+    {
+      "client": "Patel Exports (Demo)",
+      "client_gstin": "24AAQCP1234F1Z6",
+      "entries": [
+        {
+          "claim_period": "2026-11",
+          "id": "patel-main",
+          "igst": 54000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-11-11",
+          "invoice_no": "GC-500",
+          "invoice_value": 354000,
+          "payments": [
+            {
+              "amount": 354000,
+              "date": "2026-11-30"
+            }
+          ],
+          "source_period": "2026-11",
+          "supplier": "Gujarat Components",
+          "supplier_gstin": "24AAQCG1111R1Z1",
+          "taxable_value": 300000
+        },
+        {
+          "doc_type": "credit_note",
+          "id": "patel-cn-pending",
+          "igst": 3600,
+          "ims_action": "pending",
+          "ims_communicated_date": "2026-09-20",
+          "in_gstr2b": false,
+          "invoice_date": "2026-09-15",
+          "invoice_no": "CN-77",
+          "invoice_value": 23600,
+          "source_period": "2026-09",
+          "supplier": "Gujarat Components",
+          "supplier_gstin": "24AAQCG1111R1Z1",
+          "taxable_value": 20000
+        },
+        {
+          "claim_period": "2025-11",
+          "id": "patel-37a-unknown",
+          "igst": 9000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2025-11-10",
+          "invoice_no": "UF-8",
+          "invoice_value": 59000,
+          "payments": [
+            {
+              "amount": 59000,
+              "date": "2025-12-01"
+            }
+          ],
+          "source_period": "2025-11",
+          "supplier": "UnknownFiler Works",
+          "supplier_gstin": "24AAQCU2222R1Z2",
+          "supplier_gstr1_filed": true,
+          "taxable_value": 50000
+        },
+        {
+          "claim_period": "2026-06",
+          "id": "patel-rule37-dec",
+          "igst": 18000,
+          "ims_action": "accepted",
+          "in_gstr2b": true,
+          "invoice_date": "2026-06-01",
+          "invoice_no": "HP-99",
+          "invoice_value": 118000,
+          "payments": [
+            {
+              "amount": 59000,
+              "date": "2026-06-15"
+            }
+          ],
+          "source_period": "2026-06",
+          "supplier": "HalfPaid Hardware",
+          "supplier_gstin": "24AAQCH3333R1Z3",
+          "taxable_value": 100000
+        }
+      ],
+      "period": "2026-11"
+    }
+  ]
+}

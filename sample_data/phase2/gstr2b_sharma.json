@@ -1,0 +1,21 @@
+{"chksum":"synthetic","data":{"gstin":"27AAQCS1234F1Z5","rtnprd":"112026","gendt":"14-12-2026","fc":1,
+"docdata":{
+"b2b":[
+ {"ctin":"24AAQCS5555R1Z2","trdnm":"SURAT TEXTILES","supfildt":"11-12-2026","supprd":"112026",
+  "inv":[{"inum":"ST-881","dt":"20-11-2026","val":236000,"pos":"27","rev":"N","itcavl":"Y","typ":"R",
+          "items":[{"num":1,"rt":18,"txval":200000,"igst":36000,"cgst":0,"sgst":0,"cess":0}]}]},
+ {"ctin":"27AAKCT9876P1Z4","trdnm":"TINY TOOLS","supfildt":"11-12-2026","supprd":"112026",
+  "inv":[{"inum":"TT-309","dt":"10-11-2026","val":324500,"pos":"27","rev":"N","itcavl":"N","rsn":"P","typ":"R",
+          "txval":275000,"igst":0,"cgst":24750,"sgst":24750,"cess":0}]}
+],
+"cdnr":[
+ {"ctin":"24AAQCS5555R1Z2","trdnm":"SURAT TEXTILES","supfildt":"11-12-2026","supprd":"112026",
+  "nt":[{"ntnum":"CN-9","dt":"25-11-2026","typ":"C","suptyp":"R","val":11800,"pos":"27","rev":"N","itcavl":"Y",
+         "txval":10000,"igst":1800,"cgst":0,"sgst":0,"cess":0}]}
+],
+"isd":[
+ {"ctin":"27AAQCH7777R1Z3","trdnm":"SHARMA HO ISD",
+  "doclist":[{"doctyp":"ISDI","docnum":"ISD-1","docdt":"05-11-2026","itcelg":"ip","txval":10000,"igst":1800,"cgst":0,"sgst":0,"cess":0}]}
+],
+"impg":[{"boe":[{"boenum":"7654321","boedt":"03-11-2026","portcode":"INNSA1","isamd":"N","txval":100000,"igst":18000,"cess":0}]}]
+}}}

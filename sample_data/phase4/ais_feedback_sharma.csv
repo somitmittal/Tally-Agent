@@ -1,0 +1,4 @@
+info_code,description,source,ais_amount,books_amount,category,evidence
+SFT-005,Time deposits reported twice,Demo Bank,500000,250000,duplicate,FD statement
+INT-001,Savings interest overstated,Demo Bank,85000,60000,not_fully_correct,Interest certificate
+BAD-001,Missing amount row,Demo Bank,,1000,unknown,

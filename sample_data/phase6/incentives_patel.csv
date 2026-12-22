@@ -1,0 +1,4 @@
+scheme,ref,expected_amount,claimed_amount,credited_amount,scroll_no,scroll_date,arn,claimed_date,status,scrip_no,scrip_created_date,scrip_expiry,transferred_to,due_date
+rodtep,SB-DEMO-1101,18000,18000,0,SCR-DEMO-11,2026-12-15,,2026-12-10,scroll_generated,,,,
+drawback,SB-DEMO-1101,13500,13500,0,,,,2026-12-10,claimed,,,,
+igst_refund,SB-DEMO-1102,117000,117000,0,,,,2026-12-12,claimed,,,,

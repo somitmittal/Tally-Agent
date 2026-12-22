@@ -1,0 +1,3 @@
+lender,type,opening,received,repaid,closing,confirmation_status,contact
+HDFC term,term loan,4800000,0,600000,4200000,received_difference,loans@demo.example
+Working capital cash credit,cash credit,1900000,700000,0,2600000,sent_by_human,bank@demo.example

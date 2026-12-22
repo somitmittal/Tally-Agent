@@ -1,0 +1,6 @@
+id,party,type,amount,date,reference,status,bill,bill_amount,due_date
+alloc-sharma-1,Customer Alpha (Demo),receipt,450000,2026-12-18,NEFT INV-101,open,INV-101,450000,2026-11-30
+alloc-sharma-1,Customer Alpha (Demo),receipt,450000,2026-12-18,NEFT INV-101,open,INV-118,300000,2026-12-31
+alloc-sharma-2,Customer Gamma (Demo),receipt,275000,2026-12-19,UPI on account,open,INV-201,150000,2026-10-31
+alloc-sharma-2,Customer Gamma (Demo),receipt,275000,2026-12-19,UPI on account,open,INV-215,200000,2026-11-30
+alloc-sharma-2,Customer Gamma (Demo),receipt,275000,2026-12-19,UPI on account,open,INV-230,100000,2027-01-15

@@ -1,0 +1,71 @@
+{
+  "label": "SYNTHETIC DEMO — invented names, PANs, TANs and amounts. Covers matched/short/missing/excess/wrong-PAN/section/quarter receivables, correction lifecycle, AIS feedback categories, payable ageing with challans, PAN errors, lower-deduction expiry, statements, certificates and advance tax.",
+  "as_of": "2026-12-21",
+  "workspaces": [
+    {
+      "client": "Sharma Traders (Demo)",
+      "fy": "2026-27",
+      "checklist_inputs": {"form26as_checked": true, "ais_checked": true},
+      "receivables": [
+        {"deductor": "BigRetail Ltd", "deductor_tan": "MUMB12345E", "quarter": "Q2", "section": "393(1) Sl.6(i)", "amount_paid_credited": 5000000, "books_tds": 100000, "credit_26as": 40000, "credit_ais": 40000, "form16a_tds": 100000, "deduction_date": "2026-09-15", "client_pan": "AAQCS1234F", "reported_pan": "AAQCS1234F", "correction": {"type": "amount", "status": "acknowledged", "request_date": "2026-11-20", "response": "Deductor confirmed short deposit, correction promised", "follow_up_due": "2026-12-10"}},
+        {"deductor": "EuroMart India", "deductor_tan": "DELE67890F", "quarter": "Q2", "section": "393(1) professional", "amount_paid_credited": 500000, "books_tds": 50000, "credit_26as": 50000, "credit_ais": 50000, "form16a_tds": 50000, "deduction_date": "2026-09-20"},
+        {"deductor": "Ghost Deductor", "quarter": "Q2", "section": "194C (old label)", "books_tds": 2000, "deduction_date": "2026-08-10"},
+        {"deductor": "WrongPan Ventures", "deductor_tan": "PUNW22222B", "quarter": "Q1", "section": "393(1) rent", "books_tds": 30000, "credit_26as": 0, "client_pan": "AAQCS1234F", "reported_pan": "AAQCS9999F", "deduction_date": "2026-06-05", "correction": {"type": "pan", "status": "requested", "request_date": "2026-12-01", "follow_up_due": "2026-12-28"}},
+        {"deductor": "Excess Credit Co", "deductor_tan": "BLRE33333C", "quarter": "Q1", "section": "393(1) commission", "books_tds": 10000, "credit_26as": 15000, "deduction_date": "2026-05-12"},
+        {"deductor": "SectionMismatch Ltd", "deductor_tan": "CHES44444D", "quarter": "Q2", "quarter_reported": "Q1", "section": "393(1) Sl.6(i)", "section_reported": "393(1) professional", "books_tds": 20000, "credit_26as": 20000, "deduction_date": "2026-09-02"},
+        {"deductor": "Corrected Corp", "deductor_tan": "HYDC55555E", "quarter": "Q1", "section": "393(1) Sl.6(i)", "books_tds": 25000, "credit_26as": 25000, "deduction_date": "2026-04-18", "correction": {"type": "amount", "status": "reflected", "request_date": "2026-08-01", "acknowledgement": "TRACES-CORR-DEMO-1", "closure_proof": "Updated 26AS Q1"}}
+      ],
+      "ais_items": [
+        {"info_code": "TDS-194C", "description": "TDS on contract receipts — BigRetail", "source": "BigRetail Ltd", "ais_amount": 5000000, "books_amount": 5000000, "category": "correct"},
+        {"info_code": "SFT-005", "description": "Time deposits reported twice", "source": "Demo Bank", "ais_amount": 500000, "books_amount": 250000, "category": "duplicate", "evidence": "FD statement showing single deposit", "feedback": {"status": "draft"}},
+        {"info_code": "INT-001", "description": "Savings interest overstated", "source": "Demo Bank", "ais_amount": 85000, "books_amount": 60000, "category": "not_fully_correct", "evidence": "Interest certificate", "feedback": {"status": "submitted_by_human", "submitted_date": "2026-12-05", "reference": "AIS-FB-DEMO-2"}},
+        {"info_code": "GST-001", "description": "GST turnover of another PAN", "source": "GSTN", "ais_amount": 1200000, "books_amount": 0, "category": "other_pan_year", "evidence": "GSTIN/PAN mismatch note", "feedback": {"status": "pending_source"}},
+        {"info_code": "DIV-001", "description": "Dividend already offered in return", "source": "Demo Securities", "ais_amount": 40000, "books_amount": 40000, "category": "already_offered", "evidence": "Return computation schedule"},
+        {"info_code": "AGR-001", "description": "Exempt agricultural receipts", "source": "Demo Mandi", "ais_amount": 300000, "books_amount": 300000, "category": "not_taxable", "evidence": "Land records + sale receipts"},
+        {"info_code": "MIS-001", "description": "Interest in books, missing in AIS", "source": "Books", "ais_amount": 0, "books_amount": 15000, "category": "missing", "evidence": "Bank interest certificate"}
+      ],
+      "payables": [
+        {"deductee": "Metro Packaging", "deductee_pan": "AAECM1111A", "section": "393(1) Sl.6(i)", "form": "26Q", "quarter": "Q2", "amount_paid_credited": 1000000, "tds_amount": 10000, "deduction_date": "2026-09-10", "challan_bsr": "0510308", "challan_serial": "00123", "challan_date": "2026-10-05", "challan_amount": 10000},
+        {"deductee": "Late Deposit Logistics", "deductee_pan": "AAECL2222B", "section": "393(1) Sl.6(i)", "form": "26Q", "quarter": "Q2", "amount_paid_credited": 2000000, "tds_amount": 20000, "deduction_date": "2026-08-20", "challan_bsr": "0510308", "challan_serial": "00456", "challan_date": "2026-11-15", "challan_amount": 20000},
+        {"deductee": "Unpaid Professional", "deductee_pan": "AAEPU3333C", "section": "393(1) professional", "form": "26Q", "quarter": "Q3", "amount_paid_credited": 400000, "tds_amount": 40000, "deduction_date": "2026-11-15"},
+        {"deductee": "Bad Pan Traders", "deductee_pan": "BADPAN123", "section": "393(1) Sl.6(i)", "form": "26Q", "quarter": "Q3", "amount_paid_credited": 300000, "tds_amount": 3000, "deduction_date": "2026-12-05"},
+        {"deductee": "Lower Cert Services", "deductee_pan": "AAECL4444D", "section": "393(1) professional", "form": "26Q", "quarter": "Q3", "amount_paid_credited": 800000, "tds_amount": 8000, "deduction_date": "2026-12-01", "lower_deduction_cert": {"number": "LDC-DEMO-9", "rate_pct": 1, "valid_from": "2026-04-01", "valid_to": "2026-11-30", "cap_amount": 500000, "used_amount": 800000}},
+        {"deductee": "Salary Pool (Demo)", "deductee_pan": "AAQPS5555E", "section": "392 salary", "form": "24Q", "quarter": "Q2", "amount_paid_credited": 1500000, "tds_amount": 120000, "deduction_date": "2026-09-30", "challan_bsr": "0510308", "challan_serial": "00789", "challan_date": "2026-10-07", "challan_amount": 120000}
+      ],
+      "statements": [
+        {"form": "26Q", "quarter": "Q1", "filed_date": "2026-07-28", "acknowledgement": "ACK-DEMO-Q1"},
+        {"form": "26Q", "quarter": "Q2", "filed_date": "2026-11-20", "acknowledgement": "ACK-DEMO-Q2-LATE"},
+        {"form": "24Q", "quarter": "Q2", "filed_date": "2026-10-30", "acknowledgement": "ACK-DEMO-SAL-Q2"}
+      ],
+      "certificates": [
+        {"quarter": "Q1", "issued_date": "2026-08-10"},
+        {"quarter": "Q2"}
+      ],
+      "advance_tax": {
+        "estimated_liability": 1200000, "tds_tcs_credit": 237000,
+        "payments": [
+          {"date": "2026-06-14", "amount": 150000, "challan": "AT-DEMO-1"},
+          {"date": "2026-09-15", "amount": 280000, "challan": "AT-DEMO-2"}
+        ]
+      }
+    },
+    {
+      "client": "Patel Exports (Demo)",
+      "fy": "2025-26",
+      "checklist_inputs": {"form26as_checked": true, "ais_checked": true, "signoff_by": "Demo CA", "signoff_at": "2026-12-15"},
+      "receivables": [
+        {"deductor": "EuroMart India", "deductor_tan": "DELE67890F", "quarter": "Q4", "section": "194J", "books_tds": 60000, "credit_26as": 60000, "credit_ais": 60000, "form16a_tds": 60000, "deduction_date": "2026-03-10"}
+      ],
+      "ais_items": [
+        {"info_code": "EXP-001", "description": "Export receipts agreed to books", "source": "Demo Bank", "ais_amount": 8000000, "books_amount": 8000000, "category": "correct"}
+      ],
+      "payables": [
+        {"deductee": "March Contractor", "deductee_pan": "AAECM6666F", "section": "194C", "form": "26Q", "quarter": "Q4", "amount_paid_credited": 900000, "tds_amount": 9000, "deduction_date": "2026-03-20", "challan_bsr": "0510308", "challan_serial": "00999", "challan_date": "2026-04-28", "challan_amount": 9000}
+      ],
+      "statements": [{"form": "26Q", "quarter": "Q4", "filed_date": "2026-05-25", "acknowledgement": "ACK-DEMO-2526-Q4"}],
+      "certificates": [{"quarter": "Q4", "issued_date": "2026-06-10"}],
+      "salary_certificate": {"issued_date": "2026-06-12"},
+      "advance_tax": {"estimated_liability": 500000, "tds_tcs_credit": 60000, "presumptive": true, "payments": [{"date": "2026-03-14", "amount": 440000, "challan": "AT-DEMO-P"}]}
+    }
+  ]
+}

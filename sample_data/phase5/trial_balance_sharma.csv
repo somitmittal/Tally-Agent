@@ -1,0 +1,6 @@
+ledger,group,schedule,debit,credit,prior_debit,prior_credit,age_days
+Equity share capital,Capital Account,,0,5000000,0,5000000,
+Plant and machinery,Fixed Assets,,4800000,0,4400000,0,
+Sundry debtors,Sundry Debtors,,7200000,0,5100000,0,
+Suspense account,Suspense Accounts,,750000,0,300000,0,145
+Old clearing account,Miscellaneous,,320000,0,320000,0,210

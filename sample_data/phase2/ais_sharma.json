@@ -1,0 +1,14 @@
+{"header":{"pan":"AAQCS1234F"},"metadata":{"fy":"2026-27","synthetic":true},
+"partA":{"columnLabel":["PAN","Name of Taxpayer"],"columnData":[["AAQCS1234F","SHARMA TRADERS (DEMO)"]]},
+"partB":{"sections":[
+ {"title":"TDS/TCS Information","elements":[
+   {"title":"TDS-194C - Payment to contractor","l1Src":"BigRetail Ltd (TAN: MUMB12345E)",
+    "l1":{"columnLabel":["Information Code","Information Description","Information Source","Amount Description","Reported Value","Modified Value"],
+          "columnData":[["194C","Payment to contractor","BigRetail Ltd","TDS deducted",100000,100000]]},
+    "l2":{"columnLabel":["Quarter","Amount Paid/Credited","TDS Deducted","TDS Deposited"],
+          "columnData":[["Q2",5000000,100000,40000]]}}
+ ]},
+ {"title":"SFT Information","elements":[
+   {"title":"SFT-005 - Time deposits","l1":{"columnLabel":["Information Code","Reported Value"],"columnData":[["SFT-005",250000]]}}
+ ]}
+]}}

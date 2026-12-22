@@ -65,6 +65,63 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
+from intake_gate import accept_intake, evaluate_intake, load_state as load_intake_state, public_result
+from stuck_money import evaluate_stuck_money, queue_to_csv, update_item_status
+from ecosystem_phase2 import (
+    add_timeline_event, commit_import, contacts_to_csv, delete_contact,
+    followup_list, followups_to_csv, list_contacts, list_timeline,
+    load_phase2_demo, parse_import, phase2_queue, reset_state,
+    save_contact, timeline_to_csv,
+)
+from ecosystem_phase2 import parse_date as _phase2_parse_date
+from gst_close import (
+    commit_import as phase3_commit_import,
+    dataset_from_phase2, evaluate_dataset as phase3_evaluate_dataset,
+    evaluate_stored as phase3_evaluate_stored,
+    export_pack as phase3_export_pack,
+    list_workspaces as phase3_list_workspaces,
+    load_demo as phase3_load_demo, preview_import as phase3_preview_import,
+    record_decision as phase3_record_decision,
+    reset_state as phase3_reset_state,
+    update_checklist as phase3_update_checklist,
+)
+from income_tax import (
+    commit_import as phase4_commit_import,
+    dataset_from_phase2 as phase4_dataset_from_phase2,
+    evaluate_dataset as phase4_evaluate_dataset,
+    evaluate_stored as phase4_evaluate_stored,
+    export_pack as phase4_export_pack,
+    list_workspaces as phase4_list_workspaces,
+    load_demo as phase4_load_demo,
+    parse_csv_import as phase4_parse_csv,
+    preview_import as phase4_preview_import,
+    record_action as phase4_record_action,
+    reset_state as phase4_reset_state,
+)
+from close_audit import (
+    commit_import as phase5_commit_import,
+    evaluate_dataset as phase5_evaluate_dataset,
+    evaluate_stored as phase5_evaluate_stored,
+    export_pack as phase5_export_pack,
+    list_workspaces as phase5_list_workspaces,
+    load_demo as phase5_load_demo,
+    parse_csv_import as phase5_parse_csv,
+    preview_import as phase5_preview_import,
+    record_action as phase5_record_action,
+    reset_state as phase5_reset_state,
+)
+from export_desk import (
+    commit_import as phase6_commit_import,
+    evaluate_dataset as phase6_evaluate_dataset,
+    evaluate_stored as phase6_evaluate_stored,
+    export_pack as phase6_export_pack,
+    list_workspaces as phase6_list_workspaces,
+    load_demo as phase6_load_demo,
+    parse_csv_import as phase6_parse_csv,
+    preview_import as phase6_preview_import,
+    record_action as phase6_record_action,
+    reset_state as phase6_reset_state,
+)
 
 try:
     from dotenv import load_dotenv
@@ -960,6 +1017,67 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             )
             return self._send_json({"success": True, "eway_json": eway_payload})
 
+        if path == "/api/stuck-money/demo":
+            if not self._require_auth():
+                return
+            return self._handle_stuck_money_demo()
+
+        if path == "/api/stuck-money/evaluate":
+            if not self._require_auth():
+                return
+            return self._handle_stuck_money_evaluate(body)
+
+        if path == "/api/stuck-money/status":
+            if not self._require_auth():
+                return
+            return self._handle_stuck_money_status(body)
+
+        if path == "/api/stuck-money/export":
+            if not self._require_auth():
+                return
+            return self._handle_stuck_money_export(body)
+
+        if path == "/api/intake/demo":
+            if not self._require_auth():
+                return
+            return self._handle_intake_demo(body)
+
+        if path == "/api/intake/evaluate":
+            if not self._require_auth():
+                return
+            return self._handle_intake_evaluate(body)
+
+        if path == "/api/intake/accept":
+            if not self._require_auth():
+                return
+            return self._handle_intake_accept(body)
+
+
+        if path.startswith("/api/phase2/"):
+            if not self._require_auth():
+                return
+            return self._handle_phase2(path, body)
+
+        if path.startswith("/api/phase3/"):
+            if not self._require_auth():
+                return
+            return self._handle_phase3(path, body)
+
+        if path.startswith("/api/phase4/"):
+            if not self._require_auth():
+                return
+            return self._handle_phase4(path, body)
+
+        if path.startswith("/api/phase5/"):
+            if not self._require_auth():
+                return
+            return self._handle_phase5(path, body)
+
+        if path.startswith("/api/phase6/"):
+            if not self._require_auth():
+                return
+            return self._handle_phase6(path, body)
+
         if path == "/api/whatsapp/link":
             if not self._require_auth():
                 return
@@ -1327,6 +1445,29 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         vouchers = body.get("vouchers", [])
         if not vouchers:
             return self._send_error("No vouchers provided for ingestion.")
+
+        # Month-Close Gate: when the caller supplies an intake profile,
+        # blocking completeness/integrity exceptions stop the push unless
+        # a reviewer records an explicit override reason.
+        intake = body.get("intake_gate") or {}
+        if intake.get("profile"):
+            gate = evaluate_intake(
+                intake.get("profile") or {},
+                intake.get("documents") or [],
+                vouchers,
+                state=load_intake_state(),
+            )
+            override = str(intake.get("override_reason") or "").strip()
+            if gate["summary"]["errors"] and not override:
+                return self._send_json({
+                    "success": False,
+                    "error": "Month-Close Gate blocked this push: "
+                             f"{gate['summary']['errors']} blocking "
+                             "exception(s). Resolve them or record an "
+                             "override reason.",
+                    "error_source": "intake_gate",
+                    "intake_gate": public_result(gate),
+                }, status=409)
 
         push_as_optional = body.get("is_optional", True)
         auto_create = body.get("auto_create_masters", True)
@@ -1705,6 +1846,589 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         analytics = compute_mis_analytics(combined, opening_cash_balance=opening_cash)
         analytics["sources"] = {"staged_count": len(staged), "tally_live_count": tally_count}
         return self._send_json({"success": True, **analytics})
+
+    # -- Stuck-Money Desk -------------------------------------------------
+    def _load_sample_json(self, name: str) -> Optional[Dict]:
+        path = _safe_resolve(SAMPLE_DIR, name)
+        if not path or not path.is_file():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    def _handle_stuck_money_demo(self):
+        dataset = self._load_sample_json("stuck_money_demo.json")
+        if dataset is None:
+            return self._send_error("Stuck-money demo dataset not found.", status=500)
+        result = evaluate_stuck_money(dataset)
+        return self._send_json({"success": True, "dataset": dataset, **result})
+
+    def _handle_stuck_money_evaluate(self, body: Dict):
+        dataset = body.get("dataset") or {}
+        if not isinstance(dataset, dict) or not dataset:
+            return self._send_error("Provide a dataset object with gst_itc / tds / receivables / payables / exports rows.")
+        return self._send_json({"success": True, **evaluate_stuck_money(dataset)})
+
+    def _handle_stuck_money_status(self, body: Dict):
+        try:
+            record = update_item_status(
+                str(body.get("item_id") or ""),
+                str(body.get("status") or ""),
+                recovered_amount=body.get("recovered_amount"),
+                note=str(body.get("note") or ""),
+            )
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        return self._send_json({"success": True, "record": record})
+
+    def _handle_stuck_money_export(self, body: Dict):
+        dataset = body.get("dataset") or self._load_sample_json("stuck_money_demo.json") or {}
+        result = evaluate_stuck_money(dataset)
+        csv_text = queue_to_csv(result)
+        return self._send_json({
+            "success": True,
+            "filename": f"stuck_money_queue_{int(time.time())}.csv",
+            "csv": csv_text,
+        })
+
+    # -- Month-Close Gate ---------------------------------------------------
+    def _handle_intake_demo(self, body: Dict):
+        demo = self._load_sample_json("intake_gate_demo.json")
+        if demo is None:
+            return self._send_error("Intake gate demo dataset not found.", status=500)
+        variant = str(body.get("variant") or "messy").strip().lower()
+        if variant == "clean":
+            documents = demo["clean_bundle"]["documents"]
+            vouchers = demo["clean_bundle"]["vouchers"]
+        else:
+            documents = demo["documents"]
+            vouchers = demo["vouchers"]
+        result = evaluate_intake(demo["profile"], documents, vouchers,
+                                 state=demo.get("prior_state"))
+        return self._send_json({
+            "success": True, "variant": variant,
+            "profile": demo["profile"], "documents": documents,
+            "vouchers": vouchers, **public_result(result),
+        })
+
+    def _handle_intake_evaluate(self, body: Dict):
+        profile = body.get("profile") or {}
+        if not profile:
+            return self._send_error("Provide an intake profile (client, GSTINs, period, expected documents).")
+        result = evaluate_intake(profile, body.get("documents") or [],
+                                 body.get("vouchers") or [],
+                                 state=load_intake_state())
+        return self._send_json({"success": True, **public_result(result)})
+
+
+    # -- Phase 2: imports, contacts, reply tracking ----------------------
+    def _phase2_file_bytes(self, body: Dict) -> bytes:
+        b64_data = body.get("file_data") or body.get("data_base64") or ""
+        if "," in b64_data and b64_data[:30].lower().startswith("data:"):
+            b64_data = b64_data.split(",", 1)[1]
+        if not b64_data:
+            raise ValueError("No file data received (file_data base64).")
+        try:
+            return base64.b64decode(b64_data)
+        except Exception as exc:
+            raise ValueError(f"Failed to decode base64 file data: {exc}")
+
+    def _handle_phase2(self, path: str, body: Dict):
+        try:
+            as_of = _phase2_parse_date(body.get("as_of"))
+            if path == "/api/phase2/import/preview":
+                parsed = parse_import(
+                    body.get("kind"), body.get("filename") or "upload",
+                    self._phase2_file_bytes(body),
+                    body.get("client") or "",
+                    body.get("direction") or "auto")
+                preview = {k: v for k, v in parsed.items() if k != "rows"}
+                preview["preview_rows"] = parsed["rows"][:20]
+                return self._send_json({"success": True, **preview})
+            if path == "/api/phase2/import/commit":
+                parsed = parse_import(
+                    body.get("kind"), body.get("filename") or "upload",
+                    self._phase2_file_bytes(body),
+                    body.get("client") or "",
+                    body.get("direction") or "auto")
+                result = commit_import(parsed)
+                queue = phase2_queue(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "import": result, **queue})
+            if path == "/api/phase2/import/demo":
+                return self._send_json(
+                    {"success": True, **load_phase2_demo(as_of=as_of)})
+            if path == "/api/phase2/queue":
+                return self._send_json(
+                    {"success": True, **phase2_queue(as_of=as_of)})
+            if path == "/api/phase2/reset":
+                if not body.get("confirm"):
+                    return self._send_error(
+                        "Pass confirm=true to clear Phase 2 imports, "
+                        "contacts and timeline.")
+                reset_state()
+                return self._send_json({"success": True, "reset": True})
+            if path == "/api/phase2/contacts/list":
+                return self._send_json({
+                    "success": True,
+                    "contacts": list_contacts(body.get("query") or "")})
+            if path == "/api/phase2/contacts/save":
+                contact = save_contact(body.get("contact") or body)
+                return self._send_json({"success": True, "contact": contact})
+            if path == "/api/phase2/contacts/delete":
+                ok = delete_contact(str(body.get("id") or ""))
+                return self._send_json({"success": ok})
+            if path == "/api/phase2/contacts/export":
+                return self._send_json({
+                    "success": True, "filename": "contacts.csv",
+                    "csv": contacts_to_csv(list_contacts())})
+            if path == "/api/phase2/timeline/add":
+                event = add_timeline_event(body.get("event") or body)
+                queue = phase2_queue(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "event": event, **queue})
+            if path == "/api/phase2/timeline/list":
+                return self._send_json({
+                    "success": True,
+                    "events": list_timeline(body.get("item_id"))})
+            if path == "/api/phase2/followups":
+                queue = phase2_queue(as_of=as_of)
+                return self._send_json({
+                    "success": True, "followups": queue["followups"],
+                    "unmatched_counterparties":
+                    queue["unmatched_counterparties"]})
+            if path == "/api/phase2/export":
+                what = str(body.get("what") or "queue").lower()
+                queue = phase2_queue(as_of=as_of)
+                exports = {
+                    "queue": ("stuck_money_queue.csv",
+                              queue_to_csv(queue)),
+                    "contacts": ("contacts.csv",
+                                 contacts_to_csv(list_contacts())),
+                    "timeline": ("reply_timeline.csv",
+                                 timeline_to_csv(list_timeline())),
+                    "followups": ("followups_due.csv",
+                                  followups_to_csv(queue["followups"])),
+                }
+                if what not in exports:
+                    return self._send_error(
+                        f"Unknown export '{what}'. Allowed: "
+                        f"{', '.join(exports)}")
+                filename, csv_text = exports[what]
+                return self._send_json({"success": True,
+                                        "filename": filename,
+                                        "csv": csv_text})
+            return self._send_error(f"Unknown Phase 2 endpoint {path}",
+                                    status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        except Exception as exc:
+            traceback.print_exc()
+            return self._send_error(f"Phase 2 error: {exc}", status=500)
+
+
+    # -- Phase 3: GST monthly close pack -------------------------------
+    def _handle_phase3(self, path: str, body: Dict):
+        """All POST, auth-required. Payloads documented in
+        sample_data/phase3/README.md. Nothing files or sends."""
+        try:
+            as_of = _phase2_parse_date(body.get("as_of"))
+            if path == "/api/phase3/demo":
+                return self._send_json(
+                    {"success": True, **phase3_load_demo(as_of=as_of)})
+            if path == "/api/phase3/evaluate":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True,
+                     **phase3_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase3/import/preview":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True, **phase3_preview_import(dataset)})
+            if path == "/api/phase3/import/commit":
+                dataset = body.get("dataset") or body
+                record = phase3_commit_import(
+                    dataset, filename=body.get("filename")
+                    or "gst_close_dataset.json")
+                result = phase3_evaluate_stored(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "import": record, **result})
+            if path == "/api/phase3/from-phase2":
+                dataset = dataset_from_phase2(
+                    client=body.get("client"), period=body.get("period"))
+                if body.get("commit"):
+                    record = phase3_commit_import(
+                        dataset, filename="phase2-adapter")
+                    result = phase3_evaluate_stored(as_of=as_of)
+                    return self._send_json(
+                        {"success": True, "import": record,
+                         "adapter_note": dataset["adapter_note"],
+                         **result})
+                return self._send_json(
+                    {"success": True, "dataset": dataset,
+                     **phase3_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase3/workspaces":
+                return self._send_json(
+                    {"success": True,
+                     "workspaces": phase3_list_workspaces()})
+            if path == "/api/phase3/workspace":
+                return self._send_json(
+                    {"success": True, **phase3_evaluate_stored(
+                        client=body.get("client"),
+                        period=body.get("period"), as_of=as_of)})
+            if path == "/api/phase3/decision/record":
+                decision = phase3_record_decision(
+                    body.get("decision") or body)
+                result = phase3_evaluate_stored(
+                    client=decision.get("client"),
+                    period=decision.get("period"), as_of=as_of)
+                return self._send_json(
+                    {"success": True, "decision": decision, **result})
+            if path == "/api/phase3/checklist/update":
+                updated = phase3_update_checklist(
+                    body.get("client") or "", body.get("period"),
+                    body.get("checklist_inputs") or {})
+                result = phase3_evaluate_stored(
+                    client=body.get("client"), period=body.get("period"),
+                    as_of=as_of)
+                return self._send_json(
+                    {"success": True, **updated, **result})
+            if path == "/api/phase3/export":
+                what = str(body.get("what") or "register").lower()
+                if body.get("dataset"):
+                    result = phase3_evaluate_dataset(
+                        body["dataset"], as_of=as_of)
+                else:
+                    result = phase3_evaluate_stored(
+                        client=body.get("client"),
+                        period=body.get("period"), as_of=as_of)
+                if what == "json":
+                    return self._send_json(
+                        {"success": True,
+                         "filename": "gst_close_pack.json",
+                         "json": result})
+                filename, csv_text = phase3_export_pack(result, what)
+                return self._send_json(
+                    {"success": True, "filename": filename,
+                     "csv": csv_text})
+            if path == "/api/phase3/reset":
+                if not body.get("confirm"):
+                    return self._send_error(
+                        "Pass confirm=true to clear Phase 3 GST close "
+                        "workspaces and decisions.")
+                phase3_reset_state()
+                return self._send_json({"success": True, "reset": True})
+            return self._send_error(f"Unknown Phase 3 endpoint {path}",
+                                    status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        except Exception as exc:
+            traceback.print_exc()
+            return self._send_error(f"Phase 3 error: {exc}", status=500)
+
+    def _handle_phase4(self, path: str, body: Dict):
+        """All POST, auth-required. Income-tax/TDS desk; payloads in
+        sample_data/phase4/README.md. Nothing files or sends."""
+        try:
+            as_of = _phase2_parse_date(body.get("as_of"))
+            if path == "/api/phase4/demo":
+                return self._send_json(
+                    {"success": True, **phase4_load_demo(as_of=as_of)})
+            if path == "/api/phase4/evaluate":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True,
+                     **phase4_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase4/import/preview":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True, **phase4_preview_import(dataset)})
+            if path == "/api/phase4/import/commit":
+                dataset = body.get("dataset") or body
+                record = phase4_commit_import(
+                    dataset, filename=body.get("filename")
+                    or "income_tax_dataset.json")
+                result = phase4_evaluate_stored(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "import": record, **result})
+            if path == "/api/phase4/import/csv":
+                parsed = phase4_parse_csv(
+                    str(body.get("kind") or ""), str(body.get("content") or ""),
+                    str(body.get("client") or ""), body.get("fy"),
+                    filename=body.get("filename") or "import.csv")
+                if body.get("commit"):
+                    record = phase4_commit_import(
+                        parsed["dataset"],
+                        filename=body.get("filename") or "import.csv")
+                    result = phase4_evaluate_stored(as_of=as_of)
+                    return self._send_json(
+                        {"success": True, "import": record,
+                         "rows": parsed["rows"],
+                         "errors": parsed["errors"], **result})
+                return self._send_json(
+                    {"success": True, "preview": True,
+                     "rows": parsed["rows"], "errors": parsed["errors"],
+                     "warnings": parsed["warnings"],
+                     **phase4_preview_import(parsed["dataset"])})
+            if path == "/api/phase4/from-phase2":
+                dataset = phase4_dataset_from_phase2(
+                    client=body.get("client"), fy=body.get("fy"))
+                if body.get("commit"):
+                    record = phase4_commit_import(
+                        dataset, filename="phase2-adapter")
+                    result = phase4_evaluate_stored(as_of=as_of)
+                    return self._send_json(
+                        {"success": True, "import": record,
+                         "adapter_note": dataset["adapter_note"], **result})
+                return self._send_json(
+                    {"success": True, "dataset": dataset,
+                     **phase4_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase4/workspaces":
+                return self._send_json(
+                    {"success": True,
+                     "workspaces": phase4_list_workspaces(as_of=as_of)})
+            if path == "/api/phase4/workspace":
+                return self._send_json(
+                    {"success": True, **phase4_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        as_of=as_of)})
+            if path == "/api/phase4/action":
+                action = phase4_record_action(body.get("action") or body)
+                result = phase4_evaluate_stored(
+                    client=action.get("client"), fy=action.get("fy"),
+                    as_of=as_of)
+                return self._send_json(
+                    {"success": True, "action": action, **result})
+            if path == "/api/phase4/export":
+                what = str(body.get("what") or "receivables").lower()
+                if body.get("dataset"):
+                    result = phase4_evaluate_dataset(
+                        body["dataset"], as_of=as_of)
+                else:
+                    result = phase4_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        as_of=as_of)
+                if what == "json":
+                    return self._send_json(
+                        {"success": True,
+                         "filename": "income_tax_pack.json",
+                         "json": result})
+                filename, csv_text = phase4_export_pack(result, what)
+                return self._send_json(
+                    {"success": True, "filename": filename,
+                     "csv": csv_text})
+            if path == "/api/phase4/reset":
+                if not body.get("confirm"):
+                    return self._send_error(
+                        "Pass confirm=true to clear Phase 4 income-tax "
+                        "workspaces.")
+                phase4_reset_state()
+                return self._send_json({"success": True, "reset": True})
+            return self._send_error(f"Unknown Phase 4 endpoint {path}",
+                                    status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        except Exception as exc:
+            traceback.print_exc()
+            return self._send_error(f"Phase 4 error: {exc}", status=500)
+
+    def _handle_phase5(self, path: str, body: Dict):
+        """All POST, auth-required. Balance-sheet close / audit readiness;
+        payloads in sample_data/phase5/README.md. Nothing files or sends."""
+        try:
+            as_of = _phase2_parse_date(body.get("as_of"))
+            if path == "/api/phase5/demo":
+                return self._send_json(
+                    {"success": True, **phase5_load_demo(as_of=as_of)})
+            if path == "/api/phase5/evaluate":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True,
+                     **phase5_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase5/import/preview":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True, **phase5_preview_import(dataset)})
+            if path == "/api/phase5/import/commit":
+                dataset = body.get("dataset") or body
+                record = phase5_commit_import(
+                    dataset, source=body.get("filename") or "close_audit.json")
+                result = phase5_evaluate_stored(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "import": record, **result})
+            if path == "/api/phase5/import/csv":
+                parsed = phase5_parse_csv(
+                    str(body.get("kind") or ""), str(body.get("content") or ""),
+                    str(body.get("client") or ""), body.get("fy"),
+                    entity_type=body.get("entity_type"))
+                if body.get("commit"):
+                    record = phase5_commit_import(
+                        parsed["dataset"],
+                        source=body.get("filename") or "import.csv")
+                    result = phase5_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        as_of=as_of)
+                    return self._send_json(
+                        {"success": True, "import": record,
+                         "rows": parsed.get("rows"),
+                         "errors": parsed.get("errors"), **result})
+                return self._send_json(
+                    {"success": True, "preview": True,
+                     "rows": parsed.get("rows"),
+                     "errors": parsed.get("errors"),
+                     "warnings": parsed.get("warnings"),
+                     **phase5_preview_import(parsed["dataset"])})
+            if path == "/api/phase5/workspaces":
+                return self._send_json(
+                    {"success": True,
+                     "workspaces": phase5_list_workspaces(as_of=as_of)})
+            if path == "/api/phase5/workspace":
+                return self._send_json(
+                    {"success": True, **phase5_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        as_of=as_of)})
+            if path == "/api/phase5/action":
+                action_in = body.get("action") or body
+                action = phase5_record_action(action_in)
+                result = phase5_evaluate_stored(
+                    client=(action.get("client") if isinstance(action, dict)
+                            else None) or action_in.get("client"),
+                    fy=(action.get("fy") if isinstance(action, dict)
+                        else None) or action_in.get("fy"),
+                    as_of=as_of)
+                return self._send_json(
+                    {"success": True, "action": action, **result})
+            if path == "/api/phase5/export":
+                what = str(body.get("what") or "close_pack_json")
+                pack = phase5_export_pack(
+                    body.get("client"), body.get("fy"), what)
+                if isinstance(pack, (list, tuple)):
+                    filename, content = pack[0], pack[1]
+                    pack = {"filename": filename, "content": content,
+                            "content_type": "text/csv"}
+                return self._send_json({"success": True, **pack})
+            if path == "/api/phase5/reset":
+                if not body.get("confirm"):
+                    return self._send_error(
+                        "Pass confirm=true to clear Phase 5 close workspaces.")
+                phase5_reset_state()
+                return self._send_json({"success": True, "reset": True})
+            return self._send_error(f"Unknown Phase 5 endpoint {path}",
+                                    status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        except Exception as exc:
+            traceback.print_exc()
+            return self._send_error(f"Phase 5 error: {exc}", status=500)
+
+    def _handle_phase6(self, path: str, body: Dict):
+        """All POST, auth-required. Export desk (client + FY + IEC);
+        payloads in sample_data/phase6/README.md. Nothing files,
+        transfers or sends."""
+        try:
+            as_of = _phase2_parse_date(body.get("as_of"))
+            if path == "/api/phase6/demo":
+                return self._send_json(
+                    {"success": True, **phase6_load_demo(as_of=as_of)})
+            if path == "/api/phase6/evaluate":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True,
+                     **phase6_evaluate_dataset(dataset, as_of=as_of)})
+            if path == "/api/phase6/import/preview":
+                dataset = body.get("dataset") or body
+                return self._send_json(
+                    {"success": True, **phase6_preview_import(dataset)})
+            if path == "/api/phase6/import/commit":
+                dataset = body.get("dataset") or body
+                record = phase6_commit_import(
+                    dataset, source=body.get("filename")
+                    or "export_desk.json")
+                result = phase6_evaluate_stored(as_of=as_of)
+                return self._send_json(
+                    {"success": True, "import": record, **result})
+            if path == "/api/phase6/import/csv":
+                parsed = phase6_parse_csv(
+                    str(body.get("kind") or ""),
+                    str(body.get("content") or ""),
+                    str(body.get("client") or ""), body.get("fy"),
+                    iec=body.get("iec"),
+                    filename=body.get("filename"))
+                if body.get("commit"):
+                    record = phase6_commit_import(
+                        parsed["dataset"],
+                        source=body.get("filename") or "import.csv")
+                    result = phase6_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        iec=body.get("iec"), as_of=as_of)
+                    return self._send_json(
+                        {"success": True, "import": record,
+                         "rows": parsed.get("rows"),
+                         "errors": parsed.get("errors"), **result})
+                return self._send_json(
+                    {"success": True, "preview": True,
+                     "rows": parsed.get("rows"),
+                     "errors": parsed.get("errors"),
+                     "warnings": parsed.get("warnings"),
+                     **phase6_preview_import(parsed["dataset"])})
+            if path == "/api/phase6/workspaces":
+                return self._send_json(
+                    {"success": True,
+                     "workspaces": phase6_list_workspaces(as_of=as_of)})
+            if path == "/api/phase6/workspace":
+                return self._send_json(
+                    {"success": True, **phase6_evaluate_stored(
+                        client=body.get("client"), fy=body.get("fy"),
+                        iec=body.get("iec"), as_of=as_of)})
+            if path == "/api/phase6/action":
+                action_in = body.get("action") or body
+                action = phase6_record_action(action_in)
+                result = phase6_evaluate_stored(
+                    client=(action.get("client")
+                            if isinstance(action, dict) else None)
+                    or action_in.get("client"),
+                    fy=(action.get("fy") if isinstance(action, dict)
+                        else None) or action_in.get("fy"),
+                    iec=(action.get("iec") if isinstance(action, dict)
+                         else None) or action_in.get("iec"),
+                    as_of=as_of)
+                return self._send_json(
+                    {"success": True, "action": action, **result})
+            if path == "/api/phase6/export":
+                what = str(body.get("what") or "export_pack_json")
+                pack = phase6_export_pack(
+                    body.get("client"), body.get("fy"), what,
+                    iec=body.get("iec"))
+                if isinstance(pack, (list, tuple)):
+                    filename, content = pack[0], pack[1]
+                    pack = {"filename": filename, "content": content,
+                            "content_type": "text/csv"}
+                return self._send_json({"success": True, **pack})
+            if path == "/api/phase6/reset":
+                if not body.get("confirm"):
+                    return self._send_error(
+                        "Pass confirm=true to clear Phase 6 export "
+                        "workspaces.")
+                phase6_reset_state()
+                return self._send_json({"success": True, "reset": True})
+            return self._send_error(f"Unknown Phase 6 endpoint {path}",
+                                    status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
+        except Exception as exc:
+            traceback.print_exc()
+            return self._send_error(f"Phase 6 error: {exc}", status=500)
+
+    def _handle_intake_accept(self, body: Dict):
+        profile = body.get("profile") or {}
+        if not profile:
+            return self._send_error("Provide an intake profile to accept.")
+        result = accept_intake(profile, body.get("documents") or [],
+                               body.get("vouchers") or [],
+                               override_reason=str(body.get("override_reason") or ""))
+        return self._send_json({"success": bool(result.get("accepted")),
+                                **public_result(result)})
 
 
 def run_web_server(port: int = 8080, host: str = "127.0.0.1"):

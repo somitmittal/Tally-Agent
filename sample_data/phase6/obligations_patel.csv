@@ -1,0 +1,4 @@
+type,ref,valid_from,valid_until,deadline,eo_required,eo_fulfilled,status,owner
+lut,LUT-DEMO-2026-27,2026-04-01,2027-03-31,2027-03-31,,,open,GST team
+epcg,EPCG-DEMO-01,2023-09-01,,2029-08-31,18000000,7200000,open,Export desk
+advance_authorisation,AA-DEMO-01,2026-03-01,2027-02-28,2027-02-28,4500000,1800000,open,Export desk

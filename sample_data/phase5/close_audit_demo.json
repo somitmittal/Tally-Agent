@@ -1,0 +1,1793 @@
+{
+ "as_of": "2026-12-21",
+ "note": "Synthetic demo data - invented names and amounts.",
+ "workspaces": [
+  {
+   "client": "Sharma Traders (Demo)",
+   "fy": "2026-27",
+   "entity_type": "private_company",
+   "bank_rate_pct": 5.5,
+   "checklist": [
+    {
+     "key": "tb_imported",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-12-10"
+    },
+    {
+     "key": "prior_tb_loaded",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-12-10"
+    },
+    {
+     "key": "mapping_complete",
+     "done": false,
+     "owner": "Preparer",
+     "due_date": "2027-01-15"
+    },
+    {
+     "key": "suspense_cleared",
+     "done": false,
+     "owner": "Accounts head",
+     "due_date": "2027-01-20"
+    },
+    {
+     "key": "bank_reconciliations",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-12-15"
+    },
+    {
+     "key": "fixed_asset_register",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-12-18"
+    },
+    {
+     "key": "inventory_count",
+     "done": true,
+     "owner": "Stores",
+     "due_date": "2026-12-19"
+    },
+    {
+     "key": "statutory_reconciliations",
+     "done": true,
+     "owner": "Tax team",
+     "due_date": "2026-12-20"
+    },
+    {
+     "key": "msme_screening",
+     "done": false,
+     "owner": "Tax team",
+     "due_date": "2027-01-25"
+    },
+    {
+     "key": "confirmations_complete",
+     "done": false,
+     "owner": "Audit team",
+     "due_date": "2027-02-10"
+    },
+    {
+     "key": "pbc_and_clauses",
+     "done": false,
+     "owner": "Audit team",
+     "due_date": "2027-02-15"
+    },
+    {
+     "key": "signoff_complete",
+     "done": false,
+     "owner": "Reviewer",
+     "due_date": "2027-03-15"
+    }
+   ],
+   "trial_balance": [
+    {
+     "ledger": "Equity share capital",
+     "group": "Capital Account",
+     "schedule": null,
+     "debit": 0,
+     "credit": 5000000,
+     "prior_debit": 0,
+     "prior_credit": 5000000,
+     "age_days": null
+    },
+    {
+     "ledger": "General reserve",
+     "group": "Reserves & Surplus",
+     "schedule": null,
+     "debit": 0,
+     "credit": 1800000,
+     "prior_debit": 0,
+     "prior_credit": 1500000,
+     "age_days": null
+    },
+    {
+     "ledger": "HDFC term loan",
+     "group": "Secured Loans",
+     "schedule": null,
+     "debit": 0,
+     "credit": 4200000,
+     "prior_debit": 0,
+     "prior_credit": 4800000,
+     "age_days": null
+    },
+    {
+     "ledger": "Working capital cash credit",
+     "group": "Bank OD Accounts",
+     "schedule": null,
+     "debit": 0,
+     "credit": 2600000,
+     "prior_debit": 0,
+     "prior_credit": 1900000,
+     "age_days": null
+    },
+    {
+     "ledger": "Sundry creditors",
+     "group": "Sundry Creditors",
+     "schedule": null,
+     "debit": 0,
+     "credit": 3800000,
+     "prior_debit": 0,
+     "prior_credit": 3300000,
+     "age_days": null
+    },
+    {
+     "ledger": "GST payable",
+     "group": "Duties & Taxes",
+     "schedule": null,
+     "debit": 0,
+     "credit": 640000,
+     "prior_debit": 0,
+     "prior_credit": 520000,
+     "age_days": null
+    },
+    {
+     "ledger": "TDS payable",
+     "group": "Duties & Taxes",
+     "schedule": null,
+     "debit": 0,
+     "credit": 280000,
+     "prior_debit": 0,
+     "prior_credit": 240000,
+     "age_days": null
+    },
+    {
+     "ledger": "PF payable",
+     "group": "Duties & Taxes",
+     "schedule": null,
+     "debit": 0,
+     "credit": 120000,
+     "prior_debit": 0,
+     "prior_credit": 110000,
+     "age_days": null
+    },
+    {
+     "ledger": "Provision for gratuity",
+     "group": "Provisions",
+     "schedule": null,
+     "debit": 0,
+     "credit": 450000,
+     "prior_debit": 0,
+     "prior_credit": 400000,
+     "age_days": null
+    },
+    {
+     "ledger": "Promoter related-party loan",
+     "group": "Loans (Liability)",
+     "schedule": "related_party",
+     "debit": 0,
+     "credit": 1200000,
+     "prior_debit": 0,
+     "prior_credit": 1200000,
+     "age_days": null
+    },
+    {
+     "ledger": "Bank guarantee - contingent",
+     "group": "Contingent Liabilities",
+     "schedule": null,
+     "debit": 0,
+     "credit": 500000,
+     "prior_debit": 0,
+     "prior_credit": 500000,
+     "age_days": null
+    },
+    {
+     "ledger": "Accumulated depreciation",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 0,
+     "credit": 1800000,
+     "prior_debit": 0,
+     "prior_credit": 1400000,
+     "age_days": null
+    },
+    {
+     "ledger": "Plant and machinery",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 4800000,
+     "credit": 0,
+     "prior_debit": 4400000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Furniture and fixtures",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 900000,
+     "credit": 0,
+     "prior_debit": 850000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Computers",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 1100000,
+     "credit": 0,
+     "prior_debit": 700000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Closing stock",
+     "group": "Stock-in-Hand",
+     "schedule": null,
+     "debit": 5400000,
+     "credit": 0,
+     "prior_debit": 4600000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Sundry debtors",
+     "group": "Sundry Debtors",
+     "schedule": null,
+     "debit": 7200000,
+     "credit": 0,
+     "prior_debit": 5100000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Advances to suppliers",
+     "group": "Loans & Advances (Asset)",
+     "schedule": null,
+     "debit": 900000,
+     "credit": 0,
+     "prior_debit": 750000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Cash in hand",
+     "group": "Cash-in-Hand",
+     "schedule": null,
+     "debit": 180000,
+     "credit": 0,
+     "prior_debit": 150000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "HDFC bank account",
+     "group": "Bank Accounts",
+     "schedule": null,
+     "debit": 1460000,
+     "credit": 0,
+     "prior_debit": 1120000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Prepaid insurance",
+     "group": "Current Assets",
+     "schedule": "expenses",
+     "debit": 240000,
+     "credit": 0,
+     "prior_debit": 200000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Suspense account",
+     "group": "Suspense Accounts",
+     "schedule": null,
+     "debit": 750000,
+     "credit": 0,
+     "prior_debit": 300000,
+     "prior_credit": 0,
+     "age_days": 145
+    },
+    {
+     "ledger": "Old clearing account",
+     "group": "Miscellaneous",
+     "schedule": null,
+     "debit": 320000,
+     "credit": 0,
+     "prior_debit": 320000,
+     "prior_credit": 0,
+     "age_days": 210
+    },
+    {
+     "ledger": "Director current account",
+     "group": "Current Assets",
+     "schedule": "related_party",
+     "debit": 600000,
+     "credit": 0,
+     "prior_debit": 450000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Purchases",
+     "group": "Purchase Accounts",
+     "schedule": null,
+     "debit": 21000000,
+     "credit": 0,
+     "prior_debit": 18500000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Salaries and wages",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 4800000,
+     "credit": 0,
+     "prior_debit": 4200000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Rent expense",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 1200000,
+     "credit": 0,
+     "prior_debit": 1100000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Depreciation expense",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 700000,
+     "credit": 0,
+     "prior_debit": 620000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Interest on loan",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 550000,
+     "credit": 0,
+     "prior_debit": 610000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Other operating expenses",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 1800000,
+     "credit": 0,
+     "prior_debit": 1550000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Sales",
+     "group": "Sales Accounts",
+     "schedule": null,
+     "debit": 0,
+     "credit": 31510000,
+     "prior_debit": 0,
+     "prior_credit": 24650000,
+     "age_days": null
+    }
+   ],
+   "schedules": [
+    {
+     "key": "capital",
+     "label": "Capital",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Capital account / share capital register",
+       "have": true
+      },
+      {
+       "label": "Shareholding / proprietor capital proof",
+       "have": true
+      },
+      {
+       "label": "Capital introduction / withdrawal proof",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "reserves",
+     "label": "Reserves & surplus",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Prior-year signed financials",
+       "have": true
+      },
+      {
+       "label": "Profit appropriation workings",
+       "have": true
+      },
+      {
+       "label": "Reserve movement approvals",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "borrowings",
+     "label": "Borrowings",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Loan sanction letters & agreements",
+       "have": true
+      },
+      {
+       "label": "Lender statements / confirmations",
+       "have": true
+      },
+      {
+       "label": "Repayment schedule & interest workings",
+       "have": true
+      },
+      {
+       "label": "Security / charge documents",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "fixed_assets",
+     "label": "Fixed assets",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Fixed asset register",
+       "have": true
+      },
+      {
+       "label": "Addition / deletion invoices",
+       "have": true
+      },
+      {
+       "label": "Depreciation workings",
+       "have": true
+      },
+      {
+       "label": "Physical verification / title proof",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "inventory",
+     "label": "Inventory",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Stock count sheets",
+       "have": true
+      },
+      {
+       "label": "Valuation workings (cost / NRV)",
+       "have": true
+      },
+      {
+       "label": "Slow-moving / obsolete stock review",
+       "have": true
+      },
+      {
+       "label": "Cut-off: last GRN / dispatch",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "receivables",
+     "label": "Trade receivables & advances",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Ageing schedule",
+       "have": true
+      },
+      {
+       "label": "Customer confirmations",
+       "have": true
+      },
+      {
+       "label": "Subsequent receipts review",
+       "have": true
+      },
+      {
+       "label": "Doubtful-debt / ECL provision workings",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "payables",
+     "label": "Trade payables",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Ageing schedule",
+       "have": true
+      },
+      {
+       "label": "Supplier confirmations / statements",
+       "have": true
+      },
+      {
+       "label": "MSME status & Udyam proof",
+       "have": false
+      },
+      {
+       "label": "Subsequent payments review",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "cash_bank",
+     "label": "Cash & bank",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Bank statements (all accounts)",
+       "have": true
+      },
+      {
+       "label": "Bank reconciliation statements",
+       "have": true
+      },
+      {
+       "label": "Cash verification certificate",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "statutory_dues",
+     "label": "Statutory dues",
+     "status": null,
+     "evidence": [
+      {
+       "label": "GST returns & electronic ledgers",
+       "have": true
+      },
+      {
+       "label": "TDS returns & challans",
+       "have": true
+      },
+      {
+       "label": "PF / ESI / professional-tax challans",
+       "have": true
+      },
+      {
+       "label": "Statutory dues ageing",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "provisions",
+     "label": "Provisions",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Provision workings & assumptions",
+       "have": true
+      },
+      {
+       "label": "Gratuity / leave actuarial report",
+       "have": true
+      },
+      {
+       "label": "Board / management approval",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "related_party",
+     "label": "Related parties",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Related-party list & declarations",
+       "have": true
+      },
+      {
+       "label": "Related-party transaction register",
+       "have": false
+      },
+      {
+       "label": "Arm's-length / approval support",
+       "have": false
+      }
+     ]
+    },
+    {
+     "key": "contingent",
+     "label": "Contingent liabilities & commitments",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Guarantee / LC documents",
+       "have": true
+      },
+      {
+       "label": "Litigation / dispute status letters",
+       "have": false
+      },
+      {
+       "label": "Management representation on contingencies",
+       "have": false
+      }
+     ]
+    }
+   ],
+   "msme_payables": [
+    {
+     "vendor": "Micro Components (Demo)",
+     "category": "micro",
+     "udyam": "UDYAM-DL-00-0000001",
+     "activity": "manufacturer",
+     "invoice_date": "2026-09-01",
+     "acceptance_date": "2026-09-03",
+     "agreed_days": 60,
+     "amount": 850000,
+     "paid_date": null,
+     "paid_amount": 0,
+     "evidence": "Udyam + invoice on file"
+    },
+    {
+     "vendor": "Small Packaging (Demo)",
+     "category": "small",
+     "udyam": "UDYAM-MH-00-0000002",
+     "activity": "manufacturer",
+     "invoice_date": "2026-10-01",
+     "acceptance_date": "2026-10-02",
+     "agreed_days": 30,
+     "amount": 700000,
+     "paid_date": "2026-11-20",
+     "paid_amount": 300000,
+     "evidence": "Udyam on file; part payment proof"
+    },
+    {
+     "vendor": "Small Services (Demo)",
+     "category": "small",
+     "udyam": "UDYAM-KA-00-0000003",
+     "activity": "service",
+     "invoice_date": "2026-08-01",
+     "acceptance_date": "2026-08-02",
+     "agreed_days": 15,
+     "amount": 600000,
+     "paid_date": "2026-09-10",
+     "paid_amount": 600000,
+     "evidence": "Paid late in year; bank proof"
+    },
+    {
+     "vendor": "Micro Logistics (Demo)",
+     "category": "micro",
+     "udyam": "UDYAM-GJ-00-0000004",
+     "activity": "service",
+     "invoice_date": "2026-12-10",
+     "acceptance_date": "2026-12-11",
+     "agreed_days": 45,
+     "amount": 300000,
+     "paid_date": null,
+     "paid_amount": 0,
+     "evidence": "Udyam on file"
+    },
+    {
+     "vendor": "Medium Metals (Demo)",
+     "category": "medium",
+     "udyam": "UDYAM-TN-00-0000005",
+     "activity": "manufacturer",
+     "invoice_date": "2026-09-15",
+     "acceptance_date": "2026-09-16",
+     "agreed_days": 30,
+     "amount": 900000,
+     "paid_date": null,
+     "paid_amount": 0,
+     "evidence": "Medium enterprise - outside screening"
+    },
+    {
+     "vendor": "Small Trader (Demo)",
+     "category": "small",
+     "udyam": "UDYAM-UP-00-0000006",
+     "activity": "trader",
+     "invoice_date": "2026-09-20",
+     "acceptance_date": "2026-09-21",
+     "agreed_days": 30,
+     "amount": 400000,
+     "paid_date": null,
+     "paid_amount": 0,
+     "evidence": "Trader activity - verify applicability"
+    },
+    {
+     "vendor": "Unknown Supplier (Demo)",
+     "category": "unknown",
+     "udyam": null,
+     "activity": "unknown",
+     "invoice_date": "2026-10-15",
+     "acceptance_date": null,
+     "agreed_days": null,
+     "amount": 250000,
+     "paid_date": null,
+     "paid_amount": 0,
+     "evidence": null
+    }
+   ],
+   "confirmations": [
+    {
+     "party": "HDFC Bank (Demo)",
+     "type": "bank",
+     "balance": 1460000,
+     "confirmed_balance": 1460000,
+     "status": "received_agreed",
+     "sent_date": "2026-12-01",
+     "received_date": "2026-12-08",
+     "contact": "branch@demo.example"
+    },
+    {
+     "party": "Term Lender (Demo)",
+     "type": "borrowings",
+     "balance": 4200000,
+     "confirmed_balance": 4350000,
+     "status": "received_difference",
+     "sent_date": "2026-12-01",
+     "received_date": "2026-12-12",
+     "contact": "loans@demo.example",
+     "resolution": null
+    },
+    {
+     "party": "Customer Alpha (Demo)",
+     "type": "receivables",
+     "balance": 1800000,
+     "confirmed_balance": null,
+     "status": "no_reply",
+     "sent_date": "2026-11-20",
+     "received_date": null,
+     "contact": "alpha@demo.example",
+     "alternative_procedure": "Subsequent receipts traced to bank"
+    },
+    {
+     "party": "Supplier Beta (Demo)",
+     "type": "payables",
+     "balance": 950000,
+     "confirmed_balance": null,
+     "status": "sent_by_human",
+     "sent_date": "2026-12-15",
+     "received_date": null,
+     "contact": "beta@demo.example"
+    },
+    {
+     "party": "Promoter (Demo)",
+     "type": "related_party",
+     "balance": 1200000,
+     "confirmed_balance": null,
+     "status": "not_sent",
+     "sent_date": null,
+     "received_date": null,
+     "contact": null
+    },
+    {
+     "party": "Customer Gamma (Demo)",
+     "type": "receivables",
+     "balance": 1200000,
+     "confirmed_balance": 1200000,
+     "status": "received_agreed",
+     "sent_date": "2026-12-02",
+     "received_date": "2026-12-09",
+     "contact": "gamma@demo.example"
+    },
+    {
+     "party": "Customer Delta (Demo)",
+     "type": "receivables",
+     "balance": 800000,
+     "confirmed_balance": 800000,
+     "status": "received_agreed",
+     "sent_date": "2026-12-02",
+     "received_date": "2026-12-10",
+     "contact": "delta@demo.example"
+    },
+    {
+     "party": "Supplier Epsilon (Demo)",
+     "type": "payables",
+     "balance": 600000,
+     "confirmed_balance": 620000,
+     "status": "resolved",
+     "sent_date": "2026-11-25",
+     "received_date": "2026-12-05",
+     "contact": "epsilon@demo.example",
+     "resolution": "Debit note agreed and posted"
+    }
+   ],
+   "allocations": [
+    {
+     "id": "alloc-sharma-1",
+     "party": "Customer Alpha (Demo)",
+     "type": "receipt",
+     "amount": 450000,
+     "date": "2026-12-18",
+     "reference": "NEFT INV-101",
+     "status": "open",
+     "bills": [
+      {
+       "bill": "INV-101",
+       "amount": 450000,
+       "due_date": "2026-11-30"
+      },
+      {
+       "bill": "INV-118",
+       "amount": 300000,
+       "due_date": "2026-12-31"
+      }
+     ]
+    },
+    {
+     "id": "alloc-sharma-2",
+     "party": "Customer Gamma (Demo)",
+     "type": "receipt",
+     "amount": 275000,
+     "date": "2026-12-19",
+     "reference": "UPI on account",
+     "status": "open",
+     "bills": [
+      {
+       "bill": "INV-201",
+       "amount": 150000,
+       "due_date": "2026-10-31"
+      },
+      {
+       "bill": "INV-215",
+       "amount": 200000,
+       "due_date": "2026-11-30"
+      },
+      {
+       "bill": "INV-230",
+       "amount": 100000,
+       "due_date": "2027-01-15"
+      }
+     ]
+    },
+    {
+     "id": "alloc-sharma-3",
+     "party": "Supplier Beta (Demo)",
+     "type": "payment",
+     "amount": 500000,
+     "date": "2026-12-10",
+     "reference": "RTGS PB-77",
+     "status": "approved",
+     "bills": [
+      {
+       "bill": "PB-77",
+       "amount": 500000,
+       "due_date": "2026-12-05"
+      }
+     ]
+    },
+    {
+     "id": "alloc-sharma-4",
+     "party": "Customer Delta (Demo)",
+     "type": "receipt",
+     "amount": 200000,
+     "date": "2026-12-05",
+     "reference": "Cheque on account",
+     "status": "approved",
+     "bills": [
+      {
+       "bill": "INV-301",
+       "amount": 200000,
+       "due_date": "2026-11-15"
+      }
+     ]
+    }
+   ],
+   "pbc": [
+    {
+     "area": "cash_bank",
+     "clause": null,
+     "item": "Bank statements and BRS for all accounts",
+     "owner": "Preparer",
+     "due_date": "2026-12-15",
+     "status": "reviewed",
+     "evidence": "BRS file"
+    },
+    {
+     "area": "fixed_assets",
+     "clause": "18",
+     "item": "Fixed asset register with additions invoices",
+     "owner": "Preparer",
+     "due_date": "2026-12-18",
+     "status": "reviewed",
+     "evidence": "FA register"
+    },
+    {
+     "area": "inventory",
+     "clause": "14",
+     "item": "Stock count sheets and valuation workings",
+     "owner": "Stores",
+     "due_date": "2026-12-19",
+     "status": "received",
+     "evidence": "Count sheets"
+    },
+    {
+     "area": "statutory_dues",
+     "clause": "44",
+     "item": "GST returns, ledgers and ITC reconciliation",
+     "owner": "Tax team",
+     "due_date": "2026-12-20",
+     "status": "received",
+     "evidence": "GST rec"
+    },
+    {
+     "area": "borrowings",
+     "clause": "31",
+     "item": "Loan agreements and lender statements",
+     "owner": "Finance",
+     "due_date": "2026-12-16",
+     "status": "reviewed",
+     "evidence": "Sanction letters"
+    },
+    {
+     "area": "related_party",
+     "clause": "23",
+     "item": "Related-party declarations and transaction register",
+     "owner": "Company secretary",
+     "due_date": "2026-12-12",
+     "status": "requested",
+     "evidence": null
+    },
+    {
+     "area": "payables",
+     "clause": "26",
+     "item": "MSME Udyam proofs and ageing for all suppliers",
+     "owner": "Accounts head",
+     "due_date": "2026-12-14",
+     "status": "requested",
+     "evidence": null
+    },
+    {
+     "area": "receivables",
+     "clause": null,
+     "item": "Customer ageing and subsequent receipts",
+     "owner": "Credit control",
+     "due_date": "2027-01-10",
+     "status": "received",
+     "evidence": "Ageing file"
+    },
+    {
+     "area": "provisions",
+     "clause": "21",
+     "item": "Gratuity actuarial report",
+     "owner": "HR",
+     "due_date": "2027-01-20",
+     "status": "not_requested",
+     "evidence": null
+    },
+    {
+     "area": "capital",
+     "clause": null,
+     "item": "Share capital register and board minutes",
+     "owner": "Company secretary",
+     "due_date": "2026-12-11",
+     "status": "reviewed",
+     "evidence": "Minutes book"
+    }
+   ],
+   "clauses": [
+    {
+     "clause": "13",
+     "status": "ready"
+    },
+    {
+     "clause": "14",
+     "status": "ready"
+    },
+    {
+     "clause": "17",
+     "status": "not_applicable",
+     "applicable": false
+    },
+    {
+     "clause": "18",
+     "status": "in_progress"
+    },
+    {
+     "clause": "21",
+     "status": "ready"
+    },
+    {
+     "clause": "23",
+     "status": "blocked",
+     "evidence": "Related-party declarations pending"
+    },
+    {
+     "clause": "26",
+     "status": "blocked"
+    },
+    {
+     "clause": "31",
+     "status": "in_progress"
+    },
+    {
+     "clause": "34",
+     "status": "ready"
+    },
+    {
+     "clause": "40",
+     "status": "ready"
+    },
+    {
+     "clause": "44",
+     "status": "in_progress"
+    }
+   ],
+   "signoff": {
+    "preparer": {
+     "name": "Demo Preparer",
+     "date": "2026-12-20"
+    },
+    "reviewer": null
+   },
+   "lock": {
+    "locked": false,
+    "reason": null
+   },
+   "audit_trail": [
+    {
+     "type": "demo_loaded",
+     "at": "2026-12-21",
+     "by": "system",
+     "note": "Synthetic demo workspace"
+    }
+   ]
+  },
+  {
+   "client": "Patel Exports (Demo)",
+   "fy": "2025-26",
+   "entity_type": "proprietorship",
+   "checklist": [
+    {
+     "key": "tb_imported",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "prior_tb_loaded",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "mapping_complete",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "suspense_cleared",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "bank_reconciliations",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "fixed_asset_register",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "inventory_count",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "statutory_reconciliations",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "msme_screening",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "confirmations_complete",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "pbc_and_clauses",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    },
+    {
+     "key": "signoff_complete",
+     "done": true,
+     "owner": "Preparer",
+     "due_date": "2026-03-31"
+    }
+   ],
+   "trial_balance": [
+    {
+     "ledger": "Proprietor capital",
+     "group": "Capital Account",
+     "schedule": null,
+     "debit": 0,
+     "credit": 2500000,
+     "prior_debit": 0,
+     "prior_credit": 2200000,
+     "age_days": null
+    },
+    {
+     "ledger": "Reserves and surplus",
+     "group": "Reserves & Surplus",
+     "schedule": null,
+     "debit": 0,
+     "credit": 600000,
+     "prior_debit": 0,
+     "prior_credit": 450000,
+     "age_days": null
+    },
+    {
+     "ledger": "Vehicle loan",
+     "group": "Secured Loans",
+     "schedule": null,
+     "debit": 0,
+     "credit": 700000,
+     "prior_debit": 0,
+     "prior_credit": 900000,
+     "age_days": null
+    },
+    {
+     "ledger": "Sundry creditors",
+     "group": "Sundry Creditors",
+     "schedule": null,
+     "debit": 0,
+     "credit": 1100000,
+     "prior_debit": 0,
+     "prior_credit": 1000000,
+     "age_days": null
+    },
+    {
+     "ledger": "GST payable",
+     "group": "Duties & Taxes",
+     "schedule": null,
+     "debit": 0,
+     "credit": 180000,
+     "prior_debit": 0,
+     "prior_credit": 160000,
+     "age_days": null
+    },
+    {
+     "ledger": "Provision for expenses",
+     "group": "Provisions",
+     "schedule": null,
+     "debit": 0,
+     "credit": 150000,
+     "prior_debit": 0,
+     "prior_credit": 130000,
+     "age_days": null
+    },
+    {
+     "ledger": "Accumulated depreciation",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 0,
+     "credit": 600000,
+     "prior_debit": 0,
+     "prior_credit": 500000,
+     "age_days": null
+    },
+    {
+     "ledger": "Plant and machinery",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 2200000,
+     "credit": 0,
+     "prior_debit": 2100000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Furniture and fixtures",
+     "group": "Fixed Assets",
+     "schedule": null,
+     "debit": 400000,
+     "credit": 0,
+     "prior_debit": 380000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Closing stock",
+     "group": "Stock-in-Hand",
+     "schedule": null,
+     "debit": 1800000,
+     "credit": 0,
+     "prior_debit": 1650000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Sundry debtors",
+     "group": "Sundry Debtors",
+     "schedule": null,
+     "debit": 2100000,
+     "credit": 0,
+     "prior_debit": 1900000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Cash in hand",
+     "group": "Cash-in-Hand",
+     "schedule": null,
+     "debit": 90000,
+     "credit": 0,
+     "prior_debit": 80000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Bank account - current",
+     "group": "Bank Accounts",
+     "schedule": null,
+     "debit": 760000,
+     "credit": 0,
+     "prior_debit": 690000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Purchases",
+     "group": "Purchase Accounts",
+     "schedule": null,
+     "debit": 7200000,
+     "credit": 0,
+     "prior_debit": 6800000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Salaries expense",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 1500000,
+     "credit": 0,
+     "prior_debit": 1400000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Rent expense",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 480000,
+     "credit": 0,
+     "prior_debit": 460000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Depreciation expense",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 220000,
+     "credit": 0,
+     "prior_debit": 200000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Other operating expenses",
+     "group": "Indirect Expenses",
+     "schedule": null,
+     "debit": 640000,
+     "credit": 0,
+     "prior_debit": 600000,
+     "prior_credit": 0,
+     "age_days": null
+    },
+    {
+     "ledger": "Export sales",
+     "group": "Sales Accounts",
+     "schedule": null,
+     "debit": 0,
+     "credit": 11560000,
+     "prior_debit": 0,
+     "prior_credit": 10920000,
+     "age_days": null
+    }
+   ],
+   "schedules": [
+    {
+     "key": "capital",
+     "label": "Capital",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Capital account / share capital register",
+       "have": true
+      },
+      {
+       "label": "Shareholding / proprietor capital proof",
+       "have": true
+      },
+      {
+       "label": "Capital introduction / withdrawal proof",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "reserves",
+     "label": "Reserves & surplus",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Prior-year signed financials",
+       "have": true
+      },
+      {
+       "label": "Profit appropriation workings",
+       "have": true
+      },
+      {
+       "label": "Reserve movement approvals",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "borrowings",
+     "label": "Borrowings",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Loan sanction letters & agreements",
+       "have": true
+      },
+      {
+       "label": "Lender statements / confirmations",
+       "have": true
+      },
+      {
+       "label": "Repayment schedule & interest workings",
+       "have": true
+      },
+      {
+       "label": "Security / charge documents",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "fixed_assets",
+     "label": "Fixed assets",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Fixed asset register",
+       "have": true
+      },
+      {
+       "label": "Addition / deletion invoices",
+       "have": true
+      },
+      {
+       "label": "Depreciation workings",
+       "have": true
+      },
+      {
+       "label": "Physical verification / title proof",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "inventory",
+     "label": "Inventory",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Stock count sheets",
+       "have": true
+      },
+      {
+       "label": "Valuation workings (cost / NRV)",
+       "have": true
+      },
+      {
+       "label": "Slow-moving / obsolete stock review",
+       "have": true
+      },
+      {
+       "label": "Cut-off: last GRN / dispatch",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "receivables",
+     "label": "Trade receivables & advances",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Ageing schedule",
+       "have": true
+      },
+      {
+       "label": "Customer confirmations",
+       "have": true
+      },
+      {
+       "label": "Subsequent receipts review",
+       "have": true
+      },
+      {
+       "label": "Doubtful-debt / ECL provision workings",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "payables",
+     "label": "Trade payables",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Ageing schedule",
+       "have": true
+      },
+      {
+       "label": "Supplier confirmations / statements",
+       "have": true
+      },
+      {
+       "label": "MSME status & Udyam proof",
+       "have": true
+      },
+      {
+       "label": "Subsequent payments review",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "cash_bank",
+     "label": "Cash & bank",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Bank statements (all accounts)",
+       "have": true
+      },
+      {
+       "label": "Bank reconciliation statements",
+       "have": true
+      },
+      {
+       "label": "Cash verification certificate",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "statutory_dues",
+     "label": "Statutory dues",
+     "status": null,
+     "evidence": [
+      {
+       "label": "GST returns & electronic ledgers",
+       "have": true
+      },
+      {
+       "label": "TDS returns & challans",
+       "have": true
+      },
+      {
+       "label": "PF / ESI / professional-tax challans",
+       "have": true
+      },
+      {
+       "label": "Statutory dues ageing",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "provisions",
+     "label": "Provisions",
+     "status": null,
+     "evidence": [
+      {
+       "label": "Provision workings & assumptions",
+       "have": true
+      },
+      {
+       "label": "Gratuity / leave actuarial report",
+       "have": true
+      },
+      {
+       "label": "Board / management approval",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "related_party",
+     "label": "Related parties",
+     "status": "not_applicable",
+     "evidence": [
+      {
+       "label": "Related-party list & declarations",
+       "have": true
+      },
+      {
+       "label": "Related-party transaction register",
+       "have": true
+      },
+      {
+       "label": "Arm's-length / approval support",
+       "have": true
+      }
+     ]
+    },
+    {
+     "key": "contingent",
+     "label": "Contingent liabilities & commitments",
+     "status": "not_applicable",
+     "evidence": [
+      {
+       "label": "Guarantee / LC documents",
+       "have": true
+      },
+      {
+       "label": "Litigation / dispute status letters",
+       "have": true
+      },
+      {
+       "label": "Management representation on contingencies",
+       "have": true
+      }
+     ]
+    }
+   ],
+   "msme_payables": [
+    {
+     "vendor": "Small Packing (Demo)",
+     "category": "small",
+     "udyam": "UDYAM-GJ-00-0000011",
+     "activity": "manufacturer",
+     "invoice_date": "2026-02-01",
+     "acceptance_date": "2026-02-02",
+     "agreed_days": 30,
+     "amount": 350000,
+     "paid_date": "2026-02-25",
+     "paid_amount": 350000,
+     "evidence": "Udyam + bank proof"
+    },
+    {
+     "vendor": "Micro Transport (Demo)",
+     "category": "micro",
+     "udyam": "UDYAM-GJ-00-0000012",
+     "activity": "service",
+     "invoice_date": "2026-03-01",
+     "acceptance_date": "2026-03-02",
+     "agreed_days": null,
+     "amount": 120000,
+     "paid_date": "2026-03-14",
+     "paid_amount": 120000,
+     "evidence": "Udyam + bank proof"
+    }
+   ],
+   "confirmations": [
+    {
+     "party": "Bank (Demo)",
+     "type": "bank",
+     "balance": 760000,
+     "confirmed_balance": 760000,
+     "status": "received_agreed",
+     "sent_date": "2026-04-05",
+     "received_date": "2026-04-10",
+     "contact": "bank@demo.example"
+    },
+    {
+     "party": "Export Customer (Demo)",
+     "type": "receivables",
+     "balance": 900000,
+     "confirmed_balance": 900000,
+     "status": "received_agreed",
+     "sent_date": "2026-04-05",
+     "received_date": "2026-04-12",
+     "contact": "customer@demo.example"
+    },
+    {
+     "party": "Vehicle Lender (Demo)",
+     "type": "borrowings",
+     "balance": 700000,
+     "confirmed_balance": 700000,
+     "status": "resolved",
+     "sent_date": "2026-04-05",
+     "received_date": "2026-04-11",
+     "contact": "lender@demo.example",
+     "resolution": "Agreed to statement"
+    }
+   ],
+   "allocations": [
+    {
+     "id": "alloc-patel-1",
+     "party": "Export Customer (Demo)",
+     "type": "receipt",
+     "amount": 400000,
+     "date": "2026-03-20",
+     "reference": "SWIFT EXP-9",
+     "status": "approved",
+     "bills": [
+      {
+       "bill": "EXP-9",
+       "amount": 400000,
+       "due_date": "2026-03-15"
+      }
+     ]
+    }
+   ],
+   "pbc": [
+    {
+     "area": "cash_bank",
+     "clause": null,
+     "item": "Bank statements and BRS",
+     "owner": "Preparer",
+     "due_date": "2026-04-10",
+     "status": "reviewed",
+     "evidence": "BRS file"
+    },
+    {
+     "area": "inventory",
+     "clause": "14",
+     "item": "Stock sheets and valuation",
+     "owner": "Stores",
+     "due_date": "2026-04-10",
+     "status": "reviewed",
+     "evidence": "Count sheets"
+    },
+    {
+     "area": "statutory_dues",
+     "clause": "44",
+     "item": "GST and TDS reconciliations",
+     "owner": "Tax team",
+     "due_date": "2026-04-12",
+     "status": "reviewed",
+     "evidence": "Rec files"
+    },
+    {
+     "area": "borrowings",
+     "clause": "31",
+     "item": "Loan statement",
+     "owner": "Finance",
+     "due_date": "2026-04-10",
+     "status": "reviewed",
+     "evidence": "Statement"
+    }
+   ],
+   "clauses": [
+    {
+     "clause": "13",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "14",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "17",
+     "status": "not_applicable",
+     "applicable": false
+    },
+    {
+     "clause": "18",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "21",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "23",
+     "status": "not_applicable",
+     "applicable": false
+    },
+    {
+     "clause": "26",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "31",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "34",
+     "status": "ready",
+     "applicable": true
+    },
+    {
+     "clause": "40",
+     "status": "not_applicable",
+     "applicable": false
+    },
+    {
+     "clause": "44",
+     "status": "ready",
+     "applicable": true
+    }
+   ],
+   "signoff": {
+    "preparer": {
+     "name": "Demo Preparer",
+     "date": "2026-04-20"
+    },
+    "reviewer": {
+     "name": "Demo Reviewer",
+     "date": "2026-04-22"
+    }
+   },
+   "lock": {
+    "locked": true,
+    "reason": "Signed off and locked (demo)",
+    "by": "Demo Reviewer",
+    "at": "2026-04-22"
+   },
+   "audit_trail": [
+    {
+     "type": "lock",
+     "at": "2026-04-22",
+     "by": "Demo Reviewer",
+     "note": "Signed off and locked (demo)"
+    }
+   ]
+  }
+ ]
+}
