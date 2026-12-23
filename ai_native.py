@@ -33,13 +33,14 @@ AGENTS = {
 
 
 def ai_mode_label() -> Dict[str, Any]:
-    """Engine status: Ollama local > Gemini (env key) > offline rules."""
+    """Engine status: Ollama local > OpenRouter > Gemini (env keys) > offline."""
     if _llm is not None:
         st = _llm.engine_status()
         return {"mode": st["provider"], "label": st["label"], "pill": st["pill"],
                 "provider": st["provider"], "model": st["model"],
                 "privacy": st["privacy"], "figures_from": st["figures_from"],
-                "ollama": st["ollama"], "gemini": st["gemini"], "setup": st["setup"],
+                "ollama": st["ollama"], "gemini": st["gemini"],
+                "openrouter": st.get("openrouter"), "setup": st["setup"],
                 "budget_seconds": st.get("budget_seconds")}
     return {"mode": "offline", "provider": "offline", "model": "",
             "label": "Offline rules — figures from your data, nothing leaves this computer",
@@ -1949,7 +1950,7 @@ def morning_brief(queue: Dict[str, Any], inbox: Dict[str, Any]) -> Dict[str, Any
 
 
 # ---------------------------------------------------------------- LLM layer
-# Provider priority: Ollama local > Gemini (GEMINI_API_KEY env) > offline
+# Provider priority: Ollama local > OpenRouter > Gemini (env keys) > offline
 # rules. The LLM only parses language into strict slots; every figure is
 # computed/validated locally. Any provider/validator failure falls back to
 # the deterministic rules parser with the reason disclosed — never faked.
@@ -2046,12 +2047,14 @@ def _dual_parse_entry(llm_result: Dict[str, Any], rules: Dict[str, Any],
 
 def parse_nl_entry(text: str, client: str = "", today: Optional[date] = None,
                    learned: Optional[List[Dict[str, Any]]] = None,
-                   gemini_consent: bool = False, cancel_event=None) -> Dict[str, Any]:
+                   gemini_consent: bool = False, openrouter_consent: bool = False,
+                   cancel_event=None) -> Dict[str, Any]:
     today = today or date.today()
     rules = _parse_nl_entry_rules(text, client=client, today=today, learned=learned)
     if _llm is not None:
         try:
             data, meta = _llm.parse_with_llm("entry", text, gemini_consent=gemini_consent,
+                                             openrouter_consent=openrouter_consent,
                                              cancel_event=cancel_event)
             slots = _llm.validate_entry_slots(data, _all_amounts(text or ""),
                                               text=text or "", today=today)
@@ -2074,7 +2077,8 @@ def copilot_answer(query: str, queue: Dict[str, Any],
                    workspaces: Optional[Dict[str, List[Dict[str, Any]]]] = None,
                    client_filter: str = "", learned: Optional[List[Dict[str, Any]]] = None,
                    today: Optional[date] = None,
-                   gemini_consent: bool = False, cancel_event=None) -> Dict[str, Any]:
+                   gemini_consent: bool = False, openrouter_consent: bool = False,
+                   cancel_event=None) -> Dict[str, Any]:
     today = today or date.today()
     if _llm is not None:
         clients = (queue or {}).get("summary", {}).get("clients") or sorted(
@@ -2083,7 +2087,8 @@ def copilot_answer(query: str, queue: Dict[str, Any],
             data, meta = _llm.parse_with_llm(
                 "copilot", query,
                 context=f"Known clients: {', '.join(clients)}. Today: {today.isoformat()}.",
-                gemini_consent=gemini_consent, cancel_event=cancel_event)
+                gemini_consent=gemini_consent, openrouter_consent=openrouter_consent,
+                cancel_event=cancel_event)
             intent = _llm.validate_copilot_intent(
                 data, clients, text=query or "",
                 source_amounts=_all_amounts(query or ""), today=today)

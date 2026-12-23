@@ -11,16 +11,27 @@ Provider priority (Somit, 2026-12-23):
   1. Ollama local  — OLLAMA_HOST (default http://localhost:11434),
                      OLLAMA_MODEL (default qwen2.5:7b). Nothing leaves
                      the machine.
-  2. Gemini free API — only when GEMINI_API_KEY is set AND the user has
+  2. OpenRouter free API — only when OPENROUTER_API_KEY is set AND the user
+                     has explicitly consented (OPENROUTER_MODEL, default
+                     nvidia/nemotron-3.5-super-vl:free, a specific free model
+                     with structured outputs — chosen over the
+                     openrouter/free random router for reproducibility;
+                     verified on /api/v1/models and by live call 2026-12-23,
+                     when z-ai/glm-5.3:free was upstream rate-limited). The typed sentence goes to OpenRouter and
+                     the upstream provider serving the model; free-model
+                     data policies vary by provider, so consent is a hard
+                     gate. Figures stay local.
+  3. Gemini free API — only when GEMINI_API_KEY is set AND the user has
                      explicitly consented (GEMINI_MODEL, default
                      gemini-3.5-flash-lite; gemini-2.0-flash was shut down).
                      Free-tier content may be used by Google to improve its
                      products and may be human-reviewed, so consent is a
                      hard gate, not a footnote. Figures stay local.
-  3. Offline deterministic rules — always available, honestly labelled.
+  4. Offline deterministic rules — always available, honestly labelled.
 
 No keys in code. Activation is one step: `ollama pull qwen2.5:7b` (local)
-or set GEMINI_API_KEY in the server environment and restart.
+or set OPENROUTER_API_KEY / GEMINI_API_KEY in the server environment,
+opt in to consent there, and restart.
 """
 from __future__ import annotations
 
@@ -40,6 +51,8 @@ DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 
 _cache: Dict[str, Any] = {"at": 0.0, "status": None}
 
@@ -67,6 +80,13 @@ def gemini_consent_ok(ui_consent: bool, cfg: Optional[Dict[str, Any]] = None) ->
     return bool(ui_consent and cfg["gemini_consent_env"])
 
 
+def openrouter_consent_ok(ui_consent: bool, cfg: Optional[Dict[str, Any]] = None) -> bool:
+    """Same AND semantics as Gemini: env opt-in AND UI tick, either off
+    means nothing is sent to OpenRouter/upstream."""
+    cfg = cfg or config()
+    return bool(ui_consent and cfg["openrouter_consent_env"])
+
+
 def config() -> Dict[str, Any]:
     return {
         "ollama_host": (os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).rstrip("/"),
@@ -80,6 +100,11 @@ def config() -> Dict[str, Any]:
         "gemini_consent_env": (os.environ.get("TALLYBRIDGE_GEMINI_CONSENT") or "").lower()
                               in ("1", "yes", "true"),
         "gemini_base": (os.environ.get("GEMINI_BASE_URL") or GEMINI_BASE).rstrip("/"),
+        "openrouter_model": os.environ.get("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
+        "openrouter_key_set": bool(os.environ.get("OPENROUTER_API_KEY")),
+        "openrouter_consent_env": (os.environ.get("TALLYBRIDGE_OPENROUTER_CONSENT") or "").lower()
+                                  in ("1", "yes", "true"),
+        "openrouter_base": (os.environ.get("OPENROUTER_BASE_URL") or OPENROUTER_BASE).rstrip("/"),
     }
 
 
@@ -105,6 +130,16 @@ def _gemini_base_ok(base: str) -> bool:
     except ValueError:
         return False
     return u.scheme == "https" and (u.hostname or "") == "generativelanguage.googleapis.com"
+
+
+def _openrouter_base_ok(base: str) -> bool:
+    """The bearer key must only ever go to openrouter.ai over HTTPS."""
+    try:
+        u = urllib.parse.urlparse(base)
+    except ValueError:
+        return False
+    return u.scheme == "https" and (u.hostname or "") == "openrouter.ai" \
+        and not u.username and not u.password
 
 
 def inr(n: Any) -> str:
@@ -249,16 +284,29 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
         "reachable": False, "models": [], "model_present": False}
     gemini_ready = bool(cfg["gemini_key_set"] and cfg["gemini_consent_env"]
                         and _gemini_base_ok(cfg["gemini_base"]))
+    openrouter_ready = bool(cfg["openrouter_key_set"] and cfg["openrouter_consent_env"]
+                            and _openrouter_base_ok(cfg["openrouter_base"]))
     if cfg["disabled"]:
         provider, model = "offline", ""
         label = "Offline rules — LLM disabled (TALLYBRIDGE_LLM=off)"
         pill = "Offline rules"
         privacy = "Nothing leaves this computer."
-    elif ollama["reachable"] and ollama["model_present"] and cfg["provider_pref"] != "gemini":
+    elif ollama["reachable"] and ollama["model_present"] \
+            and cfg["provider_pref"] not in ("gemini", "openrouter"):
         provider, model = "ollama", cfg["ollama_model"]
         label = f"Ollama local · {model} — parses language on this computer; figures from your data"
         pill = f"Ollama local · {model}"
         privacy = "Local model: nothing leaves this computer."
+    elif openrouter_ready and cfg["provider_pref"] not in ("ollama", "gemini"):
+        provider, model = "openrouter", cfg["openrouter_model"]
+        label = f"OpenRouter · {model} — parses language; figures computed locally from your data"
+        pill = f"OpenRouter · {model}"
+        privacy = ("OpenRouter (server consent on; still needs the consent box ticked "
+                   "in this browser session before anything is sent): the sentence you type "
+                   "(client names and amounts included) is sent to OpenRouter and the upstream "
+                   "provider serving the model. Free-model data policies vary by provider — "
+                   "some may retain or train on inputs. Figures are computed locally. "
+                   "For real client data, prefer Ollama local.")
     elif gemini_ready and cfg["provider_pref"] != "ollama":
         provider, model = "gemini", cfg["gemini_model"]
         label = f"Gemini · {model} — parses language; figures computed locally from your data"
@@ -273,6 +321,10 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
         label = "Offline rules — figures from your data, nothing leaves this computer"
         pill = "Offline rules"
         privacy = "Nothing leaves this computer."
+        if cfg["openrouter_key_set"] and not cfg["openrouter_consent_env"]:
+            privacy += (" An OpenRouter key is set but NOT used: consent needs BOTH "
+                        "TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server AND the consent "
+                        "box ticked in this browser session. Either one off = nothing sent.")
         if cfg["gemini_key_set"] and not cfg["gemini_consent_env"]:
             privacy += (" A Gemini key is set but NOT used: consent needs BOTH "
                         "TALLYBRIDGE_GEMINI_CONSENT=yes on the server AND the consent "
@@ -287,6 +339,10 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
                    "consent_env": cfg["gemini_consent_env"],
                    "consent_required": "env_and_ui",
                    "base_ok": _gemini_base_ok(cfg["gemini_base"])},
+        "openrouter": {"key_set": cfg["openrouter_key_set"], "model": cfg["openrouter_model"],
+                       "consent_env": cfg["openrouter_consent_env"],
+                       "consent_required": "env_and_ui",
+                       "base_ok": _openrouter_base_ok(cfg["openrouter_base"])},
         "setup": {
             "ollama_steps": [
                 "Install Ollama from ollama.com (one-time).",
@@ -294,6 +350,20 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
                 "on weak/CPU-only PCs use a smaller model: ollama pull qwen2.5:3b and set OLLAMA_MODEL=qwen2.5:3b).",
                 "Keep Ollama running, then click Test connection. "
                 "TallyBridge uses it automatically — nothing leaves this computer.",
+            ],
+            "openrouter_steps": [
+                "Get a free key from openrouter.ai (Keys page). Free models are limited "
+                "(about 20 requests/minute and 50/day without purchased credits).",
+                "Set OPENROUTER_API_KEY in the TallyBridge server environment "
+                "(never paste it into chat or code) and restart the server.",
+                "Consent needs BOTH: set TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server AND tick "
+                "the OpenRouter consent box below (per browser session; unticking always stops sending): "
+                "the typed sentence — client names/amounts included — goes to OpenRouter and the "
+                "upstream provider; free-model data policies vary and some providers may retain/train. "
+                "Prefer Ollama local for real client data.",
+                f"Optional: OPENROUTER_MODEL to change the model (default {cfg['openrouter_model']}, "
+                "a specific free model with structured outputs; free model availability changes, "
+                "verify on openrouter.ai/models).",
             ],
             "gemini_steps": [
                 "Get a free key from Google AI Studio (aistudio.google.com) and verify the model in AI Studio — model names change; gemini-2.0-flash is shut down.",
@@ -311,14 +381,16 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
     return status
 
 
-def test_connection(gemini_consent: bool = False) -> Dict[str, Any]:
+def test_connection(gemini_consent: bool = False,
+                    openrouter_consent: bool = False) -> Dict[str, Any]:
     """Explicit user-triggered probe. Makes a REAL minimal call to the
     provider that would be used — never a false-green 'key found'."""
     cfg = config()
     st = engine_status(force=True)
     consent = gemini_consent_ok(gemini_consent, cfg)
-    # Ollama first (unless Gemini explicitly preferred)
-    if cfg["provider_pref"] != "gemini" and st["ollama"]["reachable"]:
+    or_consent = openrouter_consent_ok(openrouter_consent, cfg)
+    # Ollama first (unless a cloud provider is explicitly preferred)
+    if cfg["provider_pref"] not in ("gemini", "openrouter") and st["ollama"]["reachable"]:
         if not st["ollama"]["model_present"]:
             return {"success": False, "engine": st,
                     "message": f"Ollama is running but {cfg['ollama_model']} is not pulled yet. "
@@ -334,6 +406,28 @@ def test_connection(gemini_consent: bool = False) -> Dict[str, Any]:
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
                     "message": f"Ollama probe failed: {exc}"}
+    if cfg["openrouter_key_set"] and cfg["provider_pref"] != "gemini":
+        if not or_consent:
+            return {"success": False, "engine": st,
+                    "message": "OpenRouter key is set but consent is incomplete, so nothing was sent. "
+                               "Consent needs BOTH TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server "
+                               "AND the consent box ticked here. Tick the box (the typed sentence goes to "
+                               "OpenRouter and the upstream provider; free-model data policies vary), "
+                               "then test again — or use Ollama local."}
+        if not _openrouter_base_ok(cfg["openrouter_base"]):
+            return {"success": False, "engine": st,
+                    "message": "OPENROUTER_BASE_URL is not openrouter.ai — refusing to send the key there."}
+        try:
+            _data, served, _mode = _openrouter_call(
+                cfg, "Reply with JSON only.", 'Sentence: {"ping": true}',
+                {"type": "object", "properties": {"ok": {"type": "boolean"}},
+                 "required": ["ok"]}, timeout=min(cfg["timeout"], 8))
+            return {"success": True, "engine": st,
+                    "message": f"Connected — OpenRouter {served} answered a real test call; "
+                               "figures still stay local."}
+        except LLMUnavailable as exc:
+            return {"success": False, "engine": st,
+                    "message": f"OpenRouter test call failed: {exc}"}
     if cfg["gemini_key_set"]:
         if not consent:
             return {"success": False, "engine": st,
@@ -358,7 +452,7 @@ def test_connection(gemini_consent: bool = False) -> Dict[str, Any]:
     if not st["ollama"]["host_ok"]:
         msg = "OLLAMA_HOST is not a local/LAN address — refusing to use it. Use http://localhost:11434."
     else:
-        msg = ("No local model found and no Gemini key set — offline rules are active. "
+        msg = ("No local model found and no OpenRouter/Gemini key set — offline rules are active. "
                f"Install Ollama and run: ollama pull {cfg['ollama_model']}")
     return {"success": False, "message": msg, "engine": st}
 
@@ -447,8 +541,15 @@ _COPILOT_SYSTEM = (
     "older_than_days. 'least/smallest' ranking mode=smallest, 'second largest' "
     "mode=nth n=2. Clients must be copied from the known client list; unknown "
     "client or unanswerable topic (revenue, profit history) => cant_answer with "
-    "cant_reason. Anything you could not map goes in unparsed. Entry-like "
-    "sentences (paid/received/sold...) => create_entry. Output JSON only."
+    "cant_reason. Supported filters you must use, never cant_answer for them: "
+    "categories gst/tds/receivables/payables/exports, critical_only for "
+    "'critical' items, ranking largest/smallest/nth, compare_clients for two "
+    "known clients, amount thresholds and date filters. date_filter kind is "
+    "'none' unless the question mentions overdue/due/deadline/dates. Anything "
+    "you could not map goes in unparsed. Entry-like sentences "
+    "(paid/received/sold...) => create_entry. ranking.group_by is "
+    "'item' unless the question asks per client or per counterparty. "
+    "Output JSON only."
 )
 _ENTRY_SYSTEM = (
     "You parse one English/Hinglish accounting entry into JSON slots ONLY. Never "
@@ -461,9 +562,15 @@ _ENTRY_SYSTEM = (
     "(USD/EUR) => currency set, fx_rate null unless stated. Percent-of-base "
     "(depreciation 10% of 800000) => percent_of {rate, base_amount}, amount "
     "null. Salary breakup: every deduction (PF/ESI/TDS) in deductions. "
-    "Multiple separate entries => multi_entry. Missing leg/party/direction "
+    "intent is 'entry' for ONE transaction even when it has several legs "
+    "(GST, TDS, PF/deductions, discount, bank+cash legs are one entry). "
+    "multi_entry ONLY for two or more independent transactions in one line "
+    "(e.g. rent paid AND a separate electricity bill paid). Missing leg/party/direction "
     "uncertainty => ambiguity list. Party is a person/company name, never a "
-    "verb or instrument (diya, NEFT, UPI, udhaar). Output JSON only."
+    "verb, instrument or bank (diya, NEFT, UPI, udhaar, HDFC Bank); party is "
+    "null for a plain expense payment. contra_ledger is null unless a second "
+    "ledger is named. Prefer master ledger names: Salaries, Electricity "
+    "Charges, Rent, Fuel Expenses, Professional Charges. Output JSON only."
 )
 
 
@@ -548,11 +655,97 @@ def _gemini_parse(cfg, system: str, user: str, schema: Dict, timeout: float, can
     return _gemini_call(cfg, system, user, schema, timeout, cancel_event=cancel_event)
 
 
+def _openrouter_schema(schema: Any) -> Any:
+    """Strict json_schema form: every property required, no extra keys.
+    Optional slots become required-but-nullable, which the validator
+    already treats as absent."""
+    if not isinstance(schema, dict):
+        return schema
+    out = dict(schema)
+    if isinstance(out.get("properties"), dict):
+        out["properties"] = {k: _openrouter_schema(v)
+                             for k, v in out["properties"].items()}
+        out["required"] = list(out["properties"].keys())
+        out["additionalProperties"] = False
+    if isinstance(out.get("items"), dict):
+        out["items"] = _openrouter_schema(out["items"])
+    return out
+
+
+def _openrouter_call(cfg, system: str, user: str, schema: Dict, timeout: float,
+                     cancel_event=None) -> Tuple[Dict[str, Any], str, str]:
+    """Returns (slots, model_actually_served, schema_mode). Tries strict
+    json_schema with require_parameters first; if the provider rejects
+    response_format (HTTP 400), retries once with json_object and reports
+    that honestly in schema_mode — never silently."""
+    key = os.environ.get("OPENROUTER_API_KEY") or ""
+    if not key:
+        raise LLMUnavailable("OPENROUTER_API_KEY not set")
+    if not _openrouter_base_ok(cfg["openrouter_base"]):
+        raise LLMUnavailable("OPENROUTER_BASE_URL is not openrouter.ai — refusing to send the key")
+    headers = {"Authorization": f"Bearer {key}",
+               "HTTP-Referer": "https://github.com/somitmittal/Tally-Agent",
+               "X-Title": "TallyBridge"}
+    # Reasoning models otherwise burn the whole token budget thinking
+    # (live-verified 2026-12-23: nemotron free spent 1024 reasoning tokens,
+    # content null, ~16s; effort=none answered in ~4s). Slot parsing is a
+    # extraction task and the deterministic validator checks every slot,
+    # so reasoning is off. Providers rejecting the parameter get honest
+    # fallbacks below.
+    base_payload = {
+        "model": cfg["openrouter_model"],
+        "messages": [{"role": "system", "content": system},
+                     {"role": "user", "content": user}],
+        "temperature": 0, "max_tokens": 1024,
+        "reasoning": {"effort": "none", "exclude": True},
+    }
+    attempts = [
+        ("json_schema", {**base_payload,
+                         "response_format": {"type": "json_schema",
+                                             "json_schema": {"name": "tallybridge_slots",
+                                                             "strict": True,
+                                                             "schema": _openrouter_schema(schema)}},
+                         "provider": {"require_parameters": True}}),
+        ("json_object_fallback", {**base_payload,
+                                  "response_format": {"type": "json_object"}}),
+        ("json_object_no_reasoning_param",
+         {k: v for k, v in base_payload.items() if k != "reasoning"} |
+         {"response_format": {"type": "json_object"}}),
+    ]
+    last_exc: Optional[LLMUnavailable] = None
+    for mode, payload in attempts:
+        try:
+            data = _post_json(cfg["openrouter_base"] + "/chat/completions",
+                              payload, headers, timeout, cancel_event=cancel_event)
+            break
+        except LLMUnavailable as exc:
+            last_exc = exc
+            # Only a schema/response_format rejection earns the fallback;
+            # 401/403/404/429/redirect/timeout must surface as-is.
+            if mode != attempts[-1][0] and str(exc).startswith("HTTP 400"):
+                continue
+            raise
+    else:  # pragma: no cover - loop always breaks or raises
+        raise last_exc or LLMUnavailable("OpenRouter call failed")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise LLMUnavailable("OpenRouter response had no choice text") from exc
+    served = str(data.get("model") or cfg["openrouter_model"])
+    return _extract_json(content or ""), served, mode
+
+
+def _openrouter_parse(cfg, system: str, user: str, schema: Dict, timeout: float,
+                      cancel_event=None) -> Tuple[Dict[str, Any], str, str]:
+    return _openrouter_call(cfg, system, user, schema, timeout, cancel_event=cancel_event)
+
+
 def parse_with_llm(kind: str, text: str, context: str = "",
                    gemini_consent: bool = False,
+                   openrouter_consent: bool = False,
                    cancel_event=None) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Try Ollama, then Gemini, inside ONE total time budget (~8s default).
-    Raises LLMUnavailable with honest reason."""
+    """Try Ollama, then OpenRouter, then Gemini, inside ONE total time
+    budget (~8s default). Raises LLMUnavailable with honest reason."""
     cfg = config()
     if cfg["disabled"]:
         raise LLMUnavailable("LLM disabled (TALLYBRIDGE_LLM=off)")
@@ -562,11 +755,11 @@ def parse_with_llm(kind: str, text: str, context: str = "",
     schema = _COPILOT_SCHEMA if kind == "copilot" else _ENTRY_SCHEMA
     user = (context + "\n" if context else "") + "Sentence: " + text
     errors: List[str] = []
-    order = ["ollama", "gemini"]
-    if cfg["provider_pref"] == "gemini":
-        order = ["gemini", "ollama"]
-    elif cfg["provider_pref"] in ("ollama", "offline"):
-        order = ["ollama"] if cfg["provider_pref"] == "ollama" else []
+    order = ["ollama", "openrouter", "gemini"]
+    if cfg["provider_pref"] in order:
+        order = [cfg["provider_pref"]] + [x for x in order if x != cfg["provider_pref"]]
+    elif cfg["provider_pref"] == "offline":
+        order = []
     deadline = time.time() + cfg["timeout"]
     if cancel_event is not None and cancel_event.is_set():
         raise LLMUnavailable("cancelled by user — nothing sent, no provider tried")
@@ -588,6 +781,16 @@ def parse_with_llm(kind: str, text: str, context: str = "",
                         else f"model {cfg['ollama_model']} not pulled")
                 data = _ollama_parse(cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
                 model = cfg["ollama_model"]
+            elif provider == "openrouter":
+                if not cfg["openrouter_key_set"]:
+                    raise LLMUnavailable("no OpenRouter key configured")
+                if not openrouter_consent_ok(openrouter_consent, cfg):
+                    missing = ("server env TALLYBRIDGE_OPENROUTER_CONSENT=yes" if openrouter_consent
+                               else "the consent box ticked in this session")
+                    raise LLMUnavailable(
+                        f"OpenRouter consent incomplete (needs env AND UI; missing {missing}) — nothing sent")
+                data, model, schema_mode = _openrouter_parse(
+                    cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
             else:
                 if not cfg["gemini_key_set"]:
                     raise LLMUnavailable("no Gemini key configured")
@@ -598,11 +801,15 @@ def parse_with_llm(kind: str, text: str, context: str = "",
                         f"Gemini consent incomplete (needs env AND UI; missing {missing}) — nothing sent")
                 data = _gemini_parse(cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
                 model = cfg["gemini_model"]
+            names = {"ollama": "Ollama ", "openrouter": "OpenRouter ", "gemini": "Gemini "}
             meta = {"provider": provider, "model": model,
                     "latency_ms": int((time.time() - started) * 1000),
                     "budget_seconds": cfg["timeout"],
-                    "label": (f"Parsed by {'Ollama ' if provider == 'ollama' else 'Gemini '}"
-                              f"{model} · figures from your data")}
+                    "label": (f"Parsed by {names[provider]}{model} · figures from your data")}
+            if provider == "openrouter":
+                meta["schema_mode"] = schema_mode
+                if schema_mode != "json_schema":
+                    meta["label"] += " (provider rejected strict schema; JSON mode used)"
             return data, meta
         except LLMUnavailable as exc:
             # Cancel wins the message: never report "Ollama not running"
@@ -662,6 +869,11 @@ _MASTER_LEDGERS = {
     "cgst input (rcm)", "sgst input (rcm)", "gst payable (rcm)",
     "loss on sale of asset", "profit on sale of asset", "partner capital",
     "opening stock", "closing stock", "service income", "commission income",
+    # Generic ledger synonyms models naturally produce (live test 2026-12-23);
+    # these are ledger vocabulary, never a party name.
+    "salary expense", "electricity expense", "accounts receivable",
+    "accounts payable", "bank", "hdfc bank", "sbi bank", "office rent",
+    "purchases a/c", "interest received", "advance from customer", "cash a/c",
     "accumulated depreciation", "loans & advances (director)", "advance salary",
 }
 _BANK_TOKENS = {"hdfc", "icici", "sbi", "axis", "kotak", "pnb", "cash", "upi", "bank"}

@@ -11,10 +11,14 @@
 
   // Consent is per browser SESSION (sessionStorage), never inherited
   // forever on a shared office PC; legacy localStorage consent is cleared.
-  try { localStorage.removeItem('tb_gemini_consent'); } catch (e) {}
+  try { localStorage.removeItem('tb_gemini_consent'); localStorage.removeItem('tb_openrouter_consent'); } catch (e) {}
   const geminiConsent = () => {
     const el = $('geminiConsent');
     return el ? !!el.checked : sessionStorage.getItem('tb_gemini_consent') === '1';
+  };
+  const openrouterConsent = () => {
+    const el = $('openrouterConsent');
+    return el ? !!el.checked : sessionStorage.getItem('tb_openrouter_consent') === '1';
   };
   const newRequestId = () => 'ai-' + Date.now().toString(36) + '-'
     + Math.random().toString(36).slice(2, 10);
@@ -128,7 +132,7 @@
     const cancelBtn = box && box.querySelector('[data-ai-cancel]');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); nlAbort && nlAbort.abort(); });
     try {
-      const j = await post('/api/ai/entry', { text, client: client(), gemini_consent: geminiConsent(), request_id: rid }, nlAbort.signal);
+      const j = await post('/api/ai/entry', { text, client: client(), gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent(), request_id: rid }, nlAbort.signal);
       clearInterval(tick);
       if (box) { box.innerHTML = voucherHtml(j.voucher, j.confidence, j.reasons, j.flags, j.confidence_basis)
         + (j.parser ? `<p class="ai-parser-note">${esc(j.parser.label)}${j.parser.latency_ms != null ? ' · ' + j.parser.latency_ms + ' ms' : ''}</p>` : '');
@@ -185,7 +189,7 @@
     const cancelBtn = box.querySelector('[data-ai-cancel]');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); copilotAbort && copilotAbort.abort(); });
     try {
-      const j = await post('/api/ai/copilot', { query: q, client: client(), gemini_consent: geminiConsent(), request_id: rid }, copilotAbort.signal);
+      const j = await post('/api/ai/copilot', { query: q, client: client(), gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent(), request_id: rid }, copilotAbort.signal);
       clearInterval(tick);
       let html = `<p class="ai-answer ${j.intent === 'cant_answer' ? 'ai-cant' : ''}">${esc(j.answer)}</p>`
         + (j.scope ? `<p class="ai-scope">Scope: ${esc(j.scope)}</p>` : '');
@@ -426,12 +430,20 @@
         ? ' Server consent (TALLYBRIDGE_GEMINI_CONSENT) is ON — your tick here is still required; unticking always stops sending.'
         : ' Server consent (TALLYBRIDGE_GEMINI_CONSENT=yes) is OFF — nothing is sent even if you tick this box, until the server opt-in is set.';
     }
+    const orEl = $('openrouterConsent');
+    if (orEl && mode.openrouter) {
+      const note = document.getElementById('openrouterConsentEnvNote');
+      if (note) note.textContent = mode.openrouter.consent_env
+        ? ' Server consent (TALLYBRIDGE_OPENROUTER_CONSENT) is ON — your tick here is still required; unticking always stops sending.'
+        : ' Server consent (TALLYBRIDGE_OPENROUTER_CONSENT=yes) is OFF — nothing is sent even if you tick this box, until the server opt-in is set.';
+    }
     const steps = $('aiEngineSteps');
     if (steps && mode.setup) {
-      const fmt = (x) => esc(x).replace(/(ollama pull [\w.:-]+|GEMINI_API_KEY|GEMINI_MODEL)/g, '<code>$1</code>');
+      const fmt = (x) => esc(x).replace(/(ollama pull [\w.:-]+|GEMINI_API_KEY|GEMINI_MODEL|OPENROUTER_API_KEY|OPENROUTER_MODEL)/g, '<code>$1</code>');
       steps.innerHTML =
         `<div><h4>Option 1 — Ollama local (recommended, private)</h4><ol>${mode.setup.ollama_steps.map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`
-        + `<div><h4>Option 2 — Gemini free API (key later)</h4><ol>${mode.setup.gemini_steps.map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`;
+        + `<div><h4>Option 2 — OpenRouter free API</h4><ol>${(mode.setup.openrouter_steps || []).map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`
+        + `<div><h4>Option 3 — Gemini free API</h4><ol>${mode.setup.gemini_steps.map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`;
     }
   }
   function initEngineCard() {
@@ -446,6 +458,17 @@
           : 'Gemini consent off — nothing will be sent to Google, even if server consent is on.', 'info');
       });
     }
+    const orConsent = $('openrouterConsent');
+    if (orConsent) {
+      orConsent.checked = sessionStorage.getItem('tb_openrouter_consent') === '1';
+      orConsent.addEventListener('change', () => {
+        if (orConsent.checked) sessionStorage.setItem('tb_openrouter_consent', '1');
+        else sessionStorage.removeItem('tb_openrouter_consent');
+        if (TB().showToast) TB().showToast(orConsent.checked
+          ? 'OpenRouter consent on for this browser session — typed sentences may go to OpenRouter and the upstream provider (server consent must also be on).'
+          : 'OpenRouter consent off — nothing will be sent to OpenRouter, even if server consent is on.', 'info');
+      });
+    }
     const pill = $('aiEnginePill');
     if (pill) pill.addEventListener('click', () => {
       if (TB().switchSuiteTab) TB().switchSuiteTab('bridge');
@@ -456,7 +479,7 @@
     if (btn) btn.addEventListener('click', async () => {
       btn.disabled = true; btn.textContent = 'Testing…';
       try {
-        const j = await post('/api/ai/engine-test', { gemini_consent: geminiConsent() });
+        const j = await post('/api/ai/engine-test', { gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent() });
         const r = $('aiEngineResult'); if (r) r.textContent = j.message;
         renderEngine(j.engine && { ...j.engine, setup: (j.engine || {}).setup });
       } catch (e) {

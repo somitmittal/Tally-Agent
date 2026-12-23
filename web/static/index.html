@@ -63,7 +63,7 @@
           <span class="tally-setup-cta" id="tallySetupCta">Set up</span>
         </button>
 
-        <button type="button" class="ai-engine-pill" id="aiEnginePill" title="AI engine — click for setup (Ollama local, Gemini, or offline rules)">Offline rules</button>
+        <button type="button" class="ai-engine-pill" id="aiEnginePill" title="AI engine — click for setup (Ollama local, OpenRouter, Gemini, or offline rules)">Offline rules</button>
         <button type="button" class="ai-cmdk-btn" id="btnCopilot" aria-haspopup="dialog" title="Ask TallyBridge (Ctrl/⌘ K)"><span aria-hidden="true">✦</span> Ask AI <kbd>⌘K</kbd></button>
         <button class="btn-theme-toggle" id="btnThemeToggle" title="Toggle Light / Dark mode">
           <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -688,6 +688,15 @@
               <button type="button" class="btn-secondary tb-btn-sm" id="btnEngineTest">Test connection</button></div>
             <p class="ai-engine-privacy" id="aiEnginePrivacy">Nothing leaves this computer. The model only parses language; every figure is computed locally from your data.</p>
             <div class="ai-engine-steps" id="aiEngineSteps"></div>
+            <label class="ai-gemini-consent"><input type="checkbox" id="openrouterConsent">
+              <span><strong>OpenRouter free-model consent (this browser session only).</strong> Consent needs
+              BOTH the server opt-in <code>TALLYBRIDGE_OPENROUTER_CONSENT=yes</code> AND this box ticked;
+              ticking this box alone does nothing until the server opt-in is set (you will see the
+              offline-rules fallback instead). If both are on and an OpenRouter key is configured, send
+              the sentence I type (client names/amounts included) to OpenRouter and the upstream provider
+              serving the free model; free-model data policies vary by provider and some may retain or
+              train on inputs. Figures are still computed locally. Prefer Ollama local for real client data.
+              <span id="openrouterConsentEnvNote"></span></span></label>
             <label class="ai-gemini-consent"><input type="checkbox" id="geminiConsent">
               <span><strong>Gemini free-tier consent (this browser session only).</strong> Consent needs
               BOTH the server opt-in (<code>TALLYBRIDGE_GEMINI_CONSENT=yes</code> set by whoever runs the

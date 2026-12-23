@@ -1197,7 +1197,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                         "clients": self._client_master()})
             if path == "/api/ai/engine-test":
                 import llm_intent as _llm
-                return self._send_json(_llm.test_connection(gemini_consent=bool(body.get("gemini_consent"))))
+                return self._send_json(_llm.test_connection(
+                    gemini_consent=bool(body.get("gemini_consent")),
+                    openrouter_consent=bool(body.get("openrouter_consent"))))
             if path == "/api/ai/cancel":
                 rid = str(body.get("request_id") or "")[:80]
                 with _AI_CANCEL_LOCK:
@@ -1217,6 +1219,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                          client_filter=str(body.get("client") or ""),
                                          learned=load_ai_state().get("learned", []),
                                          gemini_consent=bool(body.get("gemini_consent")),
+                                         openrouter_consent=bool(body.get("openrouter_consent")),
                                          cancel_event=_ai_cancel_event(rid))
                 finally:
                     _ai_cancel_done(rid)
@@ -1228,6 +1231,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                             client=str(body.get("client") or ""),
                                             learned=load_ai_state().get("learned", []),
                                             gemini_consent=bool(body.get("gemini_consent")),
+                                            openrouter_consent=bool(body.get("openrouter_consent")),
                                             cancel_event=_ai_cancel_event(rid))
                 finally:
                     _ai_cancel_done(rid)

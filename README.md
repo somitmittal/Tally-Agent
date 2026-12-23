@@ -151,7 +151,7 @@ LLM_MODEL="meta-llama/llama-3.3-70b-instruct"
 ```
 *(If you only use the offline Baidu PP-OCRv4 engine or deterministic parsers, no API key is required!)*
 
-### AI engine for Ask AI / one-line entries (Ollama local or Gemini free)
+### AI engine for Ask AI / one-line entries (Ollama local, OpenRouter free, or Gemini free)
 
 The copilot and natural-language entry intake parse English/Hinglish with an
 LLM into strict JSON slots; **every figure is computed and validated locally**
@@ -164,7 +164,24 @@ LLM into strict JSON slots; **every figure is computed and validated locally**
    Keep Ollama running; TallyBridge detects it automatically
    (`OLLAMA_HOST` default `http://localhost:11434`, `OLLAMA_MODEL` to change
    model). Nothing leaves the computer.
-2. **Gemini free API (key can be added later)** — get a free key from
+2. **OpenRouter free API** — get a free key from openrouter.ai, set it in
+   the server environment and restart:
+   ```bash
+   OPENROUTER_API_KEY=...        # never paste into chat or code
+   TALLYBRIDGE_OPENROUTER_CONSENT=yes
+   # optional: OPENROUTER_MODEL=nvidia/nemotron-3.5-super-vl:free (default; a specific free
+   # model with structured outputs, chosen over the openrouter/free random
+   # router for reproducibility — verify availability on openrouter.ai/models)
+   ```
+   OpenRouter is used only after explicit consent — BOTH
+   `TALLYBRIDGE_OPENROUTER_CONSENT=yes` on the server AND the consent box
+   ticked in the AI engine card (either one off = nothing sent): the typed
+   sentence — client names/amounts included — goes to OpenRouter and the
+   upstream provider serving the model, and free-model data policies vary
+   by provider (some may retain/train). Free limits are about 20
+   requests/minute and 50/day without purchased credits. Prefer Ollama
+   local for real client data.
+3. **Gemini free API (key can be added later)** — get a free key from
    Google AI Studio, set it in the server environment and restart:
    ```bash
    GEMINI_API_KEY=<your key>   # never commit or paste into chat
@@ -178,7 +195,7 @@ LLM into strict JSON slots; **every figure is computed and validated locally**
    products, with possible human review. Prefer Ollama local or a paid tier
    for real client data. Amounts, tax and answers are computed locally.
    Total LLM budget is ~8s across providers (`TALLYBRIDGE_LLM_TIMEOUT`).
-3. **Offline rules** — always available when neither is configured; the UI
+4. **Offline rules** — always available when none is configured; the UI
    pill and every answer disclose which engine parsed it and any fallback
    reason. Use **Test connection** in the AI engine card to verify setup.
 
@@ -187,8 +204,9 @@ LLM into strict JSON slots; **every figure is computed and validated locally**
 > More synonym whack-a-mole against invented sentences is diminishing
 > returns and overfits the test corpus. **The next AI verdict must come
 > from a live model**: supervised test on sample/demo data only, bulk
-> approve off, nothing auto-posted — Ollama local (`qwen2.5:7b`) or Gemini
-> with consent AND + key via secure server env. Protocol: 60 held-out
+> approve off, nothing auto-posted — Ollama local (`qwen2.5:7b`), OpenRouter
+> free (`nvidia/nemotron-3.5-super-vl:free`) or Gemini, each cloud route with consent AND +
+> key via secure server env. Protocol: 60 held-out
 > fresh CA-staff sentences (entries + copilot), zero silent wrong
 > direction/amount-role/operator, ≥90% correct scope/legs, no wrong draft
 > at ≥75% confidence, p50 ≤3s / p95 ≤8s, plus fallback drills (model down,
