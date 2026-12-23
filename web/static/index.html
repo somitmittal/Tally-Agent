@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0B1220">
   <link rel="manifest" href="/manifest.json">
-  <title>TallyBridge AI — Intelligent Document Ingestion & Optional Voucher Generator</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=8.0">
+  <title>TallyBridge AI — Any entries to review-ready Tally vouchers</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=10.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -18,14 +18,10 @@
     <header class="top-nav">
       <div class="nav-left">
         <div class="brand">
-          <div class="brand-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-            </svg>
-          </div>
+          <div class="brand-icon" aria-hidden="true"><span class="brand-rupee">&#8377;</span></div>
           <div class="brand-text">
             <span class="brand-title">TallyBridge <span class="ai-badge">AI</span></span>
-            <span class="brand-subtitle">Voucher Automation Suite</span>
+            <span class="brand-subtitle">Accounting ecosystem for CA firms</span>
           </div>
         </div>
       </div>
@@ -50,18 +46,25 @@
       </div>
 
       <div class="nav-right">
-        <!-- Tally Connection Hub Pill -->
-        <div class="tally-status-card" id="tallyStatusPill" title="Tally XML Gateway Connection Status">
+        <span class="tb-demo-badge hidden" id="demoBadge" title="You are exploring with invented sample data">Demo data</span>
+        <label class="tb-client-switch hidden" id="clientSwitchWrap"><span>Client</span>
+          <select id="globalClientSelect" aria-label="Active client across desks"><option value="">All clients</option></select>
+        </label>
+        <!-- Tally connection: click for guided setup -->
+        <button type="button" class="tally-status-card" id="tallyStatusPill" title="Tally connection — click for guided setup" aria-haspopup="dialog">
           <span class="status-dot offline" id="statusDot"></span>
           <div class="status-info">
             <div class="status-headline">
-              <span class="status-name" id="statusEndpoint">Tally: Offline</span>
+              <span class="status-name" id="statusEndpoint">Tally not connected</span>
             </div>
-            <span class="company-name" id="statusCompany">Company: Disconnected</span>
+            <span class="company-name" id="statusCompany">Click to connect or use demo mode</span>
             <select id="companySelect" class="company-select hidden" title="Switch active Tally company"></select>
           </div>
-        </div>
+          <span class="tally-setup-cta" id="tallySetupCta">Set up</span>
+        </button>
 
+        <button type="button" class="ai-engine-pill" id="aiEnginePill" title="AI engine — click for setup (Ollama local, Gemini, or offline rules)">Offline rules</button>
+        <button type="button" class="ai-cmdk-btn" id="btnCopilot" aria-haspopup="dialog" title="Ask TallyBridge (Ctrl/⌘ K)"><span aria-hidden="true">✦</span> Ask AI <kbd>⌘K</kbd></button>
         <button class="btn-theme-toggle" id="btnThemeToggle" title="Toggle Light / Dark mode">
           <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="5"></circle>
@@ -150,26 +153,29 @@
     <div class="tb-shell">
     <nav class="suite-nav-bar tb-sidebar hidden" id="suiteNavBar" aria-label="Primary">
       <div class="suite-nav-pills tb-nav-list">
-        <div class="tb-nav-group" aria-hidden="true">Overview</div>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="home" id="suiteTabHome" aria-label="Home dashboard"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 9.5 12 3l9 6.5V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg></span><span class="tb-nav-label">Home</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="stuckmoney" id="suiteTabStuckMoney" aria-label="Stuck-Money Desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span><span class="tb-nav-label">Stuck-Money</span></button>
-        <div class="tb-nav-group" aria-hidden="true">Compliance</div>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="gstclose" id="suiteTabGstClose" aria-label="GST monthly close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/></svg></span><span class="tb-nav-label">GST Close</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="incometax" id="suiteTabIncomeTax" aria-label="Income Tax and TDS desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/></svg></span><span class="tb-nav-label">Income Tax / TDS</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="closeaudit" id="suiteTabCloseAudit" aria-label="Balance Sheet and Audit close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span><span class="tb-nav-label">Balance Sheet / Audit</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="exportdesk" id="suiteTabExportDesk" aria-label="Export Desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/></svg></span><span class="tb-nav-label">Export Desk</span></button>
-        <div class="tb-nav-group" aria-hidden="true">Operations</div>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="importcentre" id="suiteTabImportCentre" aria-label="Imports"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></span><span class="tb-nav-label">Imports</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="contacts" id="suiteTabContacts" aria-label="Contacts and follow-ups"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></span><span class="tb-nav-label">Contacts &amp; Follow-ups</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="bridge" id="suiteTabBridge" aria-label="Vouchers"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="tb-nav-label">Vouchers</span></button>
-        <button type="button" class="suite-tab tb-nav-item" data-suite="intake" id="suiteTabIntake" aria-label="Month-Close Gate"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg></span><span class="tb-nav-label">Month-Close</span></button>
-        <div class="tb-nav-group" aria-hidden="true">More</div>
-        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="gstr2b" id="suiteTabGstr2b" aria-label="GSTR-2B reconciliation"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg></span><span class="tb-nav-label">GSTR-2B Recon</span></button>
-        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="mis" id="suiteTabMis" aria-label="MIS and cash flow"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 20v-6M12 20V8M18 20V4"/></svg></span><span class="tb-nav-label">MIS &amp; Cash Flow</span></button>
-        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="rules" id="suiteTabRules" aria-label="Ledger rules"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/></svg></span><span class="tb-nav-label">Ledger Rules</span></button>
-        <button type="button" class="suite-tab tb-nav-item tb-nav-sub" data-suite="statutory" id="suiteTabStatutory" aria-label="WhatsApp, TDS and e-way bill"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></span><span class="tb-nav-label">WhatsApp, TDS &amp; E-Way</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="home" aria-label="Home — today across clients"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 9.5 12 3l9 6.5V20a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg></span><span class="tb-nav-label">Home</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="agentinbox" aria-label="Agent inbox — decisions your agents prepared"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg></span><span class="tb-nav-label">Agent inbox</span><span class="ai-nav-badge hidden" id="agentNavBadge"></span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="stuckmoney" aria-label="Money to recover — blocked and overdue queue"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span><span class="tb-nav-label">Money to recover</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="bridge" aria-label="Create entries — any document to review-ready vouchers"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="tb-nav-label">Create entries</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="importcentre" aria-label="Inbox — client files, preview before commit"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg></span><span class="tb-nav-label">Inbox</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="intake" aria-label="Month-end check — completeness before posting"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg></span><span class="tb-nav-label">Month-end check</span></button>
+        <button type="button" class="suite-tab tb-nav-item" data-suite="contacts" aria-label="Contacts and follow-ups"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></span><span class="tb-nav-label">Contacts</span></button>
+        <details class="tb-nav-details" id="navCompliance">
+          <summary class="tb-nav-summary">Compliance desks</summary>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="gstclose" aria-label="GST monthly close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/></svg></span><span class="tb-nav-label">GST month-end</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="incometax" aria-label="Income Tax and TDS desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/></svg></span><span class="tb-nav-label">Income tax / TDS</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="closeaudit" aria-label="Balance Sheet and Audit close"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span><span class="tb-nav-label">Balance sheet</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="exportdesk" aria-label="Export Desk"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/></svg></span><span class="tb-nav-label">Exports</span></button>
+        </details>
+        <details class="tb-nav-details" id="navMore">
+          <summary class="tb-nav-summary">More tools</summary>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="gstr2b" aria-label="GSTR-2B reconciliation"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg></span><span class="tb-nav-label">GST 2B matching</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="mis" aria-label="MIS and cash flow"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 20v-6M12 20V8M18 20V4"/></svg></span><span class="tb-nav-label">Cash flow</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="rules" aria-label="Ledger rules"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/></svg></span><span class="tb-nav-label">Ledger rules</span></button>
+          <button type="button" class="suite-tab tb-nav-item" data-suite="statutory" aria-label="Statutory tools — TDS and e-way checks"><span class="tb-nav-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></span><span class="tb-nav-label">Statutory tools</span></button>
+        </details>
       </div>
-      <p class="tb-sidebar-note">Nothing is filed or sent automatically. Drafts and decisions need your approval.</p>
+      <p class="tb-sidebar-note">You approve every draft. Nothing is filed or sent automatically.</p>
     </nav>
 
     <!-- MAIN WORKSPACE -->
@@ -181,31 +187,34 @@
       <section class="view-panel auth-gate-panel" id="viewAuth">
         <div class="auth-card">
           <div class="auth-card-badge">
-            <span class="sparkle">🔐</span> Workspace Authentication Required
+            See it working in under a minute
           </div>
-          <h1 class="auth-title">Sign in to TallyBridge AI</h1>
+          <h1 class="auth-title">Any entries. Review-ready vouchers. Money recovered.</h1>
           <p class="auth-desc">
-            Authenticate with your Google account before uploading bank statements, invoices, or posting vouchers to Tally Prime.
+            TallyBridge turns <strong>any accounting entries</strong> — bank, sales, purchase, journal, payment or receipt documents —
+            into review-ready Tally vouchers, and ranks blocked money across clients by rupees &times; deadline.
           </p>
 
           <div class="auth-highlights">
             <div class="auth-highlight-item">
-              <span class="hl-icon">⚡</span>
-              <span>Offline Local Document &amp; PDF Extraction</span>
+              <span class="hl-icon" aria-hidden="true">✓</span>
+              <span>Works offline on this computer — client files stay local</span>
             </div>
             <div class="auth-highlight-item">
-              <span class="hl-icon">🛡️</span>
-              <span>Audit-Safe Optional Vouchers by Default</span>
+              <span class="hl-icon" aria-hidden="true">✓</span>
+              <span>Optional vouchers by default — accountant approves in Tally</span>
             </div>
             <div class="auth-highlight-item">
-              <span class="hl-icon">🔄</span>
-              <span>Live Tally XML Gateway Sync</span>
+              <span class="hl-icon" aria-hidden="true">✓</span>
+              <span>Guided Tally connection, or explore safely in demo mode</span>
             </div>
           </div>
 
           <div class="auth-actions-box">
             <div id="authErrorBanner" class="auth-error-banner hidden"></div>
 
+            <button type="button" id="btnDemoEntry" class="btn-primary-commit btn-demo-entry">Explore the demo — no sign-in</button>
+            <p class="auth-demo-note">Invented clients and amounts. Nothing is filed, sent or posted.</p>
             <a href="/api/auth/google/login" id="btnGoogleSignIn" class="btn-google-signin" style="text-decoration: none;">
               <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20">
                 <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
@@ -226,20 +235,22 @@
         <div class="tb-hero" id="homeHero">
           <div class="tb-hero-main">
             <p class="tb-hero-eyebrow" id="homeHeroEyebrow">Across clients &middot; today</p>
-            <h1 id="homeTitle">Home</h1>
+            <h1 id="homeTitle">Today, across your clients</h1>
             <p class="tb-subtitle" id="homeGreeting">What needs attention today, across clients.</p>
             <p class="tb-hero-amount" id="homeHeroAmount" aria-live="polite">&mdash;</p>
             <p class="tb-hero-sub" id="homeHeroSub">Money at stake, readiness and deadlines &mdash; ranked so the next action is obvious.</p>
             <div class="tb-head-actions tb-hero-actions">
-              <button type="button" class="btn-primary-commit" data-goto="importcentre">Import data</button>
-              <button type="button" class="btn-secondary" id="btnHomeRefresh">Refresh</button>
+              <button type="button" class="btn-primary-commit" data-goto="stuckmoney">Review money to recover</button>
+              <button type="button" class="btn-secondary" data-goto="importcentre">Import client files</button>
+              <button type="button" class="btn-secondary tb-btn-quiet" id="btnHomeRefresh" aria-label="Refresh dashboard">Refresh</button>
             </div>
           </div>
           <div class="tb-hero-side">
             <div class="tb-rings" id="homeRings" aria-live="polite" aria-label="Readiness by desk"></div>
           </div>
         </div>
-        <div class="tb-quick-grid" id="homeQuickActions" aria-label="Quick actions">
+        <div class="ai-brief hidden" id="homeAgentBrief" aria-live="polite"></div>
+        <div class="tb-quick-grid tb-dedup-hidden" id="homeQuickActions" aria-label="Quick actions">
             <button type="button" class="tb-quick-tile" data-goto="gstclose"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/></svg></span><span class="tb-quick-tile-main"><strong>GST Close</strong><span>ITC readiness &amp; Table 4</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
             <button type="button" class="tb-quick-tile" data-goto="incometax"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/></svg></span><span class="tb-quick-tile-main"><strong>Income Tax / TDS</strong><span>Credits, AIS &amp; advance tax</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
             <button type="button" class="tb-quick-tile" data-goto="closeaudit"><span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span><span class="tb-quick-tile-main"><strong>Balance Sheet / Audit</strong><span>Trial balance &amp; schedules</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>
@@ -257,7 +268,7 @@
           </div>
           <p class="text-dim-sm">Sample data uses invented names and amounts.</p>
         </div>
-        <div class="tb-kpi-grid" id="homeKpis" aria-live="polite"></div>
+        <div class="tb-kpi-grid tb-dedup-hidden" id="homeKpis" aria-live="polite"></div>
         <div class="tb-two-col">
           <div class="tb-card">
             <div class="tb-card-head"><h2>Needs attention</h2><button type="button" class="btn-secondary tb-btn-sm" data-goto="stuckmoney">View full queue</button></div>
@@ -286,7 +297,7 @@
             <button type="button" class="btn-primary-commit" id="btnGstDemo">Load sample close</button>
           </div>
         </div>
-        <p class="tb-banner tb-banner-info" role="note">Working papers only — a screening aid. Verify every figure on the GST portal before filing. Nothing is filed automatically; IMS decisions recorded here still need the portal action, then a GSTR-2B recompute.</p>
+        <p class="tb-banner tb-banner-info tb-banner-slim" role="note">Working papers only — a screening aid. Verify every figure on the GST portal before filing. Nothing is filed automatically; IMS decisions recorded here still need the portal action, then a GSTR-2B recompute.</p>
         <div class="tb-toolbar tb-gst-toolbar">
           <label class="tb-field"><span>Client</span><select id="gstClientSelect" aria-label="GST close client"></select></label>
           <label class="tb-field"><span>Period</span><select id="gstPeriodSelect" aria-label="GST close period"></select></label>
@@ -361,7 +372,7 @@
             <button type="button" class="btn-primary-commit" id="btnItDemo">Load sample desk</button>
           </div>
         </div>
-        <p class="tb-banner tb-banner-info" role="note">Working papers only — a screening aid, not tax advice. FY 2026-27 is a tax year under the Income-tax Act, 2025 (renumbered forms/sections); earlier years stay under the 1961 Act. Verify with a CA and on TRACES / the e-filing portal. Nothing is filed, submitted or sent automatically.</p>
+        <p class="tb-banner tb-banner-info tb-banner-slim" role="note">Working papers only — a screening aid, not tax advice. FY 2026-27 is a tax year under the Income-tax Act, 2025 (renumbered forms/sections); earlier years stay under the 1961 Act. Verify with a CA and on TRACES / the e-filing portal. Nothing is filed, submitted or sent automatically.</p>
         <div class="tb-toolbar tb-gst-toolbar">
           <label class="tb-field"><span>Client</span><select id="itClientSelect" aria-label="Income tax client"></select></label>
           <label class="tb-field"><span>Financial year</span><select id="itFySelect" aria-label="Financial year"></select></label>
@@ -447,7 +458,7 @@
             <button type="button" class="btn-primary-commit" id="btnCaDemo">Load sample close</button>
           </div>
         </div>
-        <p class="tb-banner tb-banner-info" role="note"><strong>Screening and working papers only.</strong> This is not an audit opinion, a certified balance sheet, or tax advice. Verify every figure against books, source documents and the applicable law with the engagement CA before signing, filing or sending anything. Nothing is filed, submitted or sent automatically.</p>
+        <p class="tb-banner tb-banner-info tb-banner-slim" role="note"><strong>Screening and working papers only.</strong> This is not an audit opinion, a certified balance sheet, or tax advice. Verify every figure against books, source documents and the applicable law with the engagement CA before signing, filing or sending anything. Nothing is filed, submitted or sent automatically.</p>
         <div class="tb-toolbar tb-gst-toolbar">
           <label class="tb-field"><span>Client</span><select id="caClientSelect" aria-label="Balance sheet and audit client"></select></label>
           <label class="tb-field"><span>Financial year</span><select id="caFySelect" aria-label="Financial year"></select></label>
@@ -527,7 +538,7 @@
             <button type="button" class="btn-primary-commit" id="btnExDemo">Load sample desk</button>
           </div>
         </div>
-        <p class="tb-banner tb-banner-info" role="note"><strong>Screening and working papers only.</strong> Nothing is filed, submitted or sent automatically &mdash; not to DGFT, ICEGATE, the GST portal or your AD bank. Verify every figure, deadline and status on DGFT / ICEGATE / GST and with your AD bank and CHA before acting; drafts here need your review before you send them yourself.</p>
+        <p class="tb-banner tb-banner-info tb-banner-slim" role="note"><strong>Screening and working papers only.</strong> Nothing is filed, submitted or sent automatically &mdash; not to DGFT, ICEGATE, the GST portal or your AD bank. Verify every figure, deadline and status on DGFT / ICEGATE / GST and with your AD bank and CHA before acting; drafts here need your review before you send them yourself.</p>
         <div class="tb-toolbar tb-gst-toolbar">
           <label class="tb-field"><span>Client</span><select id="exClientSelect" aria-label="Export desk client"></select></label>
           <label class="tb-field"><span>Financial year</span><select id="exFySelect" aria-label="Financial year"></select></label>
@@ -656,23 +667,51 @@
         </div>
 
         <div class="hero-header">
-          <h1 class="hero-title">Transform Documents into Verified Tally Vouchers</h1>
+          <h1 class="hero-title">Any document in. Review-ready vouchers out.</h1>
           <p class="hero-desc">
-            Upload any bank statement, vendor invoice, or scan. We'll automatically extract double-entry transactions, match ledgers against your Tally chart of accounts, and let you create optional vouchers with 100% audit control.
+            Bank statements, sales and purchase invoices, journals, payment and receipt documents, Excel or scans — TallyBridge prepares balanced double-entry vouchers, matches ledgers to your Tally masters, and stages them as optional vouchers for accountant approval.
           </p>
         </div>
 
+        <div class="ai-nl-card" id="nlIntakeCard">
+          <div class="ai-nl-head"><span class="ai-spark" aria-hidden="true">✦</span><div><strong>Type any entry. Get a review-ready voucher.</strong><span>Payment, receipt, sales, purchase, journal or contra — one line is enough. Nothing posts without your approval.</span></div></div>
+          <div class="ai-nl-row">
+            <input type="text" id="nlEntryInput" placeholder="Paid rent 45000 from HDFC yesterday" aria-label="Describe an accounting entry in one line" autocomplete="off">
+            <button type="button" class="btn-secondary" id="btnNlVoice" title="Voice input where your browser supports it">🎙 Voice</button>
+            <button type="button" class="btn-primary-commit" id="btnNlDraft">Draft voucher</button>
+          </div>
+          <div class="ai-chip-row" id="nlExamples"></div>
+          <div id="nlEntryResult" aria-live="polite"></div>
+          <div class="ai-engine-card" id="aiEngineCard">
+            <div class="ai-engine-head"><strong>AI engine</strong>
+              <span class="ai-engine-pill" id="aiEnginePillCard">Offline rules</span>
+              <button type="button" class="btn-secondary tb-btn-sm" id="btnEngineTest">Test connection</button></div>
+            <p class="ai-engine-privacy" id="aiEnginePrivacy">Nothing leaves this computer. The model only parses language; every figure is computed locally from your data.</p>
+            <div class="ai-engine-steps" id="aiEngineSteps"></div>
+            <label class="ai-gemini-consent"><input type="checkbox" id="geminiConsent">
+              <span><strong>Gemini free-tier consent (this browser session only).</strong> Consent needs
+              BOTH the server opt-in (<code>TALLYBRIDGE_GEMINI_CONSENT=yes</code> set by whoever runs the
+              server) AND this tick — ticking this box alone does nothing, and either one off means
+              nothing is sent (you will see the offline-rules fallback instead). If both are on
+              and a Gemini key is configured, send the sentence I type (client names/amounts included) to
+              Google for parsing. I understand Google may use free-tier content to improve its products
+              and human reviewers may read it. Figures are computed locally. The tick clears when this
+              browser session ends. Leave unticked to stay Ollama-local/offline.
+              <span id="geminiConsentEnvNote"></span></span></label>
+            <p class="ai-engine-result" id="aiEngineResult" aria-live="polite"></p>
+          </div>
+        </div>
         <!-- ENGINE SELECTOR -->
         <div class="engine-selector-container">
           <span class="engine-selector-label">Processing Mode:</span>
           <div class="engine-selector-pills">
             <button type="button" class="engine-pill active" data-engine="baidu" id="engineBtnBaidu" title="100% Offline, instantaneous on CPU, privacy-first">
-              <span class="pill-icon">⚡</span>
+              
               <span class="pill-title">Local</span>
               <span class="pill-badge offline">OFFLINE</span>
             </button>
             <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud Multimodal AI Processing">
-              <span class="pill-icon">☁️</span>
+              
               <span class="pill-title">Cloud</span>
               <span class="pill-badge cloud">AI</span>
             </button>
@@ -692,7 +731,7 @@
             </div>
             <div class="drop-text-content">
               <h3>Drop your document here, or <span class="browse-link">browse</span></h3>
-              <p>Supports Bank Statements (PDF, Excel, CSV), Invoices, and Scanned Bills (PNG/JPG)</p>
+              <p>PDF, Excel, CSV or scans — statements, invoices, journals and more</p>
             </div>
             <div class="file-badges">
               <span class="badge">PDF</span>
@@ -704,7 +743,7 @@
             <div style="margin-top: 12px;">
               <input type="file" id="cameraInput" class="file-input-hidden" accept="image/*" capture="environment">
               <button type="button" class="btn-secondary" id="btnCameraSnap" onclick="event.stopPropagation(); document.getElementById('cameraInput').click();">
-                📷 Snap Bill / Receipt (Mobile Camera)
+                Snap bill / receipt (camera)
               </button>
             </div>
           </div>
@@ -787,7 +826,7 @@
               <span class="meta-label">DOCUMENT</span>
               <span class="meta-filename" id="currentDocFilename">bank_statement.pdf</span>
             </div>
-            <span class="engine-badge-hud" id="hudEngineBadge">⚡ Local</span>
+            <span class="engine-badge-hud" id="hudEngineBadge">Local</span>
           </div>
 
           <!-- METRICS HUD -->
@@ -805,24 +844,24 @@
               <span class="metric-val cr-color" id="hudTotalCr">₹0.00</span>
             </div>
             <div class="metric-card balance-status-card" id="hudBalanceCard">
-              <span class="metric-label">INTEGRITY CHECK</span>
+              <span class="metric-label">DEBITS = CREDITS?</span>
               <div class="balance-badge-wrap">
                 <span class="balance-indicator-badge balanced" id="hudBalanceBadge">
-                  <span class="badge-icon">✔</span> 100% BALANCED
+                  Balanced
                 </span>
               </div>
             </div>
             <div class="metric-card" id="hudLedgerStatusCard">
-              <span class="metric-label">TALLY LEDGER MATCH</span>
+              <span class="metric-label">LEDGERS</span>
               <div class="ledger-metrics-wrap">
-                <span class="metric-pill matched" id="hudMatchedLedgersCount" title="Mapped to existing Tally masters">✔ 0 Matched</span>
-                <span class="metric-pill new" id="hudNewLedgersCount" title="Unmatched ledgers that will be auto-created in Tally">+ 0 New</span>
+                <span class="metric-pill matched" id="hudMatchedLedgersCount" title="Already exist in Tally">0 in Tally</span>
+                <span class="metric-pill new" id="hudNewLedgersCount" title="Not in Tally yet — created only if you keep auto-create on">0 to create</span>
               </div>
             </div>
             <div class="metric-card" id="hudComplianceCard">
-              <span class="metric-label">GST &amp; AUDIT</span>
+              <span class="metric-label">CHECKS</span>
               <div class="ledger-metrics-wrap">
-                <span class="metric-pill matched" id="hudComplianceScore" title="Rule 46, Duplicate, Sec 40A(3) &amp; Sec 17(5) score">🛡️ 100%</span>
+                <span class="metric-pill matched" id="hudComplianceScore" title="Invoice, duplicate and blocked-credit checks">No flags</span>
                 <span class="metric-pill new hidden" id="hudComplianceWarnCount">0 Flags</span>
               </div>
             </div>
@@ -837,11 +876,9 @@
               </svg>
               <span>Add Voucher</span>
             </button>
-            <button class="btn-secondary" id="btnAutoBalanceAll" title="Automatically balance all line items to 0.00">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-              </svg>
-              <span>Auto-Balance</span>
+            <button class="btn-secondary" id="btnAutoBalanceAll" title="Balance every voucher so debits equal credits">
+              <span aria-hidden="true" style="font-weight:800">₹</span>
+              <span>Auto-balance</span>
             </button>
             <button class="btn-secondary" id="btnExportExcel" title="Export staged vouchers as Excel (.xlsx)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -857,7 +894,7 @@
         <!-- FILE-LEVEL TALLY ACCOUNT BAR (1 ACCOUNT PER FILE) -->
         <div class="file-account-bar hidden" id="fileAccountBar">
           <div class="file-account-left">
-            <div class="file-account-icon">🏦</div>
+            <div class="file-account-icon" aria-hidden="true">₹</div>
             <div class="file-account-label-group">
               <span class="file-account-title">TALLY ACCOUNT FOR THIS FILE</span>
               <span class="file-account-sub" id="fileAccountSub">Applied to all records in this document</span>
@@ -871,7 +908,7 @@
               </div>
             </div>
             <button type="button" class="btn-toggle-mode" id="btnFileAccountToggleMode">
-              🔍 Select Existing Ledger
+              Select existing ledger
             </button>
           </div>
         </div>
@@ -1350,7 +1387,7 @@
         <div class="mis-grid">
           <!-- WhatsApp Reminder & Invoice Share -->
           <div class="suite-card">
-            <h3>💬 WhatsApp Invoice &amp; Payment Reminder</h3>
+            <h3>WhatsApp Invoice &amp; Payment Reminder</h3>
             <p class="text-dim-sm">Share invoices, payment confirmations, or polite overdue reminders in 1 click.</p>
             <div class="rule-form-row" style="margin-top:12px;">
               <input type="text" id="waPartyInput" aria-label="Party or customer name" class="text-input" placeholder="Party / Customer Name">
@@ -1375,7 +1412,7 @@
 
           <!-- E-Way Bill NIC JSON Generator -->
           <div class="suite-card">
-            <h3>🚚 E-Way Bill Readiness (&ge; ₹50,000) &amp; NIC JSON</h3>
+            <h3>E-Way Bill Readiness (&ge; ₹50,000) &amp; NIC JSON</h3>
             <p class="text-dim-sm">Auto-detects high-value Sales/Purchase vouchers and generates NIC Portal JSON v1.0.04.</p>
             <div class="rule-form-row" style="margin-top:12px;">
               <input type="text" id="ewayFromGstin" aria-label="Your GSTIN" class="text-input" value="27AAACH7409R1Z1" placeholder="Your GSTIN" maxlength="15" style="text-transform:uppercase;">
@@ -1395,7 +1432,7 @@
         <div class="suite-card" style="margin-top:16px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
-              <h3>🧾 TDS Compliance Auto-Detector (194C / 194J / 194I / 194H)</h3>
+              <h3>TDS Compliance Auto-Detector (194C / 194J / 194I / 194H)</h3>
               <span class="text-dim-sm">Detects threshold-crossing contractor, professional, rent, and commission vouchers and splits TDS Payable cleanly.</span>
             </div>
             <button type="button" class="btn-secondary" id="btnScanTds">Scan Staged Vouchers for TDS</button>
@@ -1426,31 +1463,33 @@
            ============================================== -->
       <section class="view-panel hidden" id="viewStuckMoney">
         <div class="fullpage-card">
-          <h1>Stuck-Money Desk</h1>
-          <p class="tb-subtitle">Money blocked or overdue across clients, ranked by &#8377; &times; deadline.</p>
+          <h1>Money to recover</h1>
+          <p class="tb-subtitle">Blocked or overdue money across clients, ranked by rupees &times; deadline. Open an item for evidence and a chase draft you approve.</p>
           <details class="tb-details"><summary>What is in this queue?</summary><p>One multi-client queue for money that is blocked or overdue: GST ITC stuck with non-filing suppliers, TDS credit missing in 26AS, MSME receivables past 15/45 days, AP 43B(h) risk, and export incentives/refunds in query. Ranked by rupees × deadline. Chase drafts need your approval — nothing is sent or filed automatically.</p></details>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;">
-            <button type="button" class="btn-primary-commit" id="btnStuckDemo">Try sample data</button>
+          <div class="tb-page-actions">
+            <button type="button" class="btn-primary-commit" data-goto="importcentre">Import client files</button>
+            <button type="button" class="btn-secondary" id="btnStuckDemo">Load sample queue</button>
             <button type="button" class="btn-secondary" id="btnStuckExport">Export queue (CSV)</button>
           </div>
+          <p class="tb-rank-note"><strong>How ranking works:</strong> score = amount &times; urgency. Past deadline counts most, then due within 7 / 30 / 90 days — so a smaller overdue amount can outrank a larger one with no deadline. The score is shown on every row.</p>
           <div id="stuckSummary" class="tb-kpi-row"></div>
           <div class="tb-toolbar" role="search">
-            <label class="tb-field"><span>Search queue</span><input type="search" id="stuckSearch" placeholder="Counterparty, client, reference…" aria-label="Search stuck-money queue"></label>
+            <label class="tb-field"><span>Search queue</span><input type="search" id="stuckSearch" placeholder="Search counterparty or reference" aria-label="Search money-to-recover queue"></label>
             <label class="tb-field"><span>Priority</span><select id="stuckPriorityFilter" aria-label="Filter by priority"><option value="">All priorities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
             <span class="tb-count" id="stuckCount" aria-live="polite"></span>
           </div>
           <div class="results-table-wrap fullpage-table-wrap">
             <table class="results-table">
               <thead><tr>
-                <th>Priority</th><th>Source</th><th>Client</th><th>Counterparty</th>
-                <th>Reference</th><th>At stake</th><th>Deadline</th><th>Status</th><th></th>
+                <th>Priority</th><th>Source · client</th><th>Counterparty · reference</th>
+                <th>At stake</th><th>Deadline</th><th>Status</th><th></th>
               </tr></thead>
               <tbody id="stuckTableBody">
-                <tr><td colspan="9" style="text-align:center;padding:20px;">Load the demo data to see the ranked queue.</td></tr>
+                <tr><td colspan="7" style="text-align:center;padding:20px;">Import client files to build your queue — or load the sample queue to see ranking, evidence and chase drafts.</td></tr>
               </tbody>
             </table>
           </div>
-          <div id="stuckDetail" style="margin-top:16px;"></div>
+          <div id="stuckDetail" class="tb-drawer hidden" role="dialog" aria-modal="false" aria-label="Evidence and chase draft"></div><div class="tb-drawer-scrim hidden" id="stuckScrim"></div>
           <p class="text-dim-sm" id="stuckNote"></p>
         </div>
       </section>
@@ -1489,8 +1528,9 @@
            ============================================== -->
       <section class="view-panel hidden" id="viewImportCentre">
         <div class="fullpage-card">
-          <h1>Imports</h1>
-          <p class="tb-subtitle">Preview first — nothing is stored until you commit.</p>
+          <h1>Inbox</h1>
+          <p class="tb-subtitle">One inbox for everything: client files, one-line entries, agent proposals and follow-ups. Preview first — nothing is stored until you commit.</p>
+          <div class="ai-inbox-strip" id="inboxUnifiedStrip"></div>
           <details class="tb-details"><summary>Supported files</summary><p>Import real exports into the Stuck-Money Desk: Tally bill-wise outstanding (XML/Excel/CSV), receivables ageing, purchase register, GSTR-2B JSON, TDS books, AIS (decrypted JSON or category CSV), Form 26AS (TRACES text/CSV/JSON) and counterparty contacts. Preview first — mapping, row errors and duplicates are shown before anything is stored. Re-importing the same file adds nothing twice. Nothing is filed or sent automatically.</p></details>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:end;">
             <label>Import type<br>
@@ -1506,27 +1546,27 @@
               </select>
             </label>
             <label>Client (CA-firm client this file belongs to)<br>
-              <input type="text" id="p2Client" placeholder="e.g. Sharma Traders" style="min-width:220px;">
+              <select id="p2Client" style="min-width:220px;" aria-label="Client from client master"><option value="">Choose client…</option></select>
             </label>
-            <label>Direction<br>
+            <label>Receivables or payables?<br>
               <select id="p2Direction">
-                <option value="auto">Auto (XML sign/group)</option>
+                <option value="auto">Detect automatically</option>
                 <option value="receivables">Receivables</option>
                 <option value="payables">Payables</option>
               </select>
             </label>
-            <label>File<br><input type="file" id="p2File"></label>
+            <label>File<br><label class="ai-file-pick"><input type="file" id="p2File" class="file-input-hidden"><span id="p2FileName">Choose file…</span></label></label>
             <button type="button" class="btn-secondary" id="btnP2Preview">Preview import</button>
             <button type="button" class="btn-primary-commit" id="btnP2Commit" disabled title="Preview the current file first">Commit import</button>
-            <button type="button" class="btn-secondary" id="btnP2Demo">Try sample data</button>
+            <button type="button" class="btn-secondary" id="btnP2Demo">Load sample imports</button>
             <button type="button" class="btn-secondary" id="btnP2Queue">Show imported queue</button>
           </div>
           <div id="p2ImportSummary" style="margin:10px 0;"></div>
           <div id="p2ImportDetail"></div>
-          <h3 style="margin-top:18px;">Stuck-Money queue from imports</h3>
+          <h3 style="margin-top:18px;">Money-to-recover queue from imports</h3>
           <div id="p2QueueSummary" class="tb-kpi-row"></div>
           <div class="tb-toolbar" role="search">
-            <label class="tb-field"><span>Search queue</span><input type="search" id="p2QueueSearch" placeholder="Counterparty, client, reference…" aria-label="Search imported queue"></label>
+            <label class="tb-field"><span>Search queue</span><input type="search" id="p2QueueSearch" placeholder="Search counterparty or reference" aria-label="Search imported queue"></label>
             <label class="tb-field"><span>Contact</span><select id="p2QueueContactFilter" aria-label="Filter by contact match"><option value="">All</option><option value="matched">Matched</option><option value="unmatched">Unmatched</option></select></label>
             <span class="tb-count" id="p2QueueCount" aria-live="polite"></span>
           </div>
@@ -1540,6 +1580,19 @@
         </div>
       </section>
 
+      <section class="view-panel hidden" id="viewAgentInbox" aria-labelledby="agentInboxTitle">
+        <div class="fullpage-card ai-inbox-card">
+          <p class="tb-eyebrow">Agents propose · you approve · nothing sends itself</p>
+          <h1 id="agentInboxTitle">Agent inbox</h1>
+          <p class="tb-subtitle" id="agentBriefLine">Your agents prepare the work. You make the decisions.</p>
+          <div class="ai-agent-grid" id="agentCards"></div>
+          <div class="ai-inbox-toolbar"><strong id="agentPendingLabel"></strong><span class="ai-mode-note" id="agentModeNote"></span></div>
+          <div id="agentActionList" class="ai-action-list" aria-live="polite"></div>
+          <details class="tb-details ai-audit"><summary>Audit trail &amp; what TallyBridge learned</summary>
+            <div id="agentLearned"></div><div id="agentAudit"></div>
+          </details>
+        </div>
+      </section>
       <!-- ==============================================
            SUITE VIEW: CONTACTS & FOLLOW-UPS (Phase 2)
            ============================================== -->
@@ -1567,7 +1620,7 @@
             <input type="hidden" id="p2ContactId">
             <label>Name<br><input type="text" id="p2ContactName"></label>
             <label>Type<br><select id="p2ContactType"><option>customer</option><option>supplier</option><option>vendor</option><option>deductor</option><option>authority</option><option>client</option><option>other</option></select></label>
-            <label>Client<br><input type="text" id="p2ContactClient"></label>
+            <label>Client<br><select id="p2ContactClient" aria-label="Client from client master"><option value="">Choose client…</option></select></label>
             <label>GSTIN<br><input type="text" id="p2ContactGstin"></label>
             <label>TAN<br><input type="text" id="p2ContactTan"></label>
             <label>Email<br><input type="email" id="p2ContactEmail" placeholder="name@company.in"></label>
@@ -1587,6 +1640,27 @@
     </main>
     </div><!-- /tb-shell -->
 
+    <!-- TALLY CONNECTION WIZARD -->
+    <div class="tb-modal-scrim hidden" id="tallyWizardScrim"></div>
+    <div class="tb-modal hidden" id="tallyWizard" role="dialog" aria-modal="true" aria-labelledby="tallyWizardTitle">
+      <div class="tb-modal-head">
+        <h2 id="tallyWizardTitle">Connect TallyPrime</h2>
+        <button type="button" class="tb-modal-close" id="btnTallyWizardClose" aria-label="Close connection setup">&times;</button>
+      </div>
+      <p class="tb-modal-status" id="tallyWizardStatus">Checking connection…</p>
+      <ol class="tb-wizard-steps">
+        <li><strong>Open TallyPrime</strong> on this computer and open your company.</li>
+        <li>In Tally, press <strong>F1 (Help) &rarr; Settings &rarr; Connectivity</strong>.</li>
+        <li>Set <strong>&ldquo;TallyPrime acts as&rdquo;</strong> to <strong>Server</strong> and keep port <strong>9000</strong>. Accept and restart Tally if asked.</li>
+        <li>Come back here and test the connection.</li>
+      </ol>
+      <div class="tb-modal-actions">
+        <button type="button" class="btn-primary-commit" id="btnTallyTest">Test connection</button>
+        <button type="button" class="btn-secondary" id="btnTallyMock">Use demo Tally instead</button>
+      </div>
+      <p class="text-dim-sm" id="tallyMockNote">Demo Tally is a safe practice company on this computer — vouchers post there, never to your real books. It is always labelled &ldquo;Demo Tally&rdquo;.</p>
+    </div>
+
     <!-- TOAST NOTIFICATION CONTAINER -->
     <div class="toast-container" id="toastContainer" aria-live="polite" aria-label="Notifications"></div>
 
@@ -1594,6 +1668,19 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=7.0"></script>
+  <script src="/static/js/app.js?v=10.0"></script>
+  <script src="/static/js/ai.js?v=10.0"></script>
+<div class="ai-copilot-backdrop hidden" id="copilotBackdrop" role="dialog" aria-modal="true" aria-label="Ask TallyBridge">
+      <div class="ai-copilot">
+        <div class="ai-copilot-head"><span class="ai-spark" aria-hidden="true">✦</span>
+          <input type="text" id="copilotInput" placeholder="Ask anything — “money to recover for Sharma”, “GST blockers”, “paid rent 45k from HDFC”" aria-label="Ask TallyBridge" autocomplete="off">
+          <kbd>esc</kbd></div>
+        <div class="ai-chip-row" id="copilotSuggestions"></div>
+        <div class="ai-copilot-answer" id="copilotAnswer" aria-live="polite">
+          <p class="ai-copilot-hint">Answers come from your local data only — figures are never invented. Entries you type become drafts for your approval.</p>
+        </div>
+        <div class="ai-copilot-foot" id="copilotMode"></div>
+      </div>
+    </div>
 </body>
 </html>

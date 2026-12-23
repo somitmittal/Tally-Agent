@@ -27,7 +27,16 @@ root_dir = Path(__file__).resolve().parent
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
 
-from web.server import run_web_server
+try:
+    from web.server import run_web_server
+except ModuleNotFoundError as exc:
+    missing = exc.name or "a required package"
+    print(f"\nTallyBridge cannot start yet: the Python package '{missing}' is not installed.")
+    print("One-click fix (creates a private environment and installs everything):")
+    print("  macOS / Linux:  ./start.sh")
+    print("  Windows:        start.bat")
+    print("Or manually:      python -m pip install -r requirements.txt")
+    raise SystemExit(1)
 
 if __name__ == "__main__":
     import argparse

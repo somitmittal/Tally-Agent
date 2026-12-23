@@ -198,6 +198,12 @@
     if (el.btnLogout) {
       el.btnLogout.addEventListener('click', signOut);
     }
+    const demoBtn = document.getElementById('btnDemoEntry');
+    if (demoBtn) demoBtn.addEventListener('click', enterDemo);
+    initTallyWizard();
+    initGlobalClientSwitch();
+    initDeskClientSync();
+    initBannerDismiss();
   }
 
   async function startDesktopGoogleAuth() {
@@ -248,9 +254,19 @@
       const data = await res.json();
       state.authenticated = Boolean(data.authenticated);
       state.user = data.user || null;
+      if (!data.oauth_configured && el.btnGoogleSignIn) {
+        el.btnGoogleSignIn.classList.add('hidden');
+        const note = document.querySelector('.auth-demo-note');
+        if (note) note.textContent = 'Demo uses invented clients and amounts. Nothing is filed, sent or posted.';
+      }
     } catch (err) {
       state.authenticated = false;
       state.user = null;
+    }
+    if (!state.authenticated && /^#\//.test(window.location.hash || '')) {
+      // Deep link into the workspace: open the local demo instead of a wall.
+      await enterDemo();
+      return;
     }
     renderAuthState();
   }
@@ -288,6 +304,11 @@
       if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
       const suiteBar = document.getElementById('suiteNavBar');
       if (suiteBar) suiteBar.classList.remove('hidden');
+      const isDemo = state.user.provider === 'demo';
+      const badge = document.getElementById('demoBadge');
+      if (badge) badge.classList.toggle('hidden', !isDemo);
+      const csw = document.getElementById('clientSwitchWrap');
+      if (csw) csw.classList.remove('hidden');
       routeFromHashOrHome();
       renderResumeDraftBanner();
       return;
@@ -297,7 +318,7 @@
     if (el.userMenuWrap) el.userMenuWrap.classList.add('hidden');
     const suiteBar = document.getElementById('suiteNavBar');
     if (suiteBar) suiteBar.classList.add('hidden');
-    ['viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts'].forEach(id => {
+    ['viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts', 'viewAgentInbox'].forEach(id => {
       const node = document.getElementById(id);
       if (node) node.classList.add('hidden');
     });
@@ -439,7 +460,7 @@
         <tr class="history-day-row">
           <td colspan="7">
             <div class="history-day-header">
-              <span>📅 ${escapeHtml(grp.label)}</span>
+              <span>${escapeHtml(grp.label)}</span>
               <span class="history-day-count">${grp.items.length} file${grp.items.length === 1 ? '' : 's'}</span>
             </div>
           </td>
@@ -522,13 +543,16 @@
         // Update UI
         const needsCompany = d.online && !d.is_mock && !state.companyOpen;
         el.statusDot.className = `status-dot ${!d.online ? 'offline' : (needsCompany ? 'warning' : 'online')}`;
-        el.statusEndpoint.textContent = d.online ? `Tally: ${d.endpoint}` : 'Tally: Offline';
-        if (!d.online) {
-          el.statusCompany.textContent = 'Not Connected (Open Tally Prime)';
+        el.statusEndpoint.textContent = d.is_mock ? 'Demo Tally on' : d.online ? 'Tally connected' : 'Tally not connected';
+        const cta = document.getElementById('tallySetupCta');
+        if (cta) cta.textContent = d.is_mock ? 'Demo' : d.online ? 'Connected' : 'Set up';
+        updateTallyWizardStatus(d);
+        if (!d.online && !d.is_mock) {
+          el.statusCompany.textContent = 'Click to connect or use demo mode';
           el.statusCompany.classList.remove('hidden');
           if (el.companySelect) el.companySelect.classList.add('hidden');
         } else if (needsCompany) {
-          el.statusCompany.textContent = '⚠ Open a company in TallyPrime';
+          el.statusCompany.textContent = 'Open a company in TallyPrime';
           el.statusCompany.classList.remove('hidden');
           if (el.companySelect) el.companySelect.classList.add('hidden');
         } else if (el.companySelect && Array.isArray(d.companies) && d.companies.length > 1) {
@@ -547,7 +571,7 @@
 
         if (needsCompany && !state.noCompanyWarned) {
           state.noCompanyWarned = true;
-          showToast('Tally is online on port 9000, but no company is open. Please create or open a company in TallyPrime.', 'error');
+          showToast('TallyPrime is running, but no company is open. Open your company in Tally, then test the connection.', 'error');
         } else if (!needsCompany) {
           state.noCompanyWarned = false;
         }
@@ -913,7 +937,7 @@
     el.currentDocFilename.textContent = state.currentFilename;
     if (el.hudEngineBadge) {
       const isLocal = state.ocrEngine === 'baidu';
-      el.hudEngineBadge.textContent = isLocal ? '⚡ Local' : '☁️ Cloud';
+      el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
       el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
     }
@@ -1031,7 +1055,7 @@
     el.currentDocFilename.textContent = json.filename;
     if (el.hudEngineBadge) {
       const isLocal = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
-      el.hudEngineBadge.textContent = isLocal ? '⚡ Local' : '☁️ Cloud';
+      el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
       el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
     }
@@ -1130,7 +1154,7 @@
         });
       }
       if (el.btnFileAccountToggleMode) {
-        el.btnFileAccountToggleMode.textContent = '🔍 Select Existing Ledger';
+        el.btnFileAccountToggleMode.textContent = 'Select existing ledger';
       }
     }
   }
@@ -1339,8 +1363,8 @@
 
     const elMatched = document.getElementById('hudMatchedLedgersCount');
     const elNew = document.getElementById('hudNewLedgersCount');
-    if (elMatched) elMatched.textContent = `✔ ${matchedLedgers.size} Matched`;
-    if (elNew) elNew.textContent = `+ ${newLedgers.size} New`;
+    if (elMatched) elMatched.textContent = state.tallyOnline || state.isMock ? `${matchedLedgers.size} in Tally` : 'Tally not checked';
+    if (elNew) elNew.textContent = state.tallyOnline || state.isMock ? `${newLedgers.size} to create` : `${newLedgers.size} ledgers to verify`;
 
     // Update HUD
     el.hudVouchersCount.textContent = state.vouchers.length;
@@ -1350,11 +1374,11 @@
 
     if (allBalanced && state.vouchers.length > 0) {
       el.hudBalanceBadge.className = 'balance-indicator-badge balanced';
-      el.hudBalanceBadge.innerHTML = '<span class="badge-icon">✔</span> 100% BALANCED';
+      el.hudBalanceBadge.textContent = 'Balanced — debits equal credits';
       el.btnCommitToTally.disabled = false;
     } else {
       el.hudBalanceBadge.className = 'balance-indicator-badge unbalanced';
-      el.hudBalanceBadge.innerHTML = '<span class="badge-icon">⚠</span> UNBALANCED';
+      el.hudBalanceBadge.textContent = 'Not balanced yet';
       el.btnCommitToTally.disabled = false;
     }
     saveDraftState();
@@ -1423,17 +1447,17 @@
            <div class="vcard-push-error-msg">
              <div>
                <span class="error-source-pill ${v._pushErrorSource === 'USER' ? 'source-user' : 'source-tally'}">
-                 ${v._pushErrorSource === 'USER' ? '👤 User / Data Error' : '🖥️ Tally Error'}
+                 ${v._pushErrorSource === 'USER' ? 'Check this entry' : 'Tally could not accept this'}
                </span>
                <div><strong>${escapeHtml(v._pushError || 'Failed to create voucher in Tally.')}</strong></div>
-               ${v._pushErrorHint ? `<div class="error-hint-sub">💡 ${escapeHtml(v._pushErrorHint)}</div>` : ''}
+               ${v._pushErrorHint ? `<div class="error-hint-sub">${escapeHtml(v._pushErrorHint)}</div>` : ''}
              </div>
            </div>
-           <button type="button" class="btn-retry-voucher" data-retry-v="${index}">↻ Retry Voucher</button>
+           <button type="button" class="btn-retry-voucher" data-retry-v="${index}">Retry voucher</button>
          </div>`
       : (v._pushStatus === 'SUCCESS'
         ? `<div class="vcard-push-success-banner">
-             <span>✔ Successfully created in Tally — marked as posted and skipped on retry.</span>
+             <span>Created in Tally — marked as posted and skipped on retry.</span>
            </div>`
         : '');
 
@@ -1450,7 +1474,7 @@
 
     const doubleEntryToggleHtml = isSimpleBankVoucher
       ? `<button type="button" class="btn-toggle-double-entry" data-toggle-de="${index}" title="${isCompactMode ? 'Show both Dr & Cr lines (including bank account)' : 'Switch to clean 1-line view'}">
-           ${isCompactMode ? '👁 Double-Entry' : '✨ Clean View'}
+           ${isCompactMode ? 'Double-entry view' : 'Clean view'}
          </button>`
       : '';
 
@@ -1460,8 +1484,8 @@
         ).join('')}</div>`
       : '';
 
-    const saveRuleBtnHtml = `<button type="button" class="btn-save-rule-mini" data-save-rule="${index}" title="Save vendor/keyword -> Tally Ledger rule for future uploads">🧠 Save Rule</button>`;
-    const waQuickBtnHtml = `<button type="button" class="btn-save-rule-mini" data-wa-voucher="${index}" title="Share invoice / payment reminder on WhatsApp">💬 WhatsApp</button>`;
+    const saveRuleBtnHtml = `<button type="button" class="btn-save-rule-mini" data-save-rule="${index}" title="Save vendor/keyword -> Tally Ledger rule for future uploads">Save rule</button>`;
+    const waQuickBtnHtml = `<button type="button" class="btn-save-rule-mini" data-wa-voucher="${index}" title="Share invoice / payment reminder on WhatsApp">WhatsApp draft</button>`;
 
     card.innerHTML = `
       <div class="vcard-header">
@@ -1608,7 +1632,7 @@
       subBarHtml = `
         <div class="ledger-mode-bar mode-file-account">
           <div class="mode-info">
-            <span class="status-tag tag-file-account">🏦 File Tally Account • Synced from top bar</span>
+            <span class="status-tag tag-file-account">File Tally account • Synced from top bar</span>
           </div>
         </div>
       `;
@@ -1633,7 +1657,7 @@
             ${closestChipHtml}
           </div>
           <button type="button" class="btn-toggle-mode" data-action="switch-to-existing" title="Select an existing ledger from your Tally Chart of Accounts">
-            🔍 Pick Existing
+            Pick existing
           </button>
         </div>
       `;
@@ -2065,7 +2089,7 @@
       el.btnCommitText.innerHTML = originalText;
 
       if (!res.ok || !Array.isArray(json.results)) {
-        const prefix = json.error_source === 'USER' ? '👤 User / Data Error: ' : '🖥️ Tally Error: ';
+        const prefix = '';
         const hint = json.error_hint ? ` — ${json.error_hint}` : '';
         showToast(`${prefix}${json.error || 'Failed to post to Tally.'}${hint}`, 'error');
         return;
@@ -2077,7 +2101,7 @@
         const v = state.vouchers[vIdx];
         if (!v) return;
         v._pushStatus = r.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED';
-        v._pushError = r.status === 'SUCCESS' ? '' : (r.message || 'Rejected by Tally XML Gateway.');
+        v._pushError = r.status === 'SUCCESS' ? '' : (r.message || 'Tally did not accept this voucher.');
         v._pushErrorSource = r.error_source || 'TALLY';
         v._pushErrorHint = r.error_hint || '';
       });
@@ -2089,7 +2113,7 @@
     } catch (err) {
       el.btnCommitToTally.disabled = false;
       el.btnCommitText.innerHTML = originalText;
-      showToast(`Error communicating with Tally Gateway: ${err.message}`, 'error');
+      showToast('Could not reach the TallyBridge server on this computer. Your vouchers are still here — retry in a moment.', 'error');
     }
   }
 
@@ -2134,7 +2158,7 @@
           showToast(`Voucher #${vIdx + 1} posted to Tally!`, 'success');
         } else {
           v._pushStatus = 'FAILED';
-          v._pushError = r.message || 'Rejected by Tally XML Gateway.';
+          v._pushError = r.message || 'Tally did not accept this voucher.';
           v._pushErrorSource = r.error_source || 'TALLY';
           v._pushErrorHint = r.error_hint || '';
           showToast(`Voucher #${vIdx + 1} failed: ${v._pushError}`, 'error');
@@ -2169,7 +2193,7 @@
         el.resultsBadgeIcon.className = 'results-badge-icon';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
         el.resultsModalTitle.textContent = 'Vouchers Successfully Created!';
-        el.resultsModalSubtitle.textContent = 'Ingested into Tally XML Gateway';
+        el.resultsModalSubtitle.textContent = 'Posted as optional vouchers for accountant approval';
       }
     }
 
@@ -2205,10 +2229,10 @@
         ? `<span class="result-ok-text">Posted</span>`
         : `<div class="result-error-text">
              <span class="error-source-pill ${r.error_source === 'USER' ? 'source-user' : 'source-tally'}">
-               ${r.error_source === 'USER' ? '👤 User / Data Error' : '🖥️ Tally Error'}
+               ${r.error_source === 'USER' ? 'Check this entry' : 'Tally could not accept this'}
              </span>
              <div>${escapeHtml(r.message || 'Unknown Tally error')}</div>
-             ${r.error_hint ? `<div class="error-hint-sub">💡 ${escapeHtml(r.error_hint)}</div>` : ''}
+             ${r.error_hint ? `<div class="error-hint-sub">${escapeHtml(r.error_hint)}</div>` : ''}
            </div>`;
 
       tr.innerHTML = `
@@ -2284,16 +2308,18 @@
   // TOAST NOTIFICATIONS
   // ==========================================================================
   function showToast(message, type = 'info') {
+    const clean = String(message || '').replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF]\s*/u, '');
+    if (el.toastContainer && [...el.toastContainer.querySelectorAll('.toast-msg')].some(n => n.textContent === clean)) return;
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
     toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
-    toast.innerHTML = `<span class="toast-msg">${escapeHtml(message)}</span>` +
+    toast.innerHTML = `<span class="toast-msg">${escapeHtml(clean)}</span>` +
       '<button type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>';
     const dismiss = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
     toast.querySelector('.toast-close').addEventListener('click', dismiss);
     el.toastContainer.appendChild(toast);
     while (el.toastContainer.children.length > 3) el.toastContainer.firstChild.remove();
-    if (type !== 'error') setTimeout(dismiss, 6000); // errors stay until dismissed
+    setTimeout(dismiss, type === 'error' ? 9000 : 5000); // every toast expires; close button dismisses sooner
   }
 
   // ==========================================================================
@@ -2357,26 +2383,25 @@
     const warnEl = document.getElementById('hudComplianceWarnCount');
     if (!scoreEl) return;
     if (!audit) {
-      scoreEl.textContent = '🛡️ 100%';
+      scoreEl.textContent = 'No flags';
       if (warnEl) warnEl.classList.add('hidden');
       return;
     }
-    const score = audit.compliance_score ?? 100;
     const totalFlags = (audit.error_count || 0) + (audit.warning_count || 0);
-    scoreEl.textContent = `🛡️ ${score}%`;
-    scoreEl.className = `metric-pill ${score >= 85 ? 'matched' : 'new'}`;
+    scoreEl.textContent = totalFlags ? `${totalFlags} check${totalFlags > 1 ? 's' : ''} to review` : 'No flags';
+    scoreEl.className = `metric-pill ${totalFlags ? 'new' : 'matched'}`;
     if (warnEl) {
       if (totalFlags > 0) {
-        warnEl.textContent = `${totalFlags} Flag${totalFlags > 1 ? 's' : ''}`;
-        warnEl.classList.remove('hidden');
+        warnEl.textContent = '';
+        warnEl.classList.add('hidden');
       } else {
         warnEl.classList.add('hidden');
       }
     }
   }
 
-  const SUITE_TITLES = { home: 'Home', stuckmoney: 'Stuck-Money', gstclose: 'GST Close', incometax: 'Income Tax / TDS', closeaudit: 'Close & Audit', exportdesk: 'Export Desk', importcentre: 'Imports', contacts: 'Contacts & Follow-ups', bridge: 'Vouchers', intake: 'Month-Close', gstr2b: 'GSTR-2B Recon', mis: 'MIS & Cash Flow', rules: 'Ledger Rules', statutory: 'WhatsApp, TDS & E-Way' };
-  const SUITE_HASH = { home: '#/home', stuckmoney: '#/stuck-money', gstclose: '#/gst-close', incometax: '#/income-tax', closeaudit: '#/close-audit', exportdesk: '#/export-desk', importcentre: '#/imports', contacts: '#/contacts', bridge: '#/vouchers', intake: '#/month-close', gstr2b: '#/more/gstr2b', mis: '#/more/mis', rules: '#/more/rules', statutory: '#/more/statutory' };
+  const SUITE_TITLES = { home: 'Home', stuckmoney: 'Money to recover', gstclose: 'GST month-end', incometax: 'Income tax / TDS', closeaudit: 'Balance sheet', exportdesk: 'Exports', agentinbox: 'Agent inbox', importcentre: 'Inbox', contacts: 'Contacts', bridge: 'Create entries', intake: 'Month-end check', gstr2b: 'GST 2B matching', mis: 'Cash flow', rules: 'Ledger rules', statutory: 'Statutory tools' };
+  const SUITE_HASH = { home: '#/home', stuckmoney: '#/stuck-money', gstclose: '#/gst-close', incometax: '#/income-tax', closeaudit: '#/close-audit', exportdesk: '#/export-desk', agentinbox: '#/agent-inbox', importcentre: '#/imports', contacts: '#/contacts', bridge: '#/vouchers', intake: '#/month-close', gstr2b: '#/more/gstr2b', mis: '#/more/mis', rules: '#/more/rules', statutory: '#/more/statutory' };
   const HASH_SUITE = Object.fromEntries(Object.entries(SUITE_HASH).map(([k, v]) => [v, k]));
   let suppressHashRoute = false;
 
@@ -2385,7 +2410,12 @@
       const on = btn.dataset.suite === suite;
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
+      const grp = btn.closest('details.tb-nav-details');
+      if (grp && on) grp.open = true;
     });
+  }
+  function clearToasts() {
+    if (el.toastContainer) el.toastContainer.innerHTML = '';
   }
 
   function routeFromHashOrHome() {
@@ -2396,6 +2426,9 @@
   function switchSuiteTab(suite) {
     if (!SUITE_TITLES[suite]) suite = 'home';
     suiteState.activeSuite = suite;
+    clearToasts();  // notifications never follow the user across pages
+    const rm = document.getElementById('resultsModal');
+    if (rm) rm.classList.add('hidden');  // success modal never follows navigation
     syncNavActive(suite);
     document.title = `${SUITE_TITLES[suite]} — TallyBridge AI`;
     if (SUITE_HASH[suite] && window.location.hash !== SUITE_HASH[suite]) {
@@ -2404,9 +2437,9 @@
       setTimeout(() => { suppressHashRoute = false; }, 0);
     }
     const stepper = document.querySelector('.stepper');
-    if (stepper) stepper.style.visibility = suite === 'bridge' ? 'visible' : 'hidden';
+    if (stepper) stepper.style.display = suite === 'bridge' ? '' : 'none';
 
-    ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts'].forEach(id => {
+    ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts', 'viewAgentInbox'].forEach(id => {
       const node = document.getElementById(id);
       if (node) node.classList.add('hidden');
     });
@@ -2449,6 +2482,11 @@
       document.getElementById('viewIntake').classList.remove('hidden');
     } else if (suite === 'importcentre') {
       document.getElementById('viewImportCentre').classList.remove('hidden');
+      if (window.TBAI) window.TBAI.loadInboxStrip();
+      if (window.TBAI) window.TBAI.refreshClientMaster();
+    } else if (suite === 'agentinbox') {
+      document.getElementById('viewAgentInbox').classList.remove('hidden');
+      if (window.TBAI) window.TBAI.loadAgentInbox();
     } else if (suite === 'contacts') {
       document.getElementById('viewContacts').classList.remove('hidden');
       loadP2Contacts();
@@ -2553,7 +2591,7 @@
       document.getElementById('misTotalOutflow').textContent = fmt(k.total_outflow);
       document.getElementById('misNetCashflow').textContent = fmt(k.net_cashflow);
       document.getElementById('misMonthlyBurn').textContent = fmt(k.avg_monthly_burn);
-      document.getElementById('misRunway').textContent = k.runway_months >= 99 ? '99+ mos' : `${k.runway_months} mos`;
+      document.getElementById('misRunway').textContent = (!k.total_inflow && !k.total_outflow) ? 'Add entries first' : 'Needs 3+ months of data';
 
       // Cashflow Chart
       const chart = document.getElementById('misCashflowChart');
@@ -2617,7 +2655,7 @@
         <td>${r.hits || 0}</td>
         <td><button type="button" class="btn-secondary" data-del-rule="${escapeHtml(r.id)}" style="padding:4px 10px;font-size:0.75rem;">Delete</button></td>
       </tr>
-    `).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;">No saved ledger rules yet. Add one above or click "🧠 Save Rule" on any voucher!</td></tr>';
+    `).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;">No saved ledger rules yet. Add one above or click "Save rule" on any voucher.</td></tr>';
   }
 
   async function saveRuleApi(pattern, ledgerName, voucherType, gstin) {
@@ -2639,6 +2677,7 @@
   // ---- Stuck-Money Desk + Month-Close Gate ----
   const stuckState = { items: [], dataset: null };
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  const pluralN = (n, word) => { n = Number(n || 0); return n + ' ' + word + (n === 1 ? '' : 's'); };
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   function fmtDate(iso) {
     if (!iso) return '—';
@@ -2694,36 +2733,55 @@
       `<div><strong>${s.duplicates_skipped || 0} dup · ${s.data_issues || 0} data issues</strong><br><span class="text-dim-sm">skipped / flagged on import</span></div>`;
     const q = ((document.getElementById('stuckSearch') || {}).value || '').toLowerCase();
     const pf = (document.getElementById('stuckPriorityFilter') || {}).value || '';
+    const activeClient = (document.getElementById('globalClientSelect') || {}).value || '';
     const rows = stuckState.items.map((item, idx) => ({ item, idx })).filter(({ item }) =>
+      (!activeClient || item.client === activeClient) &&
       (!pf || String(item.priority_bucket).toLowerCase() === pf) &&
       (!q || [item.counterparty, item.client, item.reference, item.source_label].join(' ').toLowerCase().includes(q)));
     const countEl = document.getElementById('stuckCount');
     if (countEl) countEl.textContent = `${rows.length} of ${stuckState.items.length} items`;
     const body = document.getElementById('stuckTableBody');
     body.innerHTML = rows.map(({ item, idx }) => `
-      <tr>
-        <td>${priorityPill(item.priority_bucket)}</td>
-        <td>${escapeHtml(item.source_label)}</td>
-        <td>${escapeHtml(item.client)}</td>
-        <td><strong>${escapeHtml(item.counterparty)}</strong></td>
-        <td class="tb-mono">${escapeHtml(item.reference)}</td>
+      <tr class="tb-queue-row" data-stuck-row="${idx}" tabindex="0" aria-label="Open evidence for ${escapeHtml(item.counterparty)}">
+        <td>${priorityPill(item.priority_bucket)}<span class="tb-score" title="Score = amount × urgency (past deadline counts most)">score ${Number(item.priority_score || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></td>
+        <td>${escapeHtml(item.source_label)}<span class="tb-cell-sub">${escapeHtml(item.client)}</span></td>
+        <td><strong>${escapeHtml(item.counterparty)}</strong><span class="tb-cell-sub tb-mono">${escapeHtml(item.reference)}</span></td>
         <td class="tb-num"><strong>${inr(item.amount_at_stake)}</strong></td>
-        <td>${fmtDate(item.deadline)}${relDeadline(item) ? `<br><span class="text-dim-sm">${relDeadline(item)}</span>` : ''}</td>
+        <td>${item.deadline ? fmtDate(item.deadline) : 'No deadline'}${relDeadline(item) ? `<span class="tb-cell-sub">${relDeadline(item)}</span>` : ''}</td>
         <td>${statusPill(item.status)}</td>
-        <td><button type="button" class="btn-secondary tb-btn-sm" data-stuck-idx="${idx}">Evidence &amp; chase</button></td>
-      </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'No open stuck-money items. Load the sample data or import a file.'}</td></tr>`;
+        <td><button type="button" class="btn-secondary tb-btn-sm tb-open-btn" data-stuck-idx="${idx}">Evidence &amp; chase</button></td>
+      </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'Nothing blocked yet. Import client files, or load the sample queue.'}</td></tr>`;
     body.querySelectorAll('[data-stuck-idx]').forEach(btn => {
-      btn.addEventListener('click', () => renderStuckDetail(stuckState.items[Number(btn.dataset.stuckIdx)]));
+      btn.addEventListener('click', (e) => { e.stopPropagation(); renderStuckDetail(stuckState.items[Number(btn.dataset.stuckIdx)]); });
     });
+    body.querySelectorAll('[data-stuck-row]').forEach(row => {
+      const open = () => renderStuckDetail(stuckState.items[Number(row.dataset.stuckRow)]);
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    });
+    syncGlobalClients((s.clients || []));
     document.getElementById('stuckNote').textContent = json.ranking_note || '';
-    if (stuckState.items.length && !stuckState.detailShown) { stuckState.detailShown = true; renderStuckDetail(stuckState.items[0]); }
+    /* drawer opens only on explicit click — never below the fold */
   }
 
+  function closeStuckDrawer() {
+    const d = document.getElementById('stuckDetail');
+    const scrim = document.getElementById('stuckScrim');
+    if (d) d.classList.add('hidden');
+    if (scrim) scrim.classList.add('hidden');
+  }
   function renderStuckDetail(item) {
     if (!item) return;
     const statuses = ['new', 'chasing', 'replied', 'promised', 'escalated', 'recovered', 'written_off'];
-    document.getElementById('stuckDetail').innerHTML = `
-      <h3>${escapeHtml(item.source_label)} — ${escapeHtml(item.client)} · ${inr(item.amount_at_stake)}</h3>
+    const drawer = document.getElementById('stuckDetail');
+    const scrim = document.getElementById('stuckScrim');
+    drawer.classList.remove('hidden');
+    if (scrim) { scrim.classList.remove('hidden'); scrim.onclick = closeStuckDrawer; }
+    drawer.innerHTML = `
+      <div class="tb-drawer-head"><h3>${escapeHtml(item.counterparty)} · ${inr(item.amount_at_stake)}</h3>
+      <button type="button" class="tb-modal-close" id="btnStuckClose" aria-label="Close evidence panel">&times;</button></div>
+      <p class="tb-drawer-sub">${escapeHtml(item.source_label)} — ${escapeHtml(item.client)} · ${escapeHtml(item.reference || '')}</p>
+      <p class="tb-why"><strong>Why ${escapeHtml(String(item.priority_bucket || '').toLowerCase())}:</strong> score ${Number(item.priority_score || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })} = ${inr(item.amount_at_stake)} × urgency${item.days_to_deadline === null || item.days_to_deadline === undefined ? ' (no deadline set, so urgency is low)' : item.days_to_deadline < 0 ? ` (${Math.abs(item.days_to_deadline)} days past deadline)` : ` (due in ${item.days_to_deadline} days)`}.</p>
       <p>${escapeHtml(item.reason)}</p>
       <p><strong>Next action:</strong> ${escapeHtml(item.next_action)}</p>
       <p><strong>Evidence pack:</strong></p>
@@ -2740,6 +2798,8 @@
         <label>Recovered ₹ <input type="number" id="stuckRecoveredInput" min="0" value="${item.recovered_amount || 0}" style="width:130px;"></label>
         <button type="button" class="btn-primary-commit" id="btnStuckSave">Save status</button>
       </div>`;
+    const closeBtn = document.getElementById('btnStuckClose');
+    if (closeBtn) { closeBtn.addEventListener('click', closeStuckDrawer); closeBtn.focus(); }
     const appr = document.getElementById('stuckApprove');
     if (appr) appr.addEventListener('change', () => { document.getElementById('btnStuckCopy').disabled = !appr.checked; });
     const cp = document.getElementById('btnStuckCopy');
@@ -3161,9 +3221,8 @@
     if (homeState.loading) return;
     homeState.loading = true;
     const greet = document.getElementById('homeGreeting');
-    const name = (state.user && state.user.name) ? state.user.name.split(' ')[0] : '';
     const today = new Date();
-    if (greet) greet.textContent = `${name ? 'Hello, ' + name + ' · ' : ''}${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()} · What needs attention today, across clients.`;
+    if (greet) greet.textContent = `${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()} · Start with the money that is blocked or overdue, then clear month-end blockers.`;
     const settle = async (fn) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: e }; } };
     const [queueR, followR, gstR, itR, caR, exR] = await Promise.all([
       settle(() => p2Post('/api/phase2/queue', {})),
@@ -3207,38 +3266,38 @@
       ? kpiCard('At stake', "Couldn't load", 'Check the local server, then Refresh', 'importcentre', 'danger')
       : hasQueue
         ? kpiCard('At stake', inr(s.total_at_stake), `${s.open_items} open items · ${(s.clients || []).length} clients · ${inr(s.total_recovered)} recovered`, 'stuckmoney')
-        : kpiCard('At stake', 'No data yet', 'Import a file or try sample data', 'importcentre'));
+        : kpiCard('At stake', 'No data yet', 'Import client files to build the queue', 'importcentre'));
     cards.push(followups === null
       ? kpiCard('Follow-ups due', "Couldn't load", 'Open Contacts to retry', 'contacts', 'danger')
       : kpiCard('Follow-ups due', String(followups.length), followups.length ? 'Due in the next 7 days' : 'Nothing due in the next 7 days', 'contacts', followups.length ? 'warn' : 'ok'));
     cards.push(!gstR.ok
-      ? kpiCard('GST readiness', "Couldn't load", 'Open GST Close to retry', 'gstclose', 'danger')
+      ? kpiCard('GST month-end', "Couldn't load", 'Open GST Close to retry', 'gstclose', 'danger')
       : gstPick
-        ? kpiCard('GST readiness', `${(gstPick.checklist || {}).readiness_score ?? '—'}%`,
-            `${gstPick.client} · ${fmtPeriod(gstPick.period)} · ${(gstPick.checklist || {}).status || ''}${((gstPick.checklist || {}).blockers || []).length ? ' · ' + gstPick.checklist.blockers.length + ' blocker(s)' : ''} · Net ITC ${inr((gstPick.summary || {}).net_itc_4c)}`,
+        ? kpiCard('GST month-end', `${(gstPick.checklist || {}).readiness_score ?? '—'}%`,
+            `${gstPick.client} · ${fmtPeriod(gstPick.period)} · ${(gstPick.checklist || {}).status || ''}${((gstPick.checklist || {}).blockers || []).length ? ' · ' + gstPick.checklist.blockers.length + ' blockers' : ''} · Net ITC ${inr((gstPick.summary || {}).net_itc_4c)}`,
             'gstclose', (gstPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
-        : kpiCard('GST readiness', 'No close pack', 'Load the sample close or build from Imports', 'gstclose'));
+        : kpiCard('GST month-end', 'Not started', 'Import a purchase register + GSTR-2B to begin', 'gstclose'));
     cards.push(!itR.ok
-      ? kpiCard('Income Tax / TDS', "Couldn't load", 'Open Income Tax / TDS to retry', 'incometax', 'danger')
+      ? kpiCard('Income tax / TDS', "Couldn't load", 'Open Income Tax / TDS to retry', 'incometax', 'danger')
       : itPick
-        ? kpiCard('Income Tax / TDS', `${(itPick.checklist || {}).readiness_score ?? '—'}%`,
+        ? kpiCard('Income tax / TDS', `${(itPick.checklist || {}).readiness_score ?? '—'}%`,
             `${itPick.client} · FY ${itPick.fy} · TDS at stake ${inr((itPick.summary || {}).receivable_at_stake)} · payable shortfall ${inr((itPick.summary || {}).payable_shortfall)}${(itPick.summary || {}).advance_next_due ? ' · advance tax ' + inr(itPick.summary.advance_next_due.shortfall) + ' by ' + fmtDate(itPick.summary.advance_next_due.due_date) : ''}`,
             'incometax', (itPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
-        : kpiCard('Income Tax / TDS', 'No workspace', 'Load the sample desk or build from Imports', 'incometax'));
+        : kpiCard('Income tax / TDS', 'Not started', 'Import TDS books, 26AS or AIS to begin', 'incometax'));
     cards.push(!caR.ok
-      ? kpiCard('Balance Sheet / Audit', "Couldn't load", 'Open Close & Audit to retry', 'closeaudit', 'danger')
+      ? kpiCard('Balance sheet', "Couldn't load", 'Open Close & Audit to retry', 'closeaudit', 'danger')
       : caPick
-        ? kpiCard('Balance Sheet / Audit', `${caScore(caPick) ?? '—'}%`,
+        ? kpiCard('Balance sheet', `${caScore(caPick) ?? '—'}%`,
             `${caPick.client} · FY ${caPick.fy} · screening ${inr(caAtStake(caPick))} · ${(caPick.summary || {}).confirmations_open || 0} confirmations open · ${(caPick.summary || {}).pbc_overdue || 0} PBC overdue`,
             'closeaudit', caBlocked(caPick) ? 'danger' : 'ok')
-        : kpiCard('Balance Sheet / Audit', 'No workspace', 'Load the sample close or open Close & Audit', 'closeaudit'));
+        : kpiCard('Balance sheet', 'Not started', 'Import a trial balance to begin', 'closeaudit'));
     cards.push(!exR.ok
-      ? kpiCard('Export Desk', "Couldn't load", 'Open Export Desk to retry', 'exportdesk', 'danger')
+      ? kpiCard('Exports', "Couldn't load", 'Open Export Desk to retry', 'exportdesk', 'danger')
       : exPick
-        ? kpiCard('Export Desk', `${exScore(exPick) ?? '—'}%`,
+        ? kpiCard('Exports', `${exScore(exPick) ?? '—'}%`,
             `${exPick.client} · FY ${exPick.fy} · ${inr((exPick.summary || {}).stuck_total)} stuck · ${(exPick.summary || {}).exceptions_open || 0} exceptions (${(exPick.summary || {}).exceptions_overdue || 0} overdue) · realization overdue ${inr((exPick.summary || {}).realization_overdue_amount)}`,
             'exportdesk', exBlocked(exPick) ? 'danger' : 'ok')
-        : kpiCard('Export Desk', 'No workspace', 'Load the sample desk or open Export Desk', 'exportdesk'));
+        : kpiCard('Exports', 'Not started', 'Import shipments or incentives to begin', 'exportdesk'));
     cards.push(unmatched === null
       ? kpiCard('Unmatched', "Couldn't load", 'Open Contacts to retry', 'contacts', 'danger')
       : kpiCard('Unmatched counterparties', String(unmatched.length),
@@ -3254,7 +3313,7 @@
 
     const attn = document.getElementById('homeAttention');
     const itAttn = itPick && (((itPick.summary || {}).receivable_at_stake > 0) || ((itPick.summary || {}).payable_overdue > 0) || ((itPick.summary || {}).correction_followups_overdue > 0))
-      ? `<button type="button" class="tb-attn-row" data-goto="incometax">${priorityPill('high')}<span class="tb-attn-main"><strong>Income Tax / TDS — ${escapeHtml(itPick.client)} FY ${escapeHtml(itPick.fy)}</strong><span class="tb-attn-sub">${(itPick.summary || {}).receivable_open || 0} TDS credit exceptions · ${(itPick.summary || {}).correction_followups_overdue || 0} correction follow-ups overdue · ${(itPick.summary || {}).payable_overdue || 0} overdue deposits</span></span><span class="tb-attn-amt">${inr((itPick.summary || {}).receivable_at_stake)}</span></button>`
+      ? `<button type="button" class="tb-attn-row" data-goto="incometax">${priorityPill('high')}<span class="tb-attn-main"><strong>Income Tax / TDS — ${escapeHtml(itPick.client)} FY ${escapeHtml(itPick.fy)}</strong><span class="tb-attn-sub">${pluralN((itPick.summary || {}).receivable_open, 'TDS credit exception')} · ${pluralN((itPick.summary || {}).correction_followups_overdue, 'correction follow-up')} overdue · ${pluralN((itPick.summary || {}).payable_overdue, 'overdue deposit')}</span></span><span class="tb-attn-amt">${inr((itPick.summary || {}).receivable_at_stake)}</span></button>`
       : '';
     const caAttn = caPick && (caBlocked(caPick) || caAtStake(caPick) > 0 || ((caPick.summary || {}).pbc_overdue > 0))
       ? `<button type="button" class="tb-attn-row" data-goto="closeaudit">${priorityPill(caBlocked(caPick) ? 'critical' : 'high')}<span class="tb-attn-main"><strong>Close &amp; Audit — ${escapeHtml(caPick.client)} FY ${escapeHtml(caPick.fy)}</strong><span class="tb-attn-sub">${caScore(caPick) ?? '—'}% ready${caBlocked(caPick) ? ' · blocked' : ''} · ${(caPick.summary || {}).confirmations_open || 0} confirmations open · ${(caPick.summary || {}).allocations_open || 0} allocations open · ${(caPick.summary || {}).pbc_overdue || 0} PBC overdue</span></span><span class="tb-attn-amt">${inr(caAtStake(caPick))}</span></button>`
@@ -4209,13 +4268,13 @@
     const s = subs || {};
     const svg = (paths) => `<span class="tb-quick-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">${paths}</svg></span>`;
     const tiles = [
-      ['stuckmoney', 'Stuck-Money', s.stuckmoney || 'Blocked & overdue queue', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>'],
-      ['gstclose', 'GST Close', s.gstclose || 'ITC readiness & Table 4', '<path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/>'],
+      ['stuckmoney', 'Money to recover', s.stuckmoney || 'Blocked & overdue queue', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>'],
+      ['gstclose', 'GST month-end', s.gstclose || 'ITC readiness & Table 4', '<path d="M5 2h14v20l-2.3-1.4L14.4 22l-2.4-1.4L9.6 22l-2.3-1.4L5 22Z"/><path d="M8.5 7h7M8.5 11h7M8.5 15h4.5"/>'],
       ['incometax', 'Income Tax / TDS', s.incometax || 'Credits, AIS & advance tax', '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 5H3Z"/>'],
-      ['closeaudit', 'Balance Sheet / Audit', s.closeaudit || 'Trial balance & schedules', '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/>'],
-      ['exportdesk', 'Export Desk', s.exportdesk || 'Incentives, realization & e-BRC', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/>'],
-      ['importcentre', 'Imports', s.importcentre || 'Bring in client files', '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'],
-      ['bridge', 'Upload documents', s.bridge || 'Statements & invoices to vouchers', '<path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>'],
+      ['closeaudit', 'Balance sheet', s.closeaudit || 'Trial balance & schedules', '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/>'],
+      ['exportdesk', 'Exports', s.exportdesk || 'Incentives, realization & e-BRC', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15.5 15.5 0 0 1 0 18M12 3a15.5 15.5 0 0 0 0 18"/>'],
+      ['importcentre', 'Import inbox', s.importcentre || 'Bring in client files', '<path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'],
+      ['bridge', 'Create entries', s.bridge || 'Any document to review-ready vouchers', '<path d="m12 2 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>'],
     ];
     box.innerHTML = tiles.map(([suite, label, sub, icon]) =>
       `<button type="button" class="tb-quick-tile" data-goto="${suite}" aria-label="${escapeHtml(label)}: ${escapeHtml(sub)}">${svg(icon)}<span class="tb-quick-tile-main"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(sub)}</span></span><span class="tb-quick-arrow" aria-hidden="true">&rarr;</span></button>`).join('');
@@ -4236,7 +4295,7 @@
     const eyebrow = document.getElementById('homeHeroEyebrow');
     if (eyebrow) {
       eyebrow.textContent = c.hasQueue
-        ? `At stake · ${s.open_items || 0} open items · ${(s.clients || []).length} client(s)`
+        ? `Money at stake · ${s.open_items || 0} open items · ${(s.clients || []).length} ${(s.clients || []).length === 1 ? 'client' : 'clients'}`
         : (ca || it || ex) ? 'At stake · across your close desks' : 'Your accounting ecosystem';
     }
     const sub = document.getElementById('homeHeroSub');
@@ -4247,20 +4306,20 @@
       if (it) bits.push(`TDS credit at stake ${inr(itAmt)}`);
       if (gst) bits.push(`Net ITC ${inr((gst.summary || {}).net_itc_4c)} (${gst.client || 'client'} ${fmtPeriod(gst.period)})`);
       if (ex) bits.push(`Export stuck ${inr(exAmt)} (${ex.client || 'client'} FY ${ex.fy || ''})`);
-      sub.textContent = bits.length ? bits.join(' · ') + '. Nothing is filed or sent automatically.'
+      sub.textContent = bits.length ? bits.slice(0, 3).join(' · ') + '.'
         : 'Import a client file or load sample data — GST, TDS and balance-sheet close readiness will appear here.';
     }
     const rings = document.getElementById('homeRings');
     if (rings) {
       rings.innerHTML =
-        homeRing('GST Close', gst ? ((gst.checklist || {}).readiness_score ?? null) : null,
-          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'No close pack yet', 'gstclose') +
-        homeRing('Income Tax / TDS', it ? ((it.checklist || {}).readiness_score ?? null) : null,
-          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'No workspace yet', 'incometax') +
-        homeRing('Balance Sheet', ca ? caScore(ca) : null,
-          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'No close workspace yet', 'closeaudit') +
-        homeRing('Export Desk', ex ? exScore(ex) : null,
-          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'No export workspace yet', 'exportdesk');
+        homeRing('GST month-end', gst ? ((gst.checklist || {}).readiness_score ?? null) : null,
+          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'Not started', 'gstclose') +
+        homeRing('Income tax / TDS', it ? ((it.checklist || {}).readiness_score ?? null) : null,
+          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'Not started', 'incometax') +
+        homeRing('Balance sheet', ca ? caScore(ca) : null,
+          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'Not started', 'closeaudit') +
+        homeRing('Exports', ex ? exScore(ex) : null,
+          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'Not started', 'exportdesk');
     }
     renderHomeQuickActions({
       stuckmoney: c.hasQueue ? `${inr(s.total_at_stake)} · ${s.open_items || 0} open` : 'Blocked & overdue queue',
@@ -5925,13 +5984,9 @@
     bind('btnHomeRefresh', 'click', loadHomeDashboard);
     bind('btnHomeSample', 'click', async () => {
       try {
-        const json = await p2Post('/api/phase2/import/demo', {});
-        renderP2Queue(json);
-        await p2Post('/api/phase3/demo', {});
-        await p2Post('/api/phase4/demo', {});
-        try { await p2Post('/api/phase5/demo', {}); caState.loaded = false; } catch (e) { /* Close & Audit sample is optional */ }
-        try { await p2Post('/api/phase6/demo', {}); exState.loaded = false; } catch (e) { /* Export Desk sample is optional */ }
-        gstState.loaded = false;
+        await p2Post('/api/demo/load', {});
+        caState.loaded = false; exState.loaded = false; gstState.loaded = false;
+        if (window.TBAI) window.TBAI.refreshClientMaster();
         showToast('Sample data loaded (invented names and amounts)', 'success');
         loadHomeDashboard();
       } catch (err) { showToast(err.message, 'error'); }
@@ -6316,6 +6371,137 @@
       </div>
     `).join('') : '<p class="text-dim-sm">No Sales/Purchase vouchers &ge; ₹50,000 staged yet.</p>';
   }
+
+
+  // ---- Critic round-1 fixes: demo entry, Tally wizard, global client, banners ----
+  async function enterDemo() {
+    const btn = document.getElementById('btnDemoEntry');
+    if (btn) { btn.disabled = true; btn.textContent = 'Opening demo…'; }
+    try {
+      const res = await fetch('/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await res.json();
+      if (!data.success || !data.user) throw new Error(data.error || 'Demo could not start.');
+      state.authenticated = true;
+      state.user = data.user;
+      try { await fetch('/api/demo/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) { /* desks can still load samples */ }
+      renderAuthState();
+      if (window.TBAI) window.TBAI.refreshClientMaster();
+    } catch (err) {
+      if (el.authErrorBanner) { el.authErrorBanner.textContent = err.message; el.authErrorBanner.classList.remove('hidden'); }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Explore the demo — no sign-in'; }
+    }
+  }
+
+  function updateTallyWizardStatus(d) {
+    const box = document.getElementById('tallyWizardStatus');
+    const mockBtn = document.getElementById('btnTallyMock');
+    if (mockBtn) mockBtn.textContent = state.isMock ? 'Turn demo Tally off' : 'Use demo Tally instead';
+    if (!box || !d) return;
+    if (d.is_mock) box.innerHTML = '<strong>Demo Tally is on.</strong> Vouchers post to a practice company on this computer — never to real books.';
+    else if (d.online && d.company_open) box.innerHTML = `<strong>Connected.</strong> Company open in TallyPrime: ${escapeHtml(d.company || '')}. You can post optional vouchers now.`;
+    else if (d.online) box.innerHTML = '<strong>TallyPrime is running, but no company is open.</strong> Open your company in Tally, then test again.';
+    else box.innerHTML = '<strong>Not connected yet.</strong> Follow the four steps below — it takes about two minutes.';
+  }
+  function openTallyWizard() {
+    document.getElementById('tallyWizard')?.classList.remove('hidden');
+    document.getElementById('tallyWizardScrim')?.classList.remove('hidden');
+    fetchTallyStatus();
+    document.getElementById('btnTallyTest')?.focus();
+  }
+  function closeTallyWizard() {
+    document.getElementById('tallyWizard')?.classList.add('hidden');
+    document.getElementById('tallyWizardScrim')?.classList.add('hidden');
+  }
+  function initTallyWizard() {
+    const pill = document.getElementById('tallyStatusPill');
+    if (pill) pill.addEventListener('click', (e) => {
+      if (e.target.id === 'companySelect') return;
+      openTallyWizard();
+    });
+    document.getElementById('btnTallyWizardClose')?.addEventListener('click', closeTallyWizard);
+    document.getElementById('tallyWizardScrim')?.addEventListener('click', closeTallyWizard);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeTallyWizard(); closeStuckDrawer(); }
+    });
+    document.getElementById('btnTallyTest')?.addEventListener('click', async () => {
+      const box = document.getElementById('tallyWizardStatus');
+      if (box) box.textContent = 'Testing connection…';
+      await fetchTallyStatus();
+      if (state.tallyOnline && state.companyOpen && !state.isMock) showToast('Tally connected — company open and ready.', 'success');
+      else if (state.isMock) showToast('Demo Tally is on — safe to practise posting.', 'info');
+      else showToast('Still not connected. Check Tally is open with a company and Connectivity is set to Server, port 9000.', 'error');
+    });
+    document.getElementById('btnTallyMock')?.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/mock/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enable: !state.isMock }) });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Could not switch demo Tally.');
+        await fetchTallyStatus();
+        showToast(state.isMock ? 'Demo Tally on — vouchers post to a practice company only.' : 'Demo Tally off — posting needs real TallyPrime.', 'success');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+  }
+
+  function syncGlobalClients(clients) {
+    const sel = document.getElementById('globalClientSelect');
+    if (!sel || !Array.isArray(clients) || !clients.length) return;
+    const current = sel.value || localStorage.getItem('tb_client') || '';
+    const known = new Set([...sel.options].map(o => o.value));
+    clients.forEach(c => {
+      if (c && !known.has(c)) { const o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); }
+    });
+    if (current && [...sel.options].some(o => o.value === current)) sel.value = current;
+  }
+  function initGlobalClientSwitch() {
+    const sel = document.getElementById('globalClientSelect');
+    if (!sel) return;
+    const saved = localStorage.getItem('tb_client') || '';
+    if (saved) { const o = document.createElement('option'); o.value = saved; o.textContent = saved; sel.appendChild(o); sel.value = saved; }
+    sel.addEventListener('change', () => {
+      localStorage.setItem('tb_client', sel.value);
+      // Prefill import client + matching desk selectors where the client exists.
+      ['p2Client', 'p2ContactClient'].forEach(id => {
+        const n = document.getElementById(id);
+        if (n && sel.value && [...n.options].some(o => o.value === sel.value)) n.value = sel.value;
+      });
+      document.querySelectorAll('select[id$="ClientSelect"]').forEach(s => {
+        if (sel.value && [...s.options].some(o => o.value === sel.value) && s.value !== sel.value) {
+          s.value = sel.value; s.dispatchEvent(new Event('change'));
+        }
+      });
+      if (window.TBAI) window.TBAI.onClientChange(sel.value);
+      if (suiteState.activeSuite === 'stuckmoney') renderStuckQueue();
+      showToast(sel.value ? `Active client: ${sel.value}` : 'Showing all clients', 'info');
+    });
+  }
+
+  function initDeskClientSync() {
+    document.addEventListener('change', (e) => {
+      const s = e.target;
+      if (!s || !/ClientSelect$/.test(s.id || '') || s.id === 'globalClientSelect') return;
+      const g = document.getElementById('globalClientSelect');
+      if (g && s.value && g.value !== s.value && [...g.options].some(o => o.value === s.value)) {
+        g.value = s.value; localStorage.setItem('tb_client', s.value);
+        if (window.TBAI) window.TBAI.onClientChange(s.value);
+      }
+    });
+  }
+  function initBannerDismiss() {
+    document.querySelectorAll('.tb-banner-slim').forEach((banner, i) => {
+      const key = 'tb_banner_' + i;
+      if (localStorage.getItem(key) === 'dismissed') { banner.classList.add('hidden'); return; }
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'tb-banner-close'; btn.setAttribute('aria-label', 'Dismiss this note');
+      btn.textContent = '×';
+      btn.addEventListener('click', () => { banner.classList.add('hidden'); localStorage.setItem(key, 'dismissed'); });
+      banner.appendChild(btn);
+    });
+  }
+
+  window.TB = { state, suiteState, switchSuiteTab, showToast, renderVouchers, setStep,
+                escapeHtml, inr, syncGlobalClients, enterDemo, renderP2Queue, p2Post,
+                activeClient: () => (document.getElementById('globalClientSelect') || {}).value || '' };
 
   // Start app
   window.addEventListener('DOMContentLoaded', () => {

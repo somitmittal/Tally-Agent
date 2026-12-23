@@ -1,7 +1,7 @@
 <div align="center">
 
 # 🌉 TallyBridge AI (`Tally-Agent`)
-### Intelligent Document Ingestion & Double-Entry Voucher Automation Suite for TallyPrime
+### Any accounting entries → review-ready Tally vouchers, plus money-to-recover across clients
 
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
@@ -11,7 +11,7 @@
 [![Safe Staging](https://img.shields.io/badge/Ingestion-Optional%20Vouchers%20(Zero--Risk)-amber.svg)](#-safe-staging-optional-vouchers-in-tallyprime)
 
 <p align="center">
-  <b>Turn multi-page bank statements, Excel sheets, and scanned invoices into verified, balanced Tally vouchers in seconds.</b><br>
+  <b>Turn any accounting entries — bank, sales, purchase, journal, payment or receipt documents — into balanced, review-ready Tally vouchers, and rank blocked money across clients by rupees × deadline.</b><br>
   Runs 100% locally on CPU with zero cloud costs, or scales with Multimodal AI.
 </p>
 
@@ -114,14 +114,21 @@ TallyBridge AI is tested and verified across major Indian banking rails:
 
 ## 🚀 Quick Start
 
-### 1. Clone & Set Up Environment
+### 1. One-click start (recommended)
 
 ```bash
-# Clone the repository
 git clone https://github.com/somitmittal/Tally-Agent.git
 cd Tally-Agent
+./start.sh        # macOS / Linux — creates .venv, installs once, launches
+# Windows: double-click start.bat
+```
 
-# Create and activate virtual environment
+Then open http://127.0.0.1:8080 and choose **Explore the demo — no sign-in** to see the
+money-to-recover queue with invented sample data, or connect TallyPrime from the
+guided setup in the top bar (demo Tally is available for safe practice posting).
+
+Manual setup, if you prefer:
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 
@@ -143,6 +150,50 @@ LLM_MODEL="meta-llama/llama-3.3-70b-instruct"
 # OPENAI_API_KEY="sk-..."
 ```
 *(If you only use the offline Baidu PP-OCRv4 engine or deterministic parsers, no API key is required!)*
+
+### AI engine for Ask AI / one-line entries (Ollama local or Gemini free)
+
+The copilot and natural-language entry intake parse English/Hinglish with an
+LLM into strict JSON slots; **every figure is computed and validated locally**
+— the model never supplies amounts, tax or answers. Provider priority:
+
+1. **Ollama local (recommended, private)** — one step:
+   ```bash
+   ollama pull qwen2.5:7b   # ~4.7 GB, ~6-8 GB RAM; weak PCs: qwen2.5:3b + OLLAMA_MODEL=qwen2.5:3b
+   ```
+   Keep Ollama running; TallyBridge detects it automatically
+   (`OLLAMA_HOST` default `http://localhost:11434`, `OLLAMA_MODEL` to change
+   model). Nothing leaves the computer.
+2. **Gemini free API (key can be added later)** — get a free key from
+   Google AI Studio, set it in the server environment and restart:
+   ```bash
+   GEMINI_API_KEY=<your key>   # never commit or paste into chat
+   # optional: GEMINI_MODEL=gemini-3.5-flash-lite (default; gemini-2.0-flash is shut down)
+   ```
+   Gemini is used only after explicit free-tier consent — BOTH
+   `TALLYBRIDGE_GEMINI_CONSENT=yes` on the server AND the consent box ticked
+   in the AI engine card (either one off = nothing sent; ticking the box
+   alone does nothing): Google may use
+   free-tier sentences — client names/amounts included — to improve its
+   products, with possible human review. Prefer Ollama local or a paid tier
+   for real client data. Amounts, tax and answers are computed locally.
+   Total LLM budget is ~8s across providers (`TALLYBRIDGE_LLM_TIMEOUT`).
+3. **Offline rules** — always available when neither is configured; the UI
+   pill and every answer disclose which engine parsed it and any fallback
+   reason. Use **Test connection** in the AI engine card to verify setup.
+
+> **Grammar freeze (critic round 9, 23 Dec 2026).** The deterministic
+> Hinglish grammar + validator are frozen after the round-9 safety fixes.
+> More synonym whack-a-mole against invented sentences is diminishing
+> returns and overfits the test corpus. **The next AI verdict must come
+> from a live model**: supervised test on sample/demo data only, bulk
+> approve off, nothing auto-posted — Ollama local (`qwen2.5:7b`) or Gemini
+> with consent AND + key via secure server env. Protocol: 60 held-out
+> fresh CA-staff sentences (entries + copilot), zero silent wrong
+> direction/amount-role/operator, ≥90% correct scope/legs, no wrong draft
+> at ≥75% confidence, p50 ≤3s / p95 ≤8s, plus fallback drills (model down,
+> cancel, consent off). Only live failures — not new invented synonyms —
+> reopen grammar work.
 
 ---
 
@@ -351,3 +402,14 @@ Contributions are warmly welcomed! To contribute:
 <div align="center">
   <sub>Built with ❤️ for Indian Chartered Accountants, CFOs, and Accounting Automation Engineers.</sub>
 </div>
+
+
+## AI-native operating model
+
+TallyBridge is agent-first, human-approved:
+
+- **Cmd-K copilot** — ask in plain language ("money to recover for Sharma", "GST blockers", "why is the top item critical?"). Answers are computed from your local data only; figures are never invented by a model.
+- **Agent inbox** — Extract, Recon, Chaser and Close agents prepare ranked proposals with confidence, reasons and drafts. You approve, edit or reject; every decision is audit-logged. Nothing posts or sends automatically.
+- **Any-entries intake** — type one line ("Paid rent 45000 from HDFC yesterday", "Sold goods 118000 to Acme with 18% GST") to get a balanced, review-ready voucher draft with ledger suggestions and GST flags.
+- **Visible learning** — corrections become rules ("Swiggy → Staff Welfare") and are shown when applied.
+- **Honest AI** — deterministic/offline by default. A cloud model, only if you configure one, is used for phrasing, never for figures.

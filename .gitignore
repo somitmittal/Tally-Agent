@@ -30,3 +30,6 @@ src-tauri/binaries/
 .phase4_state.json
 .phase5_state.json
 .phase6_state.json
+.venv/
+venv/
+.ai_native_state.json

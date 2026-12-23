@@ -95,7 +95,18 @@ def _norm(val: Any) -> str:
 
 
 def _money(val: Optional[float]) -> str:
-    return f"₹{val:,.0f}" if val is not None else "₹?"
+    if val is None:
+        return "₹?"
+    digits = f"{abs(val):.0f}"
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:]); head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        digits = ",".join(parts + [tail])
+    return ("-₹" if val < 0 else "₹") + digits
 
 
 def _signature(source: str, client: str, counterparty: str,
@@ -158,8 +169,14 @@ def _base_item(source: str, row: Dict[str, Any], counterparty: str,
         "amount_at_stake": round(amount, 2),
         "deadline": deadline.isoformat() if deadline else None,
         "days_to_deadline": days,
-        "priority_bucket": bucket,
+        # Label is a pure band of the score, so labels can never contradict
+        # the ranking (round-2 critic: Medium 15,00,000 beside Critical).
+        "priority_bucket": ("critical" if amount * (1.0 + urgency) >= 1_000_000
+                            else "high" if amount * (1.0 + urgency) >= 250_000
+                            else "medium" if amount * (1.0 + urgency) >= 50_000
+                            else "low"),
         "priority_score": round(amount * (1.0 + urgency), 2),
+        "urgency_multiplier": round(1.0 + urgency, 2),
         "status": "new",
         "recovered_amount": 0.0,
         # Phase 2 enrichment (optional, import-driven)

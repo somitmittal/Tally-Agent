@@ -65,6 +65,10 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
+from ai_native import (add_extract_proposal, ai_mode_label, build_agent_inbox,
+                       copilot_answer, decide_action, learn_rule, load_ai_state,
+                       morning_brief, parse_nl_entry, reset_ai_state,
+                       reset_decisions, save_ai_state, unlearn_rule)
 from intake_gate import accept_intake, evaluate_intake, load_state as load_intake_state, public_result
 from stuck_money import evaluate_stuck_money, queue_to_csv, update_item_status
 from ecosystem_phase2 import (
@@ -510,11 +514,8 @@ def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
 def _classify_push_error(message: str) -> tuple:
     """Classify a voucher/ingestion failure as USER (fixable input/data) or TALLY (gateway/app)."""
     msg_low = (message or "").lower()
-    if any(k in msg_low for k in ["unreachable", "connection refused", "timed out", "timeout", "failed to connect", "reset by peer"]):
-        return (
-            "TALLY",
-            "Start Tally Prime and ensure Tally XML Server is listening on port 9000.",
-        )
+    if any(k in msg_low for k in ["unreachable", "not reachable", "connection refused", "timed out", "timeout", "failed to connect", "reset by peer"]):
+        return ("TALLY", "")  # message already carries the plain-English fix; no duplicate hint
     if any(k in msg_low for k in ["no company is open", "open/select a company"]):
         return (
             "USER",
@@ -544,6 +545,27 @@ def _classify_push_error(message: str) -> tuple:
         "TALLY",
         "Tally Prime rejected this record. Check Tally Prime for blocking dialogs, permissions, or company settings.",
     )
+
+
+# Server-side AI cancel registry: request_id -> threading.Event. The UI
+# Cancel button posts /api/ai/cancel; the provider call is abandoned
+# server-side and its result discarded (critic round 7).
+_AI_CANCEL_EVENTS: Dict[str, threading.Event] = {}
+_AI_CANCEL_LOCK = threading.Lock()
+
+
+def _ai_cancel_event(request_id: str) -> threading.Event:
+    ev = threading.Event()
+    if request_id:
+        with _AI_CANCEL_LOCK:
+            _AI_CANCEL_EVENTS[str(request_id)[:80]] = ev
+    return ev
+
+
+def _ai_cancel_done(request_id: str) -> None:
+    if request_id:
+        with _AI_CANCEL_LOCK:
+            _AI_CANCEL_EVENTS.pop(str(request_id)[:80], None)
 
 
 class TallyApiHandler(BaseHTTPRequestHandler):
@@ -855,7 +877,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             user = {
                 "sub": "local-demo-user",
                 "email": "local@tallybridge.ai",
-                "name": "Local Workspace User",
+                "name": "Demo workspace",
                 "picture": "",
                 "provider": "demo",
             }
@@ -1053,6 +1075,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._handle_intake_accept(body)
 
 
+        if path.startswith("/api/ai/") or path.startswith("/api/demo/") or path == "/api/clients":
+            if not self._require_auth():
+                return
+            return self._handle_ai_native(path, body)
+
         if path.startswith("/api/phase2/"):
             if not self._require_auth():
                 return
@@ -1095,6 +1122,165 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self.send_response(404)
         self.end_headers()
         self.wfile.write(b"Unknown API endpoint")
+
+    # -- AI-native layer + unified demo / client master -------------------
+    def _ai_workspaces(self):
+        out = {}
+        for label, fn in (("GST month-end", phase3_list_workspaces),
+                          ("Income tax / TDS", phase4_list_workspaces),
+                          ("Balance sheet", phase5_list_workspaces),
+                          ("Exports", phase6_list_workspaces)):
+            try:
+                out[label] = fn() or []
+            except Exception:
+                out[label] = []
+        return out
+
+    def _client_master(self):
+        names = []
+        def add(n):
+            n = str(n or "").strip()
+            if n and n not in names:
+                names.append(n)
+        for n in load_ai_state().get("clients", []):
+            add(n)
+        try:
+            for n in phase2_queue().get("summary", {}).get("clients", []):
+                add(n)
+        except Exception:
+            pass
+        for rows in self._ai_workspaces().values():
+            for ws in rows:
+                add(ws.get("client"))
+        return sorted(names)
+
+    def _load_all_demo(self):
+        load_phase2_demo()
+        for fn in (phase3_load_demo, phase4_load_demo, phase5_load_demo, phase6_load_demo):
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def _handle_ai_native(self, path: str, body: Dict):
+        try:
+            if path == "/api/demo/load":
+                reset_decisions()  # demo decisions never leak into the next session
+                self._load_all_demo()
+                q = phase2_queue()
+                return self._send_json({"success": True, "demo": True, "clients": self._client_master(),
+                                        "queue_summary": q.get("summary", {})})
+            if path == "/api/demo/clear":
+                reset_state()
+                for fn in (phase3_reset_state, phase4_reset_state, phase5_reset_state, phase6_reset_state):
+                    try:
+                        fn()
+                    except Exception:
+                        pass
+                reset_ai_state()
+                return self._send_json({"success": True, "demo": False, "clients": self._client_master()})
+            if path == "/api/clients":
+                name = str(body.get("name") or "").strip()
+                if name:
+                    st = load_ai_state()
+                    if name not in st["clients"]:
+                        st["clients"].append(name)
+                        save_ai_state(st)
+                return self._send_json({"success": True, "clients": self._client_master()})
+            if path == "/api/ai/status":
+                q = phase2_queue()
+                inbox = build_agent_inbox(q, self._ai_workspaces(),
+                                          client_filter=str(body.get("client") or ""))
+                return self._send_json({"success": True, "mode": ai_mode_label(),
+                                        "brief": morning_brief(q, inbox),
+                                        "pending_decisions": inbox["pending_count"],
+                                        "clients": self._client_master()})
+            if path == "/api/ai/engine-test":
+                import llm_intent as _llm
+                return self._send_json(_llm.test_connection(gemini_consent=bool(body.get("gemini_consent"))))
+            if path == "/api/ai/cancel":
+                rid = str(body.get("request_id") or "")[:80]
+                with _AI_CANCEL_LOCK:
+                    ev = _AI_CANCEL_EVENTS.get(rid)
+                if ev is not None:
+                    ev.set()
+                return self._send_json({"success": True, "cancelled": ev is not None,
+                                        "message": "Cancel signalled server-side — the provider "
+                                                   "call is abandoned and its result discarded."
+                                                   if ev is not None else
+                                                   "No in-flight AI request with that id."})
+            if path == "/api/ai/copilot":
+                q = phase2_queue()
+                rid = str(body.get("request_id") or "")
+                try:
+                    ans = copilot_answer(str(body.get("query") or ""), q, self._ai_workspaces(),
+                                         client_filter=str(body.get("client") or ""),
+                                         learned=load_ai_state().get("learned", []),
+                                         gemini_consent=bool(body.get("gemini_consent")),
+                                         cancel_event=_ai_cancel_event(rid))
+                finally:
+                    _ai_cancel_done(rid)
+                return self._send_json({"success": True, **ans})
+            if path == "/api/ai/entry":
+                rid = str(body.get("request_id") or "")
+                try:
+                    parsed = parse_nl_entry(str(body.get("text") or ""),
+                                            client=str(body.get("client") or ""),
+                                            learned=load_ai_state().get("learned", []),
+                                            gemini_consent=bool(body.get("gemini_consent")),
+                                            cancel_event=_ai_cancel_event(rid))
+                finally:
+                    _ai_cancel_done(rid)
+                prop = add_extract_proposal(parsed, str(body.get("text") or ""),
+                                            client=str(body.get("client") or ""))
+                return self._send_json({"success": bool(parsed.get("ok")),
+                                        "extract_proposal_id": prop["id"] if prop else None,
+                                        **parsed},
+                                       status=200 if parsed.get("ok") else 400)
+            if path == "/api/ai/learn":
+                return self._send_json({"success": True, **learn_rule(
+                    str(body.get("pattern") or ""), str(body.get("ledger") or ""))})
+            if path == "/api/ai/unlearn":
+                return self._send_json({"success": True, **unlearn_rule(str(body.get("pattern") or ""))})
+            if path == "/api/ai/reset-decisions":
+                reset_decisions()
+                return self._send_json({"success": True, "reset": True,
+                                        "message": "Demo decisions cleared — proposals are back to pending."})
+            if path == "/api/ai/decide-bulk":
+                ids = [str(x) for x in (body.get("ids") or [])][:50]
+                decision = str(body.get("decision") or "approved")
+                # Server-side guard: bulk can never approve chase/send-type,
+                # low-confidence, large or assumption-heavy proposals.
+                inbox = build_agent_inbox(phase2_queue(), self._ai_workspaces())
+                eligible = {a["id"] for a in inbox["actions"]
+                            if a.get("bulk_eligible") and a.get("status") == "pending"}
+                allowed = [aid for aid in ids if aid in eligible]
+                skipped = [aid for aid in ids if aid not in eligible]
+                for aid in allowed:
+                    decide_action(aid, decision)
+                msg = f"{len(allowed)} proposal{'s' if len(allowed) != 1 else ''} {decision} and logged. Nothing was sent."
+                if skipped:
+                    msg += f" {len(skipped)} skipped — bulk excludes chases, large amounts and assumption-heavy drafts; review those individually."
+                return self._send_json({"success": True, "decided": len(allowed),
+                                        "skipped": len(skipped), "decision": decision,
+                                        "message": msg})
+            if path == "/api/ai/inbox":
+                q = phase2_queue()
+                inbox = build_agent_inbox(q, self._ai_workspaces(),
+                                          client_filter=str(body.get("client") or ""))
+                return self._send_json({"success": True, **inbox,
+                                        "brief": morning_brief(q, inbox),
+                                        "followups": q.get("followups", []),
+                                        "imports": q.get("imports", [])})
+            if path == "/api/ai/decide":
+                result = decide_action(str(body.get("id") or ""), str(body.get("decision") or ""),
+                                       edited_draft=str(body.get("edited_draft") or ""),
+                                       learn_pattern=str(body.get("learn_pattern") or ""),
+                                       learn_ledger=str(body.get("learn_ledger") or ""))
+                return self._send_json({"success": True, **result})
+            return self._send_error("Unknown AI endpoint", status=404)
+        except ValueError as exc:
+            return self._send_error(str(exc))
 
     def _serve_file(self, filepath: Path, content_type: str):
         if not filepath.is_file():
@@ -1481,7 +1667,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         # Pre-check connectivity
         if not client.is_connected(timeout=2):
             if not _use_in_process_mock:
-                err_msg = f"Tally XML Gateway unreachable at {client.endpoint}. Please open Tally Prime and enable XML Server on port 9000."
+                err_msg = ("TallyPrime is not reachable, so nothing was posted. Open TallyPrime with your company, "
+                       "then in Tally go to F1 (Help) > Settings > Connectivity and set 'TallyPrime acts as' to Server "
+                       "on port 9000. Then use 'Test connection' in TallyBridge and retry — your vouchers are still here.")
                 src, hint = _classify_push_error(err_msg)
                 return self._send_json(
                     {"success": False, "error": err_msg, "error_source": src, "error_hint": hint},
