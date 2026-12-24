@@ -1442,7 +1442,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 if entry.get("needs_review"):
                     needs_review_count += 1
                 # Ensure entry has parent group suggestion
-                if "parent_group" not in entry:
+                if not (entry.get("parent_group") or "").strip():
                     entry["parent_group"] = infer_parent_group(
                         entry.get("ledger", ""), v.get("voucher_type", "Journal")
                     )
@@ -1700,28 +1700,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         company_year = company_info.get("year")
 
-        # Step A: Provision masters if enabled
-        registered_masters = []
-        if auto_create:
-            for v in vouchers:
-                p_ledger = v.get("matched_party_ledger") or v.get("party_ledger", "")
-                if p_ledger and p_ledger not in active_masters:
-                    parent = infer_parent_group(p_ledger, v.get("voucher_type", "Journal"), is_party=True)
-                    c_res = client.create_ledger(p_ledger, parent_group=parent)
-                    if c_res.get("status") == "SUCCESS":
-                        active_masters.add(p_ledger)
-                        registered_masters.append({"name": p_ledger, "parent": parent})
-
-                for entry in v.get("entries", []):
-                    e_ledger = (entry.get("ledger") or "").strip()
-                    if e_ledger and e_ledger not in active_masters:
-                        parent = entry.get("parent_group") or infer_parent_group(e_ledger, v.get("voucher_type", "Journal"), is_party=False)
-                        c_res = client.create_ledger(e_ledger, parent_group=parent)
-                        if c_res.get("status") == "SUCCESS":
-                            active_masters.add(e_ledger)
-                            registered_masters.append({"name": e_ledger, "parent": parent})
-
-        # Step B: Push vouchers
+        # Push vouchers one by one: validate first, only create missing ledgers just-in-time,
+        # and roll back any newly created ledger that is not used by any succeeded voucher.
+        active_masters_low = {m.lower().strip() for m in active_masters}
+        created_in_batch: Dict[str, Dict[str, str]] = {}
+        used_by_succeeded: set = set()
         results = []
         success_count = 0
         failure_count = 0
@@ -1735,7 +1718,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
             ref_no = v.get("reference") or f"TXN-{idx:04d}"
 
-            entry_ledger_names = [(e.get("ledger") or "").strip() for e in v.get("entries", []) if (e.get("ledger") or "").strip()]
+            entries_raw = v.get("entries", [])
+            entry_ledger_names = [(e.get("ledger") or "").strip() for e in entries_raw if (e.get("ledger") or "").strip()]
             p_ledger = (v.get("matched_party_ledger") or v.get("party_ledger") or "").strip()
             if not p_ledger or p_ledger not in entry_ledger_names:
                 non_bank = [
@@ -1744,7 +1728,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 ]
                 p_ledger = non_bank[0] if non_bank else (entry_ledger_names[0] if entry_ledger_names else "")
 
-            entries_raw = v.get("entries", [])
+            # Pre-validate BEFORE creating any ledgers in Tally
             if not entries_raw or any(not (e.get("ledger") or "").strip() for e in entries_raw):
                 failure_count += 1
                 msg = "Missing ledger name on one or more entry lines."
@@ -1783,6 +1767,21 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 })
                 continue
 
+            # Just-in-time master creation for this validated voucher only
+            if auto_create:
+                for entry in entries_raw:
+                    e_ledger = (entry.get("ledger") or "").strip()
+                    e_low = e_ledger.lower()
+                    if e_ledger and e_low not in active_masters_low:
+                        parent = (entry.get("parent_group") or "").strip() or infer_parent_group(
+                            e_ledger, v.get("voucher_type", "Journal"), is_party=False
+                        )
+                        c_res = client.create_ledger(e_ledger, parent_group=parent)
+                        if c_res.get("status") == "SUCCESS":
+                            active_masters.add(e_ledger)
+                            active_masters_low.add(e_low)
+                            created_in_batch[e_low] = {"name": e_ledger, "parent": parent}
+
             payload = {
                 "date": v_date,
                 "voucher_type": v.get("voucher_type", "Journal"),
@@ -1803,6 +1802,10 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             err_src, err_hint = ("", "") if is_ok else _classify_push_error(err_msg)
             if is_ok:
                 success_count += 1
+                for e in entries_raw:
+                    l_low = (e.get("ledger") or "").strip().lower()
+                    if l_low:
+                        used_by_succeeded.add(l_low)
             else:
                 failure_count += 1
 
@@ -1819,6 +1822,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "error_hint": err_hint,
                 "is_optional": push_as_optional,
             })
+
+        # Roll back any newly created ledgers that were not used by any succeeded voucher
+        registered_masters = []
+        for l_low, meta in created_in_batch.items():
+            if l_low in used_by_succeeded:
+                registered_masters.append(meta)
+            else:
+                client.delete_ledger(meta["name"])
+                active_masters_low.discard(l_low)
 
         return self._send_json({
             "success": failure_count == 0,
@@ -1917,7 +1929,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             for entry in v.get("entries", []):
                 if entry.get("needs_review"):
                     needs_review_count += 1
-                if "parent_group" not in entry:
+                if not (entry.get("parent_group") or "").strip():
                     entry["parent_group"] = infer_parent_group(entry.get("ledger", ""), v.get("voucher_type", "Journal"))
             total_dr += v_dr
             total_cr += v_cr

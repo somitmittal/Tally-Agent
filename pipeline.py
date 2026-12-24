@@ -161,7 +161,7 @@ def infer_parent_group(
     # Duties & Taxes
     if any(
         k in name_lower
-        for k in ["cgst", "sgst", "igst", "tax", "vat", "gst", "tds", "duty", "cess"]
+        for k in ["cgst", "sgst", "igst", "tax", "vat", "gst", "tds", "tcs", "duty", "duties", "cess", "rcm", "excise", "customs"]
     ):
         return "Duties & Taxes"
 

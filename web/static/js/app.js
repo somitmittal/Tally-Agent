@@ -1623,7 +1623,7 @@
     // Closest match from known masters (only for non-file-account counterparty lines)
     const closest = isFileAccount ? null : getClosestExistingMaster(rawName, state.knownMasters);
 
-    // Tally Groups
+    // Tally Groups (exact Tally Prime built-in group names)
     const tallyGroups = [
       'Sundry Debtors',
       'Sundry Creditors',
@@ -1632,28 +1632,38 @@
       'Indirect Incomes',
       'Direct Incomes',
       'Bank Accounts',
-      'Cash-in-hand',
+      'Cash-in-Hand',
       'Current Assets',
       'Current Liabilities',
       'Duties & Taxes',
+      'Loans (Liability)',
       'Sales Accounts',
-      'Purchase Accounts'
+      'Purchase Accounts',
+      'Fixed Assets',
+      'Capital Account',
+      'Investments',
+      'Suspense A/c'
     ];
-    const currentGroup = entry.parent_group || (isDr ? 'Indirect Expenses' : 'Indirect Incomes');
+    const currentGroup = (entry.parent_group || '').trim() || (isDr ? 'Indirect Expenses' : 'Indirect Incomes');
+    const matchedGroupOption = tallyGroups.find(g => g.toLowerCase() === currentGroup.toLowerCase());
+    if (!matchedGroupOption && currentGroup) {
+      tallyGroups.push(currentGroup);
+    }
+    const selectedGroup = matchedGroupOption || currentGroup;
 
     // Group column display
     let groupColHtml = '';
     if (isFileAccount) {
-      groupColHtml = `<span class="parent-group-pill" title="File-level Bank / Primary Account Group">${currentGroup}</span>`;
+      groupColHtml = `<span class="parent-group-pill" title="File-level Bank / Primary Account Group">${selectedGroup}</span>`;
     } else if (isNew) {
-      const opts = tallyGroups.map(g => `<option value="${g}" ${g === currentGroup ? 'selected' : ''}>${g}</option>`).join('');
+      const opts = tallyGroups.map(g => `<option value="${g}" ${g === selectedGroup ? 'selected' : ''}>${g}</option>`).join('');
       groupColHtml = `
         <select class="parent-group-select" data-e-group="${eIdx}" title="Select Tally Group for this new ledger">
           ${opts}
         </select>
       `;
     } else {
-      groupColHtml = `<span class="parent-group-pill" title="Existing Tally Master Group">${currentGroup}</span>`;
+      groupColHtml = `<span class="parent-group-pill" title="Existing Tally Master Group">${selectedGroup}</span>`;
     }
 
     // Ledger column sub-bar
@@ -1918,7 +1928,7 @@
       v.entries.push({
         ledger: 'Cash',
         amount: 0.0,
-        parent_group: 'Cash-in-hand',
+        parent_group: 'Cash-in-Hand',
         create_as_new: false,
       });
       recalculateVouchers();

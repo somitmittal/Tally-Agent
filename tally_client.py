@@ -280,6 +280,45 @@ class TallyClient:
         err_msg = "; ".join(all_errs) if all_errs else "Failed to create ledger."
         return {"status": "FAILED", "message": err_msg.strip()}
 
+    def delete_ledger(self, ledger_name: str) -> Dict[str, str]:
+        """Deletes a ledger from Tally (used to roll back newly created orphan ledgers on voucher failure)."""
+        company_tag = (
+            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            if self.company
+            else ""
+        )
+        clean_name = html.escape(ledger_name)
+        request_xml = f"""<ENVELOPE>
+    <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
+    <BODY>
+        <IMPORTDATA>
+            <REQUESTDESC>
+                <REPORTNAME>All Masters</REPORTNAME>
+                <STATICVARIABLES>{company_tag}</STATICVARIABLES>
+            </REQUESTDESC>
+            <REQUESTDATA>
+                <TALLYMESSAGE xmlns:UDF="TallyUDF">
+                    <LEDGER NAME="{clean_name}" ACTION="Delete">
+                        <NAME>{clean_name}</NAME>
+                    </LEDGER>
+                </TALLYMESSAGE>
+            </REQUESTDATA>
+        </IMPORTDATA>
+    </BODY>
+</ENVELOPE>"""
+        try:
+            resp_xml = self.send_request(request_xml, timeout=15)
+            clean_resp = sanitize_tally_xml(resp_xml)
+            root = ET.fromstring(clean_resp)
+            deleted = int(root.findtext(".//DELETED", default="0") or 0)
+            errors = int(root.findtext(".//ERRORS", default="0") or 0)
+            if errors == 0 and deleted > 0:
+                return {"status": "SUCCESS", "message": f"Deleted ledger '{ledger_name}'"}
+            line_err = root.findtext(".//LINEERROR", default="").strip()
+            return {"status": "FAILED", "message": line_err or f"Could not delete ledger '{ledger_name}'"}
+        except Exception as e:
+            return {"status": "FAILED", "message": f"Tally delete ledger failed: {e}"}
+
     def post_voucher(
         self, voucher_data: Dict, is_optional: bool = True
     ) -> Dict[str, str]:
