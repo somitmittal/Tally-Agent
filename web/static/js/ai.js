@@ -238,6 +238,7 @@
     if (btn) btn.addEventListener('click', openCopilot);
     const bd = $('copilotBackdrop');
     if (bd) bd.addEventListener('click', (e) => { if (e.target === bd) closeCopilot(); });
+    const closeBtn = $('btnCopilotClose'); if (closeBtn) closeBtn.addEventListener('click', closeCopilot);
     const inp = $('copilotInput');
     if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') askCopilot(inp.value); });
     document.addEventListener('keydown', (e) => {

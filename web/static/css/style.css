@@ -5320,3 +5320,407 @@ button.ai-engine-pill:hover{border-color:var(--accent,#6d5cff);color:var(--text)
   .tb-nav-details{flex:0 1 auto}
   .tb-nav-summary{white-space:nowrap}
 }
+
+/* ===== Responsive topbar fix (2026-12-24) =====
+   Root cause: .nav-right content had a fixed ~1146px min-content width
+   (demo badge + client switch + 258px-min Tally card + engine pill +
+   Ask AI + theme + profile name/email) with no shrink/wrap above 900px,
+   so overflow-x:clip silently cut the profile off the right edge even
+   at 1440px; at <=900px it sat last in a nowrap horizontal-scroll strip.
+   Profile now lives outside .nav-right so it can pin top-right, and
+   every topbar item shrinks or collapses labels by breakpoint. */
+.top-nav{flex-wrap:nowrap;min-width:0;max-width:100vw}
+.nav-left{flex:0 1 auto;min-width:0}
+.nav-center{min-width:0}
+.nav-right{flex:1 1 auto;min-width:0;justify-content:flex-end;flex-wrap:nowrap;gap:10px}
+.nav-right>*{min-width:0}
+.tb-demo-badge{flex:0 0 auto}
+.tb-client-switch{flex:0 1 auto}
+.tb-client-switch select{max-width:170px;min-width:0;width:100%}
+.tally-status-card{flex:0 1 auto;min-width:0}
+.tally-status-card .status-info{min-width:0}
+.tally-status-card .status-name,.tally-status-card .company-name{display:block;overflow:hidden;text-overflow:ellipsis}
+.ai-engine-pill{flex:0 1 auto;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.ai-cmdk-btn{flex:0 0 auto}
+.btn-theme-toggle{flex:0 0 auto}
+.user-menu-wrap{flex:0 0 auto}
+.user-profile-pill{display:flex;align-items:center;gap:8px;max-width:230px;min-height:44px;padding:5px 10px 5px 6px}
+.user-avatar,.user-avatar-fallback{flex:0 0 auto}
+.user-meta{min-width:0;display:flex;flex-direction:column;text-align:left;line-height:1.25}
+.user-name,.user-email{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-dropdown{width:min(260px,calc(100vw - 24px))}
+.user-dropdown-email{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* page never widens: grids/cards shrink, tables scroll inside their wrap */
+img,svg,video{max-width:100%}
+.tb-two-col>*,.tb-hero>*,.tb-kpi-grid>*,.tb-quick-grid>*,.ai-agent-grid>*,.tb-card{min-width:0}
+.tb-table-wrap,.results-table-wrap{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.main-content{min-width:0}
+@media (max-width:1500px){
+  .user-email{display:none}
+  .tb-client-switch select{max-width:150px}
+}
+@media (max-width:1380px){
+  .brand-subtitle{display:none}
+  .btn-theme-toggle #themeToggleText{display:none}
+  .tally-status-card .company-name{display:none}
+  .top-nav{gap:10px;padding:10px 16px}
+}
+@media (max-width:1240px){
+  .tb-client-switch>span{display:none}
+  .tb-client-switch select{max-width:132px}
+  .tally-setup-cta{display:none}
+  .ai-engine-pill{max-width:112px}
+}
+@media (max-width:1120px){
+  #aiEnginePill{display:none} /* setup stays reachable in Create entries */
+  .user-name{display:none}
+  .user-meta{display:none}
+  .user-profile-pill{padding:5px 8px}
+}
+@media (max-width:1024px){
+  .tb-demo-badge{display:none}
+  .tally-status-card .status-name{max-width:118px}
+  .ai-cmdk-btn kbd{display:none}
+}
+@media (max-width:900px){
+  /* Row 1: brand left, profile pinned top-right. Row 2: controls wrap. */
+  .top-nav{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  .nav-left{order:1;flex:1 1 auto}
+  .user-menu-wrap{order:2;margin-left:auto}
+  .nav-center{display:none}
+  .nav-right{order:3;flex:1 1 100%;width:100%;flex-wrap:wrap;justify-content:flex-start;overflow:visible;gap:8px}
+  .nav-right>*{flex:0 1 auto}
+  .tb-demo-badge{display:inline-flex}
+  .tb-client-switch{flex:1 1 130px}
+  .tb-client-switch select{max-width:none;min-height:44px;font-size:16px}
+  .tally-status-card{min-height:44px;padding:8px 12px}
+  .tally-status-card .status-info{display:block}
+  .tally-status-card .status-name{max-width:150px}
+  .ai-cmdk-btn{min-height:44px}
+  .btn-theme-toggle{min-width:44px;min-height:44px;justify-content:center}
+  .user-profile-pill{min-width:44px;min-height:44px;justify-content:center}
+  /* iOS Safari auto-zooms focused fields under 16px: that read as
+     "the whole UI is zoomed in" */
+  .main-content input,.main-content select,.main-content textarea,
+  .ai-copilot input,.tb-modal input,.tb-modal select,.tb-modal textarea{font-size:16px}
+}
+@media (max-width:480px){
+  .brand-title{font-size:1rem;white-space:nowrap}
+  .brand-icon{width:36px;height:36px;flex:0 0 auto}
+  .tally-status-card .status-name{max-width:104px}
+  .tb-client-switch{flex:1 1 118px}
+}
+@media (max-width:360px){
+  .ai-cmdk-btn{padding:8px 9px}
+  .tally-status-card{padding:8px 9px}
+  .tally-status-card .status-name{max-width:82px}
+}
+@media (max-width:900px){
+  .nav-left{flex:1 1 0%}
+  .top-nav{position:static} /* tall wrapped bar scrolls away on phones */
+}
+@media (max-width:1280px){
+  .tb-rings{flex-wrap:wrap}
+  button.tb-ring-wrap{flex:1 1 38%}
+}
+@media (max-width:900px){
+  .top-nav{justify-content:flex-start}
+  .user-menu-wrap{margin-left:0}
+}
+@media (max-width:900px){.top-nav{flex-direction:row}}
+@media (max-width:900px){.tb-client-switch{flex:0 1 240px}}
+@media (max-width:480px){.tb-client-switch{flex:1 1 118px}}
+
+/* ===== Critic iteration: compact mobile chrome (2026-12-24) ===== */
+.tb-menu-btn{display:none}
+.tally-short{display:none}
+.ai-cmdk-btn,.ai-engine-pill,.btn-theme-toggle,.tally-status-card{min-height:44px}
+.ai-chip{min-height:40px}
+@media (max-width:900px){
+  .top-nav{position:sticky;top:0;z-index:120;padding:8px 10px;gap:6px}
+  .nav-left{display:flex;align-items:center;gap:8px}
+  .tb-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 auto;border-radius:12px;border:1px solid var(--p-border);background:var(--p-card);color:var(--p-text);cursor:pointer}
+  .nav-right{flex-wrap:nowrap;gap:6px;align-items:center}
+  .tb-demo-badge{padding:3px 7px;font-size:.64rem}
+  .tb-client-switch{flex:1 1 90px;min-width:0}
+  .tb-client-switch select{max-width:none}
+  .tally-status-card{flex:0 0 auto;padding:8px 10px;gap:7px}
+  .tally-status-card .status-info{display:none}
+  .tally-short{display:inline;font-weight:750;font-size:.85rem}
+  .ai-cmdk-btn{padding:8px 10px}
+  /* nav becomes a drawer under the sticky bar, not stacked chrome */
+  .tb-shell{position:relative}
+  .tb-sidebar{display:none}
+  .tb-sidebar.tb-nav-open{display:block;position:fixed;left:0;right:0;top:var(--tb-topbar-h,108px);z-index:110;max-height:calc(100dvh - var(--tb-topbar-h,108px));overflow-y:auto;padding:10px 12px 18px;box-shadow:0 24px 48px rgba(2,6,23,.35)}
+  .tb-sidebar .tb-nav-list{flex-direction:column;flex-wrap:nowrap;overflow:visible;gap:4px}
+  .tb-sidebar .tb-nav-item{width:100%;min-height:48px;padding:10px 12px;border-radius:12px;justify-content:flex-start}
+  .tb-sidebar .tb-nav-ic{display:inline-flex}
+  .tb-sidebar .tb-nav-details{display:block;width:100%}
+  .tb-sidebar .tb-nav-summary{min-height:44px;align-items:center}
+  .toast-container{bottom:16px}
+}
+@media (max-width:480px){
+  .ai-cmdk-btn{font-size:.85rem}
+  .tb-toolbar .tb-field{flex:1 1 160px}
+}
+@media (min-width:561px) and (max-width:900px){
+  .tb-rings{flex-wrap:nowrap}
+  button.tb-ring-wrap{flex:1 1 0}
+  .tb-hero .tb-ring{--size:72px}
+}
+@media (min-width:901px) and (max-width:1280px){
+  .tb-hero .tb-ring{--size:68px}
+}
+
+/* ===== Critic round-2 iteration (2026-12-24) ===== */
+.btn-theme-toggle{min-width:44px;justify-content:center}
+.btn-secondary,.btn-primary-commit,.btn-primary{min-height:44px}
+.tb-tab{min-height:44px}
+.tb-toolbar select,.tb-toolbar input{min-height:44px}
+.ai-chip{min-height:44px;padding:10px 14px}
+.toast-close,.tb-banner-close{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.ai-copilot-close{display:none}
+.tb-nav-scrim{display:none}
+@media (max-width:900px){
+  /* client identity first: selector gets the space, icons shrink */
+  .tb-demo-badge{display:none} /* demo identity stays in profile + auth note */
+  .tb-client-switch{flex:1 1 auto;max-width:280px}
+  .tb-client-switch select{font-size:14px}
+  .tally-short{display:none}
+  .tally-status-card{width:44px;justify-content:center;padding:8px 0}
+  .ai-cmdk-btn{width:44px;justify-content:center;padding:8px 0;font-size:0}
+  .ai-cmdk-btn span{font-size:1rem}
+  .tb-sidebar.tb-nav-open{right:auto;width:min(340px,88vw)}
+  .tb-nav-scrim{display:block;position:fixed;inset:0;top:var(--tb-topbar-h,108px);z-index:105;background:rgba(2,6,23,.45)}
+  .tb-nav-scrim.hidden{display:none}
+  .ai-copilot-head kbd{display:none}
+  .ai-copilot-close{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 auto;border-radius:12px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-main);font-size:1.3rem;cursor:pointer}
+  .tb-tabs{mask-image:linear-gradient(90deg,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .tb-hero{padding:20px 18px}
+  .tb-ring-sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
+@media (max-width:480px){.tb-client-switch{max-width:none}}
+@media (max-height:500px) and (min-width:701px) and (max-width:900px){
+  /* landscape phones: one-row chrome */
+  .top-nav{flex-wrap:nowrap}
+  .nav-right{order:2;flex:1 1 auto;width:auto}
+  .user-menu-wrap{order:3}
+  .brand-title{font-size:.95rem;white-space:nowrap}
+  .tb-sidebar.tb-nav-open{top:60px;max-height:calc(100dvh - 60px)}
+  .tb-nav-scrim{top:60px}
+}
+@media (max-width:480px){.tb-client-switch select{font-size:13px;padding-left:8px;padding-right:4px}}
+
+/* ===== Critic round-3 iteration (2026-12-24) ===== */
+.tb-btn-sm{min-height:44px!important}
+.tb-checklist li a,.tb-checklist li button{display:inline-flex;align-items:center;min-height:44px}
+.ai-copilot-close{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 auto;border-radius:12px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-main);font-size:1.3rem;cursor:pointer}
+.toast{pointer-events:none}
+.toast-close{pointer-events:auto}
+.tb-client-switch select{max-width:220px}
+@media (max-width:1500px){.tb-client-switch select{max-width:205px}.tally-status-card{max-width:235px}}
+@media (max-width:1380px){.tb-client-switch select{max-width:195px}}
+@media (max-width:1240px){.tb-client-switch select{max-width:185px}.ai-engine-pill{max-width:96px}}
+@media (max-width:1120px){.tb-client-switch select{max-width:200px}}
+@media (max-width:900px){
+  .tb-nav-scrim{touch-action:none;overscroll-behavior:contain}
+  .tb-sidebar.tb-nav-open{height:calc(100dvh - var(--tb-topbar-h,108px));max-height:none;overscroll-behavior:contain}
+  .tb-client-switch select{max-width:280px}
+  .top-nav{padding:8px}
+  .nav-right{gap:4px}
+  /* compact hero: rings/brief peek above the fold */
+  .tb-hero{padding:16px;gap:14px}
+  .tb-hero h1{font-size:1.55rem}
+  .tb-hero-amount{font-size:1.9rem}
+  .tb-hero-sub{display:none}
+  .tb-hero-actions .btn-primary-commit,.tb-hero-actions .btn-secondary{min-height:44px}
+  .tb-hero-side{padding:10px}
+  .tb-hero .tb-ring{--size:62px}
+  .tb-ring-sub{-webkit-line-clamp:3;font-size:.58rem}
+  /* money queue as cards: counterparty + amount + action together */
+  .tb-money-table{min-width:0!important;width:100%}
+  .tb-money-table thead{display:none}
+  .tb-money-table tbody{display:flex;flex-direction:column;gap:10px}
+  .tb-money-table tr.tb-queue-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px;border:1px solid var(--p-border);border-radius:14px;background:var(--p-card)}
+  .tb-money-table td{display:block;border:none!important;padding:2px 0!important}
+  .tb-money-table td:nth-child(3){order:1}
+  .tb-money-table td:nth-child(4){order:2;text-align:right}
+  .tb-money-table td:nth-child(2){order:3}
+  .tb-money-table td:nth-child(5){order:4;text-align:right}
+  .tb-money-table td:nth-child(1){order:5}
+  .tb-money-table td:nth-child(6){order:6;text-align:right}
+  .tb-money-table td:nth-child(7){order:7;grid-column:1/-1}
+  .tb-money-table td:nth-child(7) .btn-secondary{width:100%}
+  .tb-toolbar .tb-field{flex:1 1 200px}
+  .tb-toolbar select{font-size:14px}
+}
+@media (min-width:701px) and (max-width:900px){
+  /* tablet portrait: one-row chrome like landscape */
+  .top-nav{flex-wrap:nowrap}
+  .nav-right{order:2;flex:1 1 auto;width:auto}
+  .user-menu-wrap{order:3}
+  .tb-sidebar.tb-nav-open{top:60px;height:calc(100dvh - 60px)}
+  .tb-nav-scrim{top:60px}
+}
+@media (max-width:900px){
+  .tb-money-table{display:block}
+  .tb-money-table tbody{display:flex}
+}
+@media (max-width:640px){
+  .tb-hero{grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);align-items:start}
+  .tb-hero h1{font-size:1.28rem}
+  .tb-hero-eyebrow{font-size:.6rem}
+  .tb-hero-amount{font-size:1.55rem}
+  .tb-hero-actions{flex-direction:column;align-items:stretch;gap:8px}
+  .tb-hero-actions .btn-primary-commit,.tb-hero-actions .btn-secondary{padding:10px 12px;font-size:.85rem}
+  .tb-rings{flex-wrap:wrap;gap:8px 2px}
+  button.tb-ring-wrap{flex:1 1 42%}
+  .tb-hero .tb-ring{--size:54px}
+  .tb-ring-sub{display:none}
+  .tb-ring-wrap>span:last-child,.tb-ring-caption{font-size:.68rem;line-height:1.25}
+}
+@media (max-width:400px){
+  .tb-hero{padding:14px;gap:10px}
+  .tb-hero-eyebrow{display:none}
+  .tb-hero h1{font-size:1.12rem}
+  .tb-hero-amount{font-size:1.3rem}
+  .tb-hero-actions{gap:6px}
+  .tb-hero-actions .btn-primary-commit,.tb-hero-actions .btn-secondary{padding:8px;font-size:.78rem}
+  .tb-hero .tb-ring{--size:46px}
+  .tb-ring-label{font-size:.68rem}
+}
+@media (max-width:400px){
+  .tb-hero{grid-template-columns:1fr}
+  .tb-hero-main>p:not(.tb-hero-amount):not(.tb-hero-eyebrow){display:none}
+  .tb-hero h1{font-size:1.35rem}
+  .tb-hero-actions{flex-direction:row;flex-wrap:wrap}
+  .tb-hero-actions .btn-primary-commit{flex:1 1 100%}
+  .tb-hero-actions .btn-secondary{flex:1 1 0}
+  .tb-rings{flex-wrap:nowrap}
+  button.tb-ring-wrap{flex:1 1 0}
+  .tb-hero .tb-ring{--size:52px}
+}
+
+/* ===== Critic round-4 iteration (2026-12-24) ===== */
+.tb-active-client{font-size:.8rem;font-weight:800;letter-spacing:.02em;color:#5EEAD4;margin-bottom:6px;overflow-wrap:anywhere}
+:root[data-theme="light"] .tb-active-client{color:#0F766E}
+.tb-nav-close{display:none}
+.tb-nav-summary{min-height:44px}
+details>summary{min-height:44px;display:flex;align-items:center}
+.tb-skip{min-height:44px}
+.toast-container{pointer-events:none}
+.nav-right>*{flex-shrink:0}
+.tb-client-switch{flex-shrink:1}
+@media (max-width:1600px){.tb-demo-badge{display:none}}
+@media (max-width:1500px){#aiEnginePill{display:none}.tb-client-switch select{max-width:240px}.tally-status-card{max-width:none}}
+@media (max-width:900px){
+  .tb-demo-badge{display:none}
+  .tally-short{display:inline}
+  .tally-status-card{width:auto;padding:8px 10px}
+  .tb-sidebar.tb-nav-open{top:0;height:100dvh;padding-top:56px}
+  .tb-nav-scrim{top:0}
+  .tb-nav-close{display:inline-flex;position:absolute;top:8px;right:10px;width:44px;height:44px;align-items:center;justify-content:center;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:transparent;color:#F8FAFC;font-size:1.4rem;cursor:pointer;z-index:2}
+  .tb-sidebar{position:relative}
+  .tb-sidebar.tb-nav-open{position:fixed}
+}
+@media (min-width:701px) and (max-width:900px){
+  .nav-left{flex:0 0 auto}
+  .brand{white-space:nowrap}
+  .tb-client-switch{max-width:240px}
+  .tb-sidebar.tb-nav-open{top:0;height:100dvh}
+  .tb-nav-scrim{top:0}
+}
+@media (max-width:1200px){
+  .tb-money-table{display:block;min-width:0!important;width:100%}
+  .tb-money-table thead{display:none}
+  .tb-money-table tbody{display:flex;flex-direction:column;gap:10px}
+  .tb-money-table tr.tb-queue-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px;border:1px solid var(--p-border);border-radius:14px;background:var(--p-card)}
+  .tb-money-table td{display:block;border:none!important;padding:2px 0!important}
+  .tb-money-table td:nth-child(3){order:1}
+  .tb-money-table td:nth-child(4){order:2;text-align:right}
+  .tb-money-table td:nth-child(2){order:3}
+  .tb-money-table td:nth-child(5){order:4;text-align:right}
+  .tb-money-table td:nth-child(1){order:5}
+  .tb-money-table td:nth-child(6){order:6;text-align:right}
+  .tb-money-table td:nth-child(7){order:7;grid-column:1/-1}
+  .tb-money-table td:nth-child(7) .btn-secondary{width:100%}
+}
+@media (max-width:640px){
+  .tb-ring-sub{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;font-size:.55rem}
+}
+@media (max-width:400px){
+  .tb-hero{padding:12px;gap:8px}
+  .tb-hero .tb-ring{--size:48px}
+  .tb-hero-side{padding:8px}
+}
+@media (max-width:1600px){
+  .tb-client-switch>span{display:none}
+  .btn-theme-toggle #themeToggleText{display:none}
+}
+
+/* ===== Critic round-5 iteration (2026-12-24) ===== */
+.tb-active-client{color:#5EEAD4!important}
+@media (max-width:400px){
+  .tb-hero-main>p.tb-active-client{display:block!important;font-size:.78rem;margin-bottom:4px}
+  .tb-hero{padding:10px;gap:6px}
+  .tb-hero h1{font-size:1.18rem}
+  .tb-hero-amount{font-size:1.18rem}
+  .tb-hero-actions .btn-primary-commit,.tb-hero-actions .btn-secondary{padding:7px 8px}
+  #btnHomeRefresh{display:none}
+  .tb-hero .tb-ring{--size:44px}
+  .tb-hero-side{padding:6px}
+}
+@media (max-width:900px){
+  .toast-container{left:12px;right:auto;max-width:min(330px,calc(100vw - 24px))}
+  .toast{padding:8px 10px;font-size:.86rem}
+  .tb-ring-sub{font-size:.5rem;letter-spacing:0}
+}
+@media (max-width:1200px){
+  .tb-money-table td{background:transparent!important}
+}
+@media (max-width:400px){.tb-hero{gap:4px}.tb-hero-actions{gap:5px}}
+
+/* ===== Critic round-6 iteration (2026-12-24) ===== */
+.tb-hero-scope{font-size:.72rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:#A9BCD4;margin-top:2px}
+.toast-container{top:76px;bottom:auto;right:12px;left:auto}
+@media (max-width:1600px){.tb-client-switch select{width:240px;max-width:240px}}
+@media (max-width:900px){
+  .toast-container{top:121px;left:12px;right:auto}
+  .tb-client-switch select{width:100%;max-width:280px}
+  .tb-ring-sub{-webkit-line-clamp:2;font-size:.55rem;line-height:1.2;white-space:normal}
+}
+@media (max-width:400px){
+  .tb-hero{padding:8px}
+  .tb-hero .tb-ring{--size:40px}
+  .tb-ring-caption{font-size:.62rem}
+  .tb-hero-actions .btn-primary-commit,.tb-hero-actions .btn-secondary{min-height:40px}
+}
+@media (max-height:500px) and (min-width:701px){
+  .tb-hero{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);padding:14px 18px;gap:14px}
+  .tb-hero h1{font-size:1.3rem}
+  .tb-hero-amount{font-size:1.5rem}
+  .tb-hero-sub{display:none}
+  .tb-hero .tb-ring{--size:54px}
+  .toast-container{top:71px}
+}
+.app-container{transition:padding-top .25s ease}
+body.tb-toast-open .app-container{padding-top:58px}
+@media (max-width:400px){
+  .tb-hero-actions .btn-secondary{display:none}
+  .tb-hero .tb-ring{--size:38px}
+  .tb-ring-caption{font-size:.58rem;line-height:1.15}
+}
+body.tb-toast-open .app-container{padding-top:0}
+.tb-shell{transition:padding-top .25s ease}
+body.tb-toast-open .tb-shell{padding-top:58px}
+@media (max-width:400px){.tb-hero-main>p.tb-hero-scope{display:block}}
+@media (max-width:400px){.tb-hero-main>p.tb-hero-scope{display:block!important}}
+
+/* ===== Critic round-7 iteration (2026-12-24) ===== */
+body.tb-toast-open .tb-shell{padding-top:0}
+@media (max-width:400px){
+  .tb-hero-actions .btn-primary-commit{min-height:44px}
+}
+@media (max-height:500px) and (min-width:701px){
+  #btnHomeRefresh{display:none}
+}

@@ -304,6 +304,8 @@
       if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
       const suiteBar = document.getElementById('suiteNavBar');
       if (suiteBar) suiteBar.classList.remove('hidden');
+      const menuBtn = document.getElementById('btnMobileNav');
+      if (menuBtn) menuBtn.classList.remove('hidden');
       const isDemo = state.user.provider === 'demo';
       const badge = document.getElementById('demoBadge');
       if (badge) badge.classList.toggle('hidden', !isDemo);
@@ -318,6 +320,8 @@
     if (el.userMenuWrap) el.userMenuWrap.classList.add('hidden');
     const suiteBar = document.getElementById('suiteNavBar');
     if (suiteBar) suiteBar.classList.add('hidden');
+    const menuBtn = document.getElementById('btnMobileNav');
+    if (menuBtn) menuBtn.classList.add('hidden');
     ['viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts', 'viewAgentInbox'].forEach(id => {
       const node = document.getElementById(id);
       if (node) node.classList.add('hidden');
@@ -695,6 +699,32 @@
     }
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#userMenuWrap')) closeUserMenu();
+    });
+    // Mobile navigation drawer (hamburger) + Escape closes menus
+    const btnMobileNav = document.getElementById('btnMobileNav');
+    const suiteNavBar = document.getElementById('suiteNavBar');
+    const navScrim = document.getElementById('navScrim');
+    function setMobileNav(open) {
+      if (!suiteNavBar || !btnMobileNav) return;
+      suiteNavBar.classList.toggle('tb-nav-open', open);
+      if (navScrim) navScrim.classList.toggle('hidden', !open);
+      document.body.style.overflow = open ? 'hidden' : '';
+      document.documentElement.style.overflow = open ? 'hidden' : '';
+      btnMobileNav.setAttribute('aria-expanded', String(open));
+      btnMobileNav.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+    }
+    if (btnMobileNav) btnMobileNav.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setMobileNav(!suiteNavBar.classList.contains('tb-nav-open'));
+    });
+    if (navScrim) navScrim.addEventListener('click', () => setMobileNav(false));
+    const btnNavClose = document.getElementById('btnMobileNavClose');
+    if (btnNavClose) btnNavClose.addEventListener('click', () => setMobileNav(false));
+    if (suiteNavBar) suiteNavBar.addEventListener('click', (e) => {
+      if (e.target.closest('.tb-nav-item')) setMobileNav(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeUserMenu(); setMobileNav(false); }
     });
 
     el.btnBackToUpload.addEventListener('click', () => setStep(1));
@@ -2315,11 +2345,12 @@
     toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     toast.innerHTML = `<span class="toast-msg">${escapeHtml(clean)}</span>` +
       '<button type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>';
-    const dismiss = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
+    const dismiss = () => { toast.style.opacity = '0'; document.body.classList.remove('tb-toast-open'); setTimeout(() => toast.remove(), 250); };
     toast.querySelector('.toast-close').addEventListener('click', dismiss);
     el.toastContainer.appendChild(toast);
-    while (el.toastContainer.children.length > 3) el.toastContainer.firstChild.remove();
-    setTimeout(dismiss, type === 'error' ? 9000 : 5000); // every toast expires; close button dismisses sooner
+    document.body.classList.add('tb-toast-open');
+    while (el.toastContainer.children.length > 1) el.toastContainer.firstChild.remove();
+    setTimeout(dismiss, type === 'error' ? 7000 : 3500); // every toast expires; close button dismisses sooner
   }
 
   // ==========================================================================
@@ -6458,8 +6489,22 @@
     if (!sel) return;
     const saved = localStorage.getItem('tb_client') || '';
     if (saved) { const o = document.createElement('option'); o.value = saved; o.textContent = saved; sel.appendChild(o); sel.value = saved; }
+    const echoClient = () => {
+      sel.title = sel.value ? `Active client: ${sel.value}` : 'All clients';
+      const echo = document.getElementById('homeActiveClient');
+      if (echo) {
+        echo.textContent = sel.value ? `Active client · ${sel.value}` : '';
+        echo.classList.toggle('hidden', !sel.value);
+      }
+      const scope = document.getElementById('homeHeroScope');
+      if (scope) scope.classList.toggle('hidden', !sel.value);
+      const title = document.getElementById('homeTitle');
+      if (title) title.textContent = sel.value ? 'Today\u2019s priorities' : 'Today, across your clients';
+    };
+    echoClient();
     sel.addEventListener('change', () => {
       localStorage.setItem('tb_client', sel.value);
+      echoClient();
       // Prefill import client + matching desk selectors where the client exists.
       ['p2Client', 'p2ContactClient'].forEach(id => {
         const n = document.getElementById(id);
@@ -6472,7 +6517,7 @@
       });
       if (window.TBAI) window.TBAI.onClientChange(sel.value);
       if (suiteState.activeSuite === 'stuckmoney') renderStuckQueue();
-      showToast(sel.value ? `Active client: ${sel.value}` : 'Showing all clients', 'info');
+      // No toast on client switch: the persistent active-client echo is the feedback.
     });
   }
 
