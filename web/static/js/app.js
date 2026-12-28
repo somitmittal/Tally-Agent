@@ -1060,14 +1060,64 @@
     el.parsingOverlay.classList.add('hidden');
   }
 
-  async function handleFileUpload(file) {
+  let pendingPasswordSubmit = null;
+
+  function openFilePasswordModal(displayName, errorMsg, onSubmit) {
+    pendingPasswordSubmit = onSubmit || null;
+    const modal = document.getElementById('filePasswordModal');
+    const fnameEl = document.getElementById('pwModalFilename');
+    const errEl = document.getElementById('pwModalError');
+    const inputEl = document.getElementById('pwModalInput');
+    if (!modal || !inputEl) {
+      showToast(errorMsg || 'This file is password-protected. Enter the password under Protected File Password Options.', 'error');
+      return;
+    }
+    if (fnameEl) fnameEl.textContent = displayName || 'This file';
+    if (errEl) {
+      if (errorMsg) {
+        errEl.textContent = errorMsg;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+    }
+    inputEl.value = '';
+    modal.classList.remove('hidden');
+    setTimeout(() => inputEl.focus(), 50);
+  }
+
+  function closeFilePasswordModal() {
+    const modal = document.getElementById('filePasswordModal');
+    if (modal) modal.classList.add('hidden');
+    pendingPasswordSubmit = null;
+  }
+
+  (function bindFilePasswordModal() {
+    const form = document.getElementById('pwModalForm');
+    const cancelBtn = document.getElementById('pwModalCancelBtn');
+    const inputEl = document.getElementById('pwModalInput');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeFilePasswordModal);
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const cb = pendingPasswordSubmit;
+        const pw = inputEl ? inputEl.value.trim() : '';
+        if (!cb || !pw) return;
+        closeFilePasswordModal();
+        cb(pw);
+      });
+    }
+  })();
+
+  async function handleFileUpload(file, passwordOverride) {
     state.currentFilename = file.name;
     showParsingOverlay(file.name);
 
     const reader = new FileReader();
     reader.onload = async function (evt) {
       const b64Data = evt.target.result;
-      const pdfPassword = el.pdfPassword.value.trim() || undefined;
+      const pdfPassword = (passwordOverride !== undefined ? passwordOverride : (el.pdfPassword ? el.pdfPassword.value.trim() : '')) || undefined;
 
       try {
         const res = await fetch('/api/parse', {
@@ -1076,6 +1126,7 @@
           body: JSON.stringify({
             filename: file.name,
             file_data: b64Data,
+            password: pdfPassword,
             pdf_password: pdfPassword,
             ocr_engine: state.ocrEngine, cloud_consent: !!(document.getElementById('cloudConsent')||{}).checked,
           }),
@@ -1086,6 +1137,14 @@
 
         if (json.success) {
           handleParseSuccess(json);
+        } else if (json.error_code === 'PASSWORD_REQUIRED' || json.error_code === 'PASSWORD_INVALID') {
+          openFilePasswordModal(
+            file.name,
+            json.error_code === 'PASSWORD_INVALID'
+              ? (json.error || 'Incorrect password. Please try again.')
+              : '',
+            (enteredPw) => handleFileUpload(file, enteredPw)
+          );
         } else {
           showToast(json.error || 'Failed to parse document.', 'error');
         }
@@ -2885,11 +2944,12 @@
     });
   }
 
-  async function handleBatchUpload(fileList) {
+  async function handleBatchUpload(fileList, filePasswords) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
     if (files.length === 1) return handleFileUpload(files[0]);
 
+    const pwMap = Object.assign({}, filePasswords || {});
     showParsingOverlay(`Batch (${files.length} files)`, state.ocrEngine);
     try {
       const payloadFiles = [];
@@ -2897,13 +2957,15 @@
         const b64 = await readFileAsBase64(f);
         payloadFiles.push({ filename: f.name, file_data: b64 });
       }
-      const pdfPassword = (document.getElementById('pdfPassword') || {}).value || '';
+      const pdfPassword = (el.pdfPassword ? el.pdfPassword.value.trim() : '') || null;
       const resp = await fetch('/api/parse/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           files: payloadFiles,
-          pdf_password: pdfPassword || null,
+          password: pdfPassword,
+          pdf_password: pdfPassword,
+          file_passwords: pwMap,
           ocr_engine: state.ocrEngine, cloud_consent: !!(document.getElementById('cloudConsent')||{}).checked,
         }),
       });
@@ -2911,6 +2973,27 @@
       hideParsingOverlay();
       if (json.success) {
         handleParseSuccess(json);
+        if (Array.isArray(json.locked_files) && json.locked_files.length > 0) {
+          const lf = json.locked_files[0];
+          openFilePasswordModal(
+            lf.filename,
+            lf.error_code === 'PASSWORD_INVALID' ? lf.error : `${lf.filename} is password-protected — unlock to include it in this batch.`,
+            (enteredPw) => {
+              pwMap[lf.filename] = enteredPw;
+              handleBatchUpload(files, pwMap);
+            }
+          );
+        }
+      } else if (json.error_code === 'PASSWORD_REQUIRED' || json.error_code === 'PASSWORD_INVALID') {
+        const lockedName = json.filename || (json.locked_files && json.locked_files[0] && json.locked_files[0].filename) || 'Protected file';
+        openFilePasswordModal(
+          lockedName,
+          json.error_code === 'PASSWORD_INVALID' ? (json.error || 'Incorrect password. Please try again.') : '',
+          (enteredPw) => {
+            pwMap[lockedName] = enteredPw;
+            handleBatchUpload(files, pwMap);
+          }
+        );
       } else {
         showToast(json.error || 'Batch parsing failed.', 'error');
       }

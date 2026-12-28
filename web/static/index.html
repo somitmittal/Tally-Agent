@@ -763,17 +763,37 @@
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
-              <span>PDF Security & Decryption Options</span>
+              <span>Protected File Password Options</span>
             </summary>
             <div class="adv-body">
               <label class="input-label" for="pdfPassword">
-                <span>PDF Password (for password-protected bank statements):</span>
+                <span>Password (for encrypted PDF or Excel statements):</span>
                 <input type="password" id="pdfPassword" placeholder="e.g. DOB or PAN as used by Indian Banks" class="text-input">
               </label>
             </div>
           </details>
         </div>
       </section>
+
+      <!-- ==============================================
+           PROTECTED FILE PASSWORD MODAL
+           ============================================== -->
+      <div class="parsing-overlay hidden" id="filePasswordModal" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle">
+        <div class="parsing-dialog" style="max-width: 420px; text-align: left;">
+          <h3 id="pwModalTitle" style="margin: 0 0 6px; font-size: 18px;">Password Required</h3>
+          <p style="margin: 0 0 12px; font-size: 13px; color: var(--text-muted, #64748b);">
+            <strong id="pwModalFilename">This file</strong> is password-protected. Enter the password to unlock and ingest it.
+          </p>
+          <p id="pwModalError" class="hidden" style="margin: 0 0 10px; font-size: 13px; color: #dc2626; font-weight: 500;"></p>
+          <form id="pwModalForm" autocomplete="off">
+            <input type="password" id="pwModalInput" class="text-input" placeholder="Enter file password (e.g. DOB / PAN)" style="width: 100%; margin-bottom: 14px;" required>
+            <div style="display: flex; gap: 10px; justify-content: flex-end;">
+              <button type="button" id="pwModalCancelBtn" class="btn btn-secondary">Cancel</button>
+              <button type="submit" id="pwModalSubmitBtn" class="btn btn-primary">Unlock &amp; Parse</button>
+            </div>
+          </form>
+        </div>
+      </div>
 
       <!-- ==============================================
            PARSING OVERLAY MODAL
@@ -1706,7 +1726,7 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=10.2"></script>
+  <script src="/static/js/app.js?v=10.4"></script>
   <script src="/static/js/ai.js?v=10.0"></script>
 <div class="ai-copilot-backdrop hidden" id="copilotBackdrop" role="dialog" aria-modal="true" aria-label="Ask TallyBridge">
       <div class="ai-copilot">

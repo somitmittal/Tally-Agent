@@ -443,13 +443,19 @@ def vouchers_to_purchase_register(vouchers: List[Dict[str, Any]]) -> List[Dict[s
     return items
 
 
-def _read_tabular_df(file_path: Path) -> pd.DataFrame:
+def _read_tabular_df(file_path: Path, password: Optional[str] = None) -> pd.DataFrame:
     ext = file_path.suffix.lower()
     if ext == ".csv":
         return pd.read_csv(file_path).fillna("")
     if ext == ".tsv":
         return pd.read_csv(file_path, sep="\t").fillna("")
-    return pd.read_excel(file_path).fillna("")
+    from ai_parser import UniversalAIParser
+    df_raw = UniversalAIParser._read_excel_decrypted(file_path, password=password)
+    if df_raw.empty:
+        return df_raw
+    df = df_raw.iloc[1:].copy()
+    df.columns = [str(c).strip() for c in df_raw.iloc[0].values]
+    return df.fillna("")
 
 
 def _pick_col(row_lower: Dict[str, Any], candidates: Tuple[str, ...]) -> Any:

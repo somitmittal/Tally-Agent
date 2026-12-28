@@ -77,6 +77,22 @@ except ImportError:
     HAS_PYPDF = False
 
 try:
+    import msoffcrypto
+    HAS_MSOFFCRYPTO = True
+except ImportError:
+    HAS_MSOFFCRYPTO = False
+
+
+class FilePasswordRequiredError(PermissionError):
+    """Raised when an uploaded PDF/Excel/Office file is encrypted and no password was provided."""
+    error_code = "PASSWORD_REQUIRED"
+
+
+class InvalidFilePasswordError(PermissionError):
+    """Raised when the provided password cannot decrypt an uploaded PDF/Excel/Office file."""
+    error_code = "PASSWORD_INVALID"
+
+try:
     from rapidocr_onnxruntime import RapidOCR
     HAS_RAPIDOCR = True
 except ImportError:
@@ -227,7 +243,112 @@ class UniversalAIParser:
     def _encode_image(image_bytes: bytes) -> str:
         return base64.b64encode(image_bytes).decode("utf-8")
 
-    def _extract_from_tabular(self, file_path: Path, ext: str) -> str:
+    @staticmethod
+    def _read_excel_decrypted(file_path: Path, password: Optional[str] = None) -> pd.DataFrame:
+        """Reads .xlsx/.xls into a DataFrame, decrypting password-protected Office files via msoffcrypto."""
+        if HAS_MSOFFCRYPTO:
+            with open(file_path, "rb") as f:
+                try:
+                    office_file = msoffcrypto.OfficeFile(f)
+                    is_enc = office_file.is_encrypted()
+                except Exception:
+                    office_file = None
+                    is_enc = False
+                if is_enc and office_file is not None:
+                    if not password:
+                        raise FilePasswordRequiredError(
+                            f"'{file_path.name}' is password-protected. Please enter the password to unlock it."
+                        )
+                    decrypted = BytesIO()
+                    try:
+                        office_file.load_key(password=password)
+                        office_file.decrypt(decrypted)
+                    except Exception:
+                        raise InvalidFilePasswordError(
+                            f"Incorrect password for '{file_path.name}'. Please check and try again."
+                        )
+                    decrypted.seek(0)
+                    return pd.read_excel(decrypted, sheet_name=0, header=None)
+        try:
+            return pd.read_excel(file_path, sheet_name=0, header=None)
+        except Exception as exc:
+            msg = str(exc).lower()
+            is_ole2 = False
+            try:
+                with open(file_path, "rb") as _hf:
+                    is_ole2 = _hf.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            except Exception:
+                pass
+            if (
+                "encrypted" in msg
+                or "password" in msg
+                or (file_path.suffix.lower() == ".xlsx" and (is_ole2 or "not a zip file" in msg or "badzipfile" in msg))
+            ):
+                if not password:
+                    raise FilePasswordRequiredError(
+                        f"'{file_path.name}' is password-protected. Please enter the password to unlock it."
+                    )
+                raise InvalidFilePasswordError(
+                    f"Incorrect password for '{file_path.name}'. Please check and try again."
+                )
+            raise
+
+    @staticmethod
+    def _open_pdf_fitz(file_path: Path, password: Optional[str] = None):
+        doc = fitz.open(file_path)
+        if doc.is_encrypted:
+            is_unlocked = False
+            try:
+                if doc.authenticate("") > 0:
+                    is_unlocked = True
+            except Exception:
+                pass
+            if not is_unlocked and password:
+                try:
+                    if doc.authenticate(password) > 0:
+                        is_unlocked = True
+                except Exception:
+                    pass
+            if not is_unlocked:
+                doc.close()
+                if password:
+                    raise InvalidFilePasswordError(
+                        f"Incorrect password for '{file_path.name}'. Please check and try again."
+                    )
+                raise FilePasswordRequiredError(
+                    f"'{file_path.name}' is password-protected. Please enter the password to unlock it."
+                )
+        return doc
+
+    @staticmethod
+    def _open_pdf_pypdf(file_path: Path, password: Optional[str] = None):
+        reader = pypdf.PdfReader(str(file_path))
+        if reader.is_encrypted:
+            is_unlocked = False
+            try:
+                if reader.decrypt("") != 0:
+                    is_unlocked = True
+            except Exception:
+                pass
+            if not is_unlocked and password:
+                try:
+                    if reader.decrypt(password) != 0:
+                        is_unlocked = True
+                except Exception:
+                    pass
+            if not is_unlocked:
+                if password:
+                    raise InvalidFilePasswordError(
+                        f"Incorrect password for '{file_path.name}'. Please check and try again."
+                    )
+                raise FilePasswordRequiredError(
+                    f"'{file_path.name}' is password-protected. Please enter the password to unlock it."
+                )
+        return reader
+
+    def _extract_from_tabular(
+        self, file_path: Path, ext: str, password: Optional[str] = None
+    ) -> str:
         """
         Extracts structured transactions from Excel, CSV, and TSV bank statements.
         Intelligently identifies the transaction table header row, bypassing bank metadata
@@ -268,7 +389,7 @@ class UniversalAIParser:
             return df.to_json(orient="records", date_format="iso")
 
         elif ext in [".xlsx", ".xls"]:
-            df_raw = pd.read_excel(file_path, sheet_name=0, header=None)
+            df_raw = self._read_excel_decrypted(file_path, password=password)
             header_idx = None
             for i, row in df_raw.iloc[:45].iterrows():
                 row_str = " ".join(str(val).lower() for val in row.values)
@@ -305,25 +426,7 @@ class UniversalAIParser:
         full_text = ""
         rendered_images = []
         if HAS_FITZ:
-            doc = fitz.open(file_path)
-            if doc.is_encrypted:
-                is_unlocked = False
-                try:
-                    # Many PDFs use standard encryption for document permissions without a user password
-                    if doc.authenticate("") > 0:
-                        is_unlocked = True
-                except Exception:
-                    pass
-                if not is_unlocked and password:
-                    try:
-                        if doc.authenticate(password) > 0:
-                            is_unlocked = True
-                    except Exception:
-                        pass
-                if not is_unlocked:
-                    raise PermissionError(
-                        f"PDF '{file_path.name}' is password-protected. Provide --pdf-password to decrypt."
-                    )
+            doc = self._open_pdf_fitz(file_path, password=password)
             for i in range(min(len(doc), max_pages)):
                 text = doc[i].get_text().strip()
                 if text:
@@ -333,27 +436,7 @@ class UniversalAIParser:
                     rendered_images.append(pix.tobytes("png"))
             doc.close()
         elif HAS_PYPDF:
-            reader = pypdf.PdfReader(str(file_path))
-            if reader.is_encrypted:
-                is_unlocked = False
-                try:
-                    # Attempt empty password decryption first (standard for PDFs with permission restrictions)
-                    res = reader.decrypt("")
-                    if res != 0:
-                        is_unlocked = True
-                except Exception:
-                    pass
-                if not is_unlocked and password:
-                    try:
-                        res = reader.decrypt(password)
-                        if res != 0:
-                            is_unlocked = True
-                    except Exception:
-                        pass
-                if not is_unlocked:
-                    raise PermissionError(
-                        f"PDF '{file_path.name}' is password-protected. Provide --pdf-password to decrypt."
-                    )
+            reader = self._open_pdf_pypdf(file_path, password=password)
             for i in range(min(len(reader.pages), max_pages)):
                 t = reader.pages[i].extract_text()
                 if t:
@@ -412,7 +495,7 @@ class UniversalAIParser:
                     return self._fallback_parse_image_baidu_ocr(path) or []
                 return []
             if ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
-                return self._fallback_parse_tabular(path, ext) or []
+                return self._fallback_parse_tabular(path, ext, password=pdf_password) or []
             if ext == ".pdf":
                 return self._fallback_parse_pdf_text(
                     path, max_pages=max_pdf_pages, password=pdf_password) or []
@@ -477,7 +560,7 @@ class UniversalAIParser:
 
         if ext in [".xlsx", ".xls", ".csv", ".tsv"]:
             self.last_processing = 'Cloud'
-            raw_data = self._extract_from_tabular(path, ext)
+            raw_data = self._extract_from_tabular(path, ext, password=pdf_password)
             content_payload.append({"type": "text", "text": f"Tabular data to extract:\n{raw_data}"})
         elif ext in [".txt", ".log", ".json"]:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -575,7 +658,7 @@ class UniversalAIParser:
         if response is None:
             if ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
                 print(f"[*] Notice: LLM API unavailable ({last_error}). Using high-precision deterministic tabular banking parser...")
-                tab_vouchers = self._fallback_parse_tabular(path, ext)
+                tab_vouchers = self._fallback_parse_tabular(path, ext, password=pdf_password)
                 if tab_vouchers:
                     return tab_vouchers
             elif ext == ".pdf":
@@ -839,7 +922,9 @@ class UniversalAIParser:
 
         return s_clean.strip() or "General Party"
 
-    def _fallback_parse_tabular(self, path: Path, ext: str) -> List[Dict[str, Any]]:
+    def _fallback_parse_tabular(
+        self, path: Path, ext: str, password: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
         """
         Deterministic, zero-latency fallback parser for tabular bank statements
         (SBI, HDFC, ICICI, Axis, Kotak, PNB, BOB, etc.).
@@ -847,7 +932,7 @@ class UniversalAIParser:
         Maintains correct accounting voucher types, clean ledger descriptions,
         and strict chronological ordering.
         """
-        raw_json = self._extract_from_tabular(path, ext)
+        raw_json = self._extract_from_tabular(path, ext, password=password)
         records = json.loads(raw_json)
         if not records:
             return []
@@ -1015,34 +1100,14 @@ class UniversalAIParser:
         """
         pages_text: List[str] = []
         if HAS_FITZ:
-            doc = fitz.open(path)
-            if doc.is_encrypted:
-                try:
-                    doc.authenticate("")
-                except Exception:
-                    pass
-                if password:
-                    try:
-                        doc.authenticate(password)
-                    except Exception:
-                        pass
+            doc = self._open_pdf_fitz(path, password=password)
             for i in range(min(len(doc), max_pages)):
                 t = doc[i].get_text().strip()
                 if t:
                     pages_text.append(t)
             doc.close()
         elif HAS_PYPDF:
-            reader = pypdf.PdfReader(str(path))
-            if reader.is_encrypted:
-                try:
-                    reader.decrypt("")
-                except Exception:
-                    pass
-                if password:
-                    try:
-                        reader.decrypt(password)
-                    except Exception:
-                        pass
+            reader = self._open_pdf_pypdf(path, password=password)
             for i in range(min(len(reader.pages), max_pages)):
                 t = reader.pages[i].extract_text()
                 if t:

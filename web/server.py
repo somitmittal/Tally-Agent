@@ -1990,7 +1990,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
     def _handle_parse_file(self, body: Dict):
         filename = body.get("filename", "uploaded_doc").strip()
         b64_data = body.get("file_data", "")
-        pdf_password = body.get("pdf_password") or None
+        pdf_password = body.get("password") or body.get("pdf_password") or None
         ocr_engine = body.get("ocr_engine", "auto")
 
         if not b64_data:
@@ -2042,6 +2042,17 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 str(file_path),
                 pdf_password=pdf_password,
                 ocr_engine=ocr_engine,
+            )
+        except PermissionError as pe:
+            err_code = getattr(pe, "error_code", "PASSWORD_REQUIRED")
+            return self._send_json(
+                {
+                    "success": False,
+                    "error": str(pe),
+                    "error_code": err_code,
+                    "filename": file_path.name,
+                },
+                status=400,
             )
         except Exception as e:
             traceback.print_exc()
@@ -2731,7 +2742,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         files = body.get("files") or []
         if not files:
             return self._send_error("No files provided for batch parsing.")
-        pdf_password = body.get("pdf_password") or None
+        pdf_password = body.get("password") or body.get("pdf_password") or None
+        file_passwords = body.get("file_passwords") or {}
         ocr_engine, _eng_err = _resolve_processing_engine(
             body.get("ocr_engine", "auto"), _consent_true(body.get("cloud_consent")),
             self._is_demo_user() or _is_demo_workspace())
@@ -2750,16 +2762,23 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         parser = UniversalAIParser()
         combined_vouchers: List[Dict[str, Any]] = []
         file_summaries: List[Dict[str, Any]] = []
+        locked_files: List[Dict[str, str]] = []
         first_account = None
+        first_pw_error = None
 
         for fitem in files:
             fname = (fitem.get("filename") or "doc").strip()
             b64_data = fitem.get("file_data") or ""
             if not b64_data:
                 continue
+            ext = Path(fname).suffix.lower()
+            if ext not in SUPPORTED_EXTENSIONS:
+                file_summaries.append({"filename": fname, "count": 0, "status": f"UNSUPPORTED: {ext}"})
+                continue
+            item_password = file_passwords.get(fname) or fitem.get("password") or pdf_password
             try:
                 saved_path = self._save_b64_upload(fname, b64_data)
-                raw = parser.parse_file(str(saved_path), pdf_password=pdf_password, ocr_engine=ocr_engine)
+                raw = parser.parse_file(str(saved_path), pdf_password=item_password, ocr_engine=ocr_engine)
                 if raw:
                     if first_account is None:
                         first_account = UniversalAIParser.resolve_file_account(raw, tally_ledgers)
@@ -2770,10 +2789,32 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     file_summaries.append({"filename": fname, "count": len(matched), "status": "OK"})
                 else:
                     file_summaries.append({"filename": fname, "count": 0, "status": "EMPTY"})
+            except PermissionError as pe:
+                err_code = getattr(pe, "error_code", "PASSWORD_REQUIRED")
+                locked_files.append({
+                    "filename": fname,
+                    "error_code": err_code,
+                    "error": str(pe),
+                })
+                if first_pw_error is None:
+                    first_pw_error = (pe, fname)
+                file_summaries.append({"filename": fname, "count": 0, "status": f"LOCKED: {pe}"})
             except Exception as exc:
                 file_summaries.append({"filename": fname, "count": 0, "status": f"ERROR: {exc}"})
 
         if not combined_vouchers:
+            if first_pw_error is not None:
+                pe, fname = first_pw_error
+                return self._send_json(
+                    {
+                        "success": False,
+                        "error": str(pe),
+                        "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                        "filename": fname,
+                        "locked_files": locked_files,
+                    },
+                    status=400,
+                )
             return self._send_error("No vouchers could be extracted from the uploaded batch.")
 
         combined_vouchers, rules_applied_count = apply_rules_to_vouchers(combined_vouchers)
@@ -2817,6 +2858,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "success": True,
             "filename": f"{len(files)} files (Batch)",
             "file_summaries": file_summaries,
+            "locked_files": locked_files,
             "engine_used": engine_label,
             "vouchers_count": len(combined_vouchers),
             "stats": {
