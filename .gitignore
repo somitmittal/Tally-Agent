@@ -33,3 +33,4 @@ src-tauri/binaries/
 .venv/
 venv/
 .ai_native_state.json
+.completed_vouchers.json

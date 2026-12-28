@@ -65,6 +65,9 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
+from voucher_selection import (eligibility_reasons, fingerprint as voucher_fingerprint,
+                               load_completed_registry, record_completed, voucher_amount)
+from datetime import datetime, timezone
 from ai_native import (add_extract_proposal, ai_mode_label, build_agent_inbox,
                        copilot_answer, decide_action, learn_rule, load_ai_state,
                        morning_brief, parse_nl_entry, reset_ai_state,
@@ -1659,6 +1662,51 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     "intake_gate": public_result(gate),
                 }, status=409)
 
+        # Multi-select bulk post: server re-checks every voucher against the
+        # safety gates. Ineligible vouchers are SKIPPED with a plain reason,
+        # never silently posted; eligible ones still post (partial success).
+        bulk_selected = bool(body.get("bulk_selected")) or len(vouchers) > 1
+        skipped_results = []
+        attempt_vouchers = []
+        _company = body.get('company_name') or ''
+        _known_fps = set(load_completed_registry()) | set(body.get('completed_fingerprints') or [])
+        _seen_batch_fps = set()
+        for pos, v in enumerate(vouchers):
+            reasons = eligibility_reasons(v, bulk=bulk_selected, completed_fingerprints=_known_fps, company=_company)
+            _fp = voucher_fingerprint(v, _company)
+            if not reasons and _fp in _seen_batch_fps and v.get("_duplicateOverrideFp") != _fp:
+                reasons = ["Identical to another selected voucher in this batch — post one, or override if both are genuine"]
+            if not reasons:
+                _seen_batch_fps.add(_fp)
+            if reasons:
+                skipped_results.append({
+                    "index": pos + 1,
+                    "client_index": v.get("_client_index", pos),
+                    "reference": v.get("reference") or f"TXN-{pos + 1:04d}",
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": v.get("matched_party_ledger") or v.get("party_ledger", ""),
+                    "date": v.get("date", ""),
+                    "amount": voucher_amount(v),
+                    "status": "SKIPPED",
+                    "message": "; ".join(reasons),
+                    "error_source": "USER",
+                    "error_hint": "Fix or review this voucher individually, then post it on its own.",
+                    "is_optional": body.get("is_optional", True),
+                })
+            else:
+                attempt_vouchers.append((pos, v))
+        if not attempt_vouchers:
+            return self._send_json({
+                "success": False, "total": len(vouchers), "success_count": 0,
+                "failure_count": 0, "skipped_count": len(skipped_results),
+                "is_optional": body.get("is_optional", True),
+                "new_masters_created": 0, "registered_masters": [],
+                "results": skipped_results,
+                "error": "None of the selected vouchers can post yet — see the reason on each card.",
+            })
+        vouchers = [v for _, v in attempt_vouchers]
+        _attempt_positions = [pos for pos, _ in attempt_vouchers]
+
         push_as_optional = body.get("is_optional", True)
         auto_create = body.get("auto_create_masters", True)
         edu_mode = body.get("edu_mode", False)
@@ -1810,13 +1858,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 failure_count += 1
 
             results.append({
-                "index": idx,
+                "index": _attempt_positions[idx - 1] + 1,
+                "client_index": v.get("_client_index", _attempt_positions[idx - 1]),
                 "reference": ref_no,
                 "voucher_type": payload["voucher_type"],
                 "party_ledger": payload["party_ledger"],
                 "date": v_date,
                 "amount": sum(float(e["amount"]) for e in payload["entries"] if float(e["amount"]) > 0),
                 "status": "SUCCESS" if is_ok else "FAILED",
+                "posted_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if is_ok else "",
                 "message": err_msg if not is_ok else res.get("message", ""),
                 "error_source": err_src,
                 "error_hint": err_hint,
@@ -1832,15 +1882,19 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 client.delete_ledger(meta["name"])
                 active_masters_low.discard(l_low)
 
+        record_completed([voucher_fingerprint(vouchers[i], _company)
+                          for i, r in enumerate(results) if r.get("status") == "SUCCESS"])
+        all_results = sorted(results + skipped_results, key=lambda r: r["index"])
         return self._send_json({
-            "success": failure_count == 0,
-            "total": len(vouchers),
+            "success": failure_count == 0 and not skipped_results,
+            "total": len(all_results),
             "success_count": success_count,
             "failure_count": failure_count,
+            "skipped_count": len(skipped_results),
             "is_optional": push_as_optional,
             "new_masters_created": len(registered_masters),
             "registered_masters": registered_masters,
-            "results": results,
+            "results": all_results,
         })
 
     def _handle_create_ledger(self, body: Dict):

@@ -948,6 +948,24 @@
           </div>
         </div>
 
+        <!-- PENDING / COMPLETED SEGREGATION + MULTI-SELECT BAR -->
+        <div class="voucher-status-bar">
+          <div class="voucher-status-tabs" role="tablist" aria-label="Voucher status">
+            <button type="button" class="voucher-status-tab active" id="tabPending" role="tab" aria-selected="true">Pending <span class="status-count" id="pendingCount">0</span></button>
+            <button type="button" class="voucher-status-tab" id="tabCompleted" role="tab" aria-selected="false">Completed <span class="status-count" id="completedCount">0</span></button>
+          </div>
+          <div class="selection-bar" id="selectionBar">
+            <label class="select-all-label" for="checkSelectAllReady">
+              <input type="checkbox" id="checkSelectAllReady">
+              <span>Select all ready</span>
+            </label>
+            <span class="selection-summary" id="selectionSummary" aria-live="polite">0 selected</span>
+            <span class="selection-note" id="selectionNote"></span>
+            <button type="button" class="btn-clear-selection hidden" id="btnClearSelection">Clear</button>
+            <button type="button" class="btn-clear-selection" id="btnToggleCompact">Compact list</button>
+          </div>
+        </div>
+
         <!-- VOUCHER CARDS CONTAINER -->
         <div class="vouchers-container" id="vouchersList">
           <!-- Dynamically populated cards -->
@@ -985,11 +1003,23 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <polyline points="20 6 9 17 4 12"/>
               </svg>
-              <span id="btnCommitText">Commit to Tally (<span id="commitCountLabel">0</span> Vouchers)</span>
+              <span id="btnCommitText">Post selected to Tally (<span id="commitCountLabel">0</span>)</span>
             </button>
           </div>
         </div>
       </section>
+
+      <!-- PRE-POST CONFIRMATION SHEET -->
+      <div class="results-modal-overlay hidden" id="confirmPostModal" role="dialog" aria-modal="true" aria-labelledby="confirmPostTitle">
+        <div class="results-modal-card confirm-post-card">
+          <h3 id="confirmPostTitle">Post selected vouchers to Tally?</h3>
+          <div id="confirmPostBody" class="confirm-post-body"></div>
+          <div class="confirm-post-actions">
+            <button type="button" class="btn-secondary" id="btnConfirmPostCancel">Go back</button>
+            <button type="button" class="btn-primary-commit" id="btnConfirmPostYes">Yes, post them</button>
+          </div>
+        </div>
+      </div>
 
       <!-- ==============================================
            INGESTION RESULTS MODAL

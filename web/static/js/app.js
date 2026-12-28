@@ -30,6 +30,10 @@
     vouchers: [],
     activeFilter: 'ALL',
     searchQuery: '',
+    voucherStatusTab: 'pending',
+    compactList: false,
+    compactLimit: 100,
+    expandedIndex: null,
     lastIngestionResult: null,
     ocrEngine: 'baidu',
     fileAccount: null,
@@ -143,6 +147,15 @@
     btnCommitToTally: document.getElementById('btnCommitToTally'),
     btnCommitText: document.getElementById('btnCommitText'),
     commitCountLabel: document.getElementById('commitCountLabel'),
+    tabPending: document.getElementById('tabPending'),
+    tabCompleted: document.getElementById('tabCompleted'),
+    pendingCount: document.getElementById('pendingCount'),
+    completedCount: document.getElementById('completedCount'),
+    selectionBar: document.getElementById('selectionBar'),
+    checkSelectAllReady: document.getElementById('checkSelectAllReady'),
+    selectionSummary: document.getElementById('selectionSummary'),
+    selectionNote: document.getElementById('selectionNote'),
+    btnClearSelection: document.getElementById('btnClearSelection'),
 
     // Results Modal
     resultsModal: document.getElementById('resultsModal'),
@@ -608,6 +621,10 @@
     dz.addEventListener('click', () => el.fileInput.click());
     el.fileInput.addEventListener('change', (e) => {
       const files = e.target.files;
+      const picked = files ? [...files] : [];
+      e.target.value = '';
+      if (picked.length > 1) { handleBatchUpload(picked); return; }
+      if (picked[0]) { handleFileUpload(picked[0]); return; }
       if (files && files.length > 1) {
         handleBatchUpload(files);
       } else if (files && files[0]) {
@@ -787,6 +804,7 @@
     // Filters & Search
     el.filterSearchInput.addEventListener('input', (e) => {
       state.searchQuery = e.target.value.toLowerCase().trim();
+      state._lastSelectVoucher = null;
       renderVouchers();
     });
 
@@ -795,25 +813,48 @@
         el.voucherTypeFilterTabs.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
         e.target.classList.add('active');
         state.activeFilter = e.target.dataset.vtype;
+        state._lastSelectVoucher = null;
         renderVouchers();
       }
     });
 
     // Commit Button
     el.btnCommitToTally.addEventListener('click', handleCommitToTally);
+    document.getElementById('btnConfirmPostYes')?.addEventListener('click', doPostSelectedToTally);
+    document.getElementById('btnConfirmPostCancel')?.addEventListener('click', () =>
+      document.getElementById('confirmPostModal')?.classList.add('hidden'));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') document.getElementById('confirmPostModal')?.classList.add('hidden');
+    });
+    document.getElementById('confirmPostModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'confirmPostModal') e.target.classList.add('hidden');
+    });
+    if (el.tabPending) el.tabPending.addEventListener('click', () => setVoucherStatusTab('pending'));
+    if (el.tabCompleted) el.tabCompleted.addEventListener('click', () => setVoucherStatusTab('completed'));
+    if (el.checkSelectAllReady) el.checkSelectAllReady.addEventListener('change', (e) => {
+      renderedVouchers().filter(isReadyVoucher).forEach(v => { v._selected = e.target.checked; });
+      renderVouchers();
+      saveDraftState();
+    });
+    document.getElementById('btnToggleCompact')?.addEventListener('click', (e) => {
+      state.compactList = !state.compactList;
+      e.target.textContent = state.compactList ? 'Card view' : 'Compact list';
+      renderVouchers();
+    });
+    if (el.btnClearSelection) el.btnClearSelection.addEventListener('click', () => {
+      state._lastSelectVoucher = null;
+      state.vouchers.forEach(v => { v._selected = false; });
+      renderVouchers();
+      saveDraftState();
+    });
 
     // Results Modal
     el.btnCloseResultsModal.addEventListener('click', () => el.resultsModal.classList.add('hidden'));
     el.btnFinishProcess.addEventListener('click', () => {
       el.resultsModal.classList.add('hidden');
-      const allSucceeded = state.vouchers.length > 0 && state.vouchers.every(v => v._pushStatus === 'SUCCESS');
-      if (allSucceeded) {
-        clearDraftState();
-        state.vouchers = [];
-        state.currentFilename = '';
-        state.fileAccount = null;
-      }
-      setStep(1);
+      const pendingLeft = state.vouchers.some(v => !isCompletedVoucher(v));
+      setStep(2);
+      setVoucherStatusTab(pendingLeft ? 'pending' : 'completed');
     });
     if (el.btnResumeDraft) {
       el.btnResumeDraft.addEventListener('click', resumeSavedDraft);
@@ -1077,6 +1118,14 @@
 
   function handleParseSuccess(json) {
     state.vouchers = json.vouchers || [];
+    state.voucherStatusTab = 'pending';
+    state.compactList = state.vouchers.length > 30;
+    state._lastSelectVoucher = null;
+    state.expandedIndex = null;
+    state.compactLimit = 100;
+    markDuplicatesAndSource();
+    const dupCount = state.vouchers.filter(v => v._duplicateOfCompleted).length;
+    if (dupCount) setTimeout(() => showToast(`${dupCount} voucher(s) look like duplicates of already-posted entries — held in Pending for your review.`, 'error'), 600);
     if (json.known_masters) {
       state.knownMasters = json.known_masters;
     }
@@ -1338,6 +1387,182 @@
   // ==========================================================================
   // VOUCHER STAGING & CALCULATION ENGINE
   // ==========================================================================
+
+  // ==========================================================================
+  // MULTI-SELECT + PENDING/COMPLETED SEGREGATION
+  // Mirrors voucher_selection.py; the server re-checks every gate on post.
+  // ==========================================================================
+  function isCompletedVoucher(v) { return v._pushStatus === 'SUCCESS'; }
+  function voucherAmount(v) {
+    return (v.entries || []).reduce((sum, e) => {
+      const amt = parseFloat(e.amount) || 0;
+      return amt > 0 ? sum + amt : sum;
+    }, 0);
+  }
+  function eligibilityReasons(v) {
+    if (isCompletedVoucher(v)) return ['Already posted — see Completed'];
+    const reasons = [];
+    const entries = v.entries || [];
+    if (!entries.length || entries.some(e => !(e.ledger || '').trim())) {
+      reasons.push('Missing ledger name on an entry line');
+    }
+    if (entries.length && voucherAmount(v) <= 0) reasons.push('Amount is zero — nothing to post');
+    if (v._selected && !hasDupOverride(v)) {
+      const fp = voucherFingerprint(v);
+      const twin = state.vouchers.some(o => o !== v && o._selected
+        && !isCompletedVoucher(o) && voucherFingerprint(o) === fp);
+      if (twin) reasons.push('Identical to another selected voucher — deselect one, or override if both are genuine');
+    }
+    if (v._duplicateOfCompleted && !hasDupOverride(v)) reasons.push('Possible duplicate — same date, reference, amount and party already posted (see Completed history)');
+    const total = entries.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+    if (entries.length && Math.abs(total) >= 0.05) reasons.push('Debits and credits do not balance');
+    let conf = (v.confidence !== undefined && v.confidence !== null) ? parseFloat(v.confidence)
+      : ((v._confidence !== undefined && v._confidence !== null) ? parseFloat(v._confidence) : null);
+    if (conf !== null && !Number.isNaN(conf)) {
+      if (conf <= 1) conf *= 100;
+      if (conf < 75) reasons.push(`Confidence ${Math.round(conf)}% is below the 75% gate — review individually`);
+    }
+    if (v.bulk_eligible === false) {
+      reasons.push(v.bulk_exclusion_reason || 'Review individually — not eligible for bulk posting');
+    }
+    const flag = (v.compliance_flags || []).find(f => f && f.severity === 'error');
+    if (flag) reasons.push(flag.message || 'Compliance error must be resolved first');
+    if (v.blocking_exception) reasons.push(String(v.blocking_exception));
+    return reasons;
+  }
+  function isReadyVoucher(v) { return eligibilityReasons(v).length === 0; }
+  function hasDupOverride(v) {
+    return !!v._duplicateOverrideFp && v._duplicateOverrideFp === voucherFingerprint(v);
+  }
+  function voucherFingerprint(v) {
+    const lines = (v.entries || [])
+      .map(e => `${(e.ledger || '').trim().toLowerCase()}=${(parseFloat(e.amount) || 0).toFixed(2)}`)
+      .sort().join(';');
+    return [(state.companyName || '').trim().toLowerCase(),
+            (v.voucher_type || '').trim().toLowerCase(),
+            String(v.date || '').replace(/-/g, ''),
+            String(v.reference || '').trim().toLowerCase(), lines].join('|');
+  }
+  function completedFingerprints() {
+    try { return new Set(JSON.parse(localStorage.getItem('tallybridge_completed_fps') || '[]')); }
+    catch (e) { return new Set(); }
+  }
+  function rememberCompleted(v) {
+    try {
+      const fps = completedFingerprints();
+      fps.add(voucherFingerprint(v));
+      localStorage.setItem('tallybridge_completed_fps', JSON.stringify([...fps].slice(-2000)));
+    } catch (e) { /* storage unavailable */ }
+  }
+  function markDuplicatesAndSource() {
+    const fps = completedFingerprints();
+    state.vouchers.forEach(v => {
+      if (v._sourceAmount === undefined) v._sourceAmount = voucherAmount(v);
+      v._duplicateOfCompleted = !isCompletedVoucher(v) && fps.has(voucherFingerprint(v));
+      if (v._duplicateOfCompleted) v._selected = false;
+    });
+  }
+  function renderedVouchers() {
+    const vis = visibleVouchers();
+    return state.compactList ? vis.slice(0, state.compactLimit) : vis;
+  }
+  function visibleVouchers() {
+    return state.vouchers.filter(v => {
+      if (state.voucherStatusTab === 'completed' ? !isCompletedVoucher(v) : isCompletedVoucher(v)) return false;
+      if (state.activeFilter !== 'ALL' && v.voucher_type !== state.activeFilter) return false;
+      if (state.searchQuery) {
+        const q = state.searchQuery;
+        const party = (v.matched_party_ledger || v.party_ledger || '').toLowerCase();
+        const narration = (v.narration || '').toLowerCase();
+        const ref = (v.reference || '').toLowerCase();
+        const hasEntry = (v.entries || []).some(e => (e.ledger || '').toLowerCase().includes(q));
+        if (!party.includes(q) && !narration.includes(q) && !ref.includes(q) && !hasEntry) return false;
+      }
+      return true;
+    });
+  }
+  function fmtINR(n) {
+    return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function updateSelectionUI() {
+    const fps = completedFingerprints();
+    state.vouchers.forEach(v => {
+      v._duplicateOfCompleted = !isCompletedVoucher(v) && fps.has(voucherFingerprint(v));
+    });
+    // A voucher that became ineligible or completed can never stay selected.
+    state.vouchers.forEach(v => { if (v._selected && !isReadyVoucher(v)) v._selected = false; });
+    const pending = state.vouchers.filter(v => !isCompletedVoucher(v));
+    const completed = state.vouchers.filter(isCompletedVoucher);
+    const selected = pending.filter(v => v._selected && isReadyVoucher(v));
+    const needsReview = pending.filter(v => !isReadyVoucher(v)).length;
+    const total = selected.reduce((sum, v) => sum + voucherAmount(v), 0);
+    if (el.pendingCount) el.pendingCount.textContent = pending.length;
+    if (el.completedCount) el.completedCount.textContent = completed.length;
+    if (el.tabPending) {
+      el.tabPending.classList.toggle('active', state.voucherStatusTab === 'pending');
+      el.tabPending.setAttribute('aria-selected', state.voucherStatusTab === 'pending');
+    }
+    if (el.tabCompleted) {
+      el.tabCompleted.classList.toggle('active', state.voucherStatusTab === 'completed');
+      el.tabCompleted.setAttribute('aria-selected', state.voucherStatusTab === 'completed');
+    }
+    if (el.selectionBar) el.selectionBar.classList.toggle('hidden', state.voucherStatusTab !== 'pending');
+    const hiddenSelected = selected.filter(v => !renderedVouchers().includes(v)).length;
+    if (el.selectionSummary) {
+      el.selectionSummary.textContent = selected.length
+        ? `${selected.length} selected · ${fmtINR(total)}${hiddenSelected ? ` (${hiddenSelected} hidden by filter — will also post)` : ''}`
+        : '0 selected — tick vouchers to post them together';
+    }
+    const selectAllLabel = document.querySelector('.select-all-label span');
+    if (selectAllLabel) {
+      const readyVisible = renderedVouchers().filter(isReadyVoucher).length;
+      selectAllLabel.textContent = `Select all ready (visible ${readyVisible})`;
+    }
+    let dupBulkBtn = document.getElementById('btnDupBulkOverride');
+    const dupPending = pending.filter(v => v._duplicateOfCompleted && !hasDupOverride(v));
+    if (dupPending.length && el.selectionBar) {
+      if (!dupBulkBtn) {
+        dupBulkBtn = document.createElement('button');
+        dupBulkBtn.type = 'button';
+        dupBulkBtn.id = 'btnDupBulkOverride';
+        dupBulkBtn.className = 'btn-clear-selection';
+        dupBulkBtn.addEventListener('click', () => {
+          state.vouchers.forEach(v => {
+            if (v._duplicateOfCompleted && !hasDupOverride(v)) { v._duplicateOverrideFp = voucherFingerprint(v); v._selected = isReadyVoucher(v); }
+          });
+          renderVouchers(); saveDraftState();
+        });
+        el.selectionBar.appendChild(dupBulkBtn);
+      }
+      dupBulkBtn.textContent = `Post ${dupPending.length} duplicate(s) anyway — I checked`;
+      dupBulkBtn.classList.remove('hidden');
+    } else if (dupBulkBtn) dupBulkBtn.classList.add('hidden');
+    const compactBtn = document.getElementById('btnToggleCompact');
+    if (compactBtn) compactBtn.textContent = state.compactList ? 'Card view' : 'Compact list';
+    const footer = document.querySelector('.commit-footer-bar');
+    if (footer) footer.classList.toggle('hidden', state.voucherStatusTab === 'completed');
+    if (el.selectionNote) {
+      el.selectionNote.textContent = needsReview
+        ? `${needsReview} need${needsReview === 1 ? 's' : ''} review first (reason on card)`
+        : '';
+    }
+    if (el.btnClearSelection) el.btnClearSelection.classList.toggle('hidden', !selected.length);
+    if (el.checkSelectAllReady) {
+      const readyVisible = renderedVouchers().filter(isReadyVoucher);
+      const selVisible = readyVisible.filter(v => v._selected).length;
+      el.checkSelectAllReady.checked = readyVisible.length > 0 && selVisible === readyVisible.length;
+      el.checkSelectAllReady.indeterminate = selVisible > 0 && selVisible < readyVisible.length;
+      el.checkSelectAllReady.disabled = readyVisible.length === 0;
+    }
+    if (el.commitCountLabel) el.commitCountLabel.textContent = selected.length;
+    if (el.btnCommitToTally) el.btnCommitToTally.disabled = selected.length === 0;
+  }
+  function setVoucherStatusTab(tab) {
+    state.voucherStatusTab = tab;
+    state._lastSelectVoucher = null;
+    renderVouchers();
+  }
+
   function recalculateVouchers() {
     let globalDr = 0.0;
     let globalCr = 0.0;
@@ -1400,57 +1625,109 @@
     el.hudVouchersCount.textContent = state.vouchers.length;
     el.hudTotalDr.textContent = `₹${globalDr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     el.hudTotalCr.textContent = `₹${globalCr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    el.commitCountLabel.textContent = state.vouchers.length;
 
     if (allBalanced && state.vouchers.length > 0) {
       el.hudBalanceBadge.className = 'balance-indicator-badge balanced';
       el.hudBalanceBadge.textContent = 'Balanced — debits equal credits';
-      el.btnCommitToTally.disabled = false;
     } else {
       el.hudBalanceBadge.className = 'balance-indicator-badge unbalanced';
       el.hudBalanceBadge.textContent = 'Not balanced yet';
-      el.btnCommitToTally.disabled = false;
     }
+    updateSelectionUI();
     saveDraftState();
   }
 
   function renderVouchers() {
     const list = el.vouchersList;
     list.innerHTML = '';
-
-    const filtered = state.vouchers.filter(v => {
-      // Type filter
-      if (state.activeFilter !== 'ALL' && v.voucher_type !== state.activeFilter) {
-        return false;
-      }
-      // Search query
-      if (state.searchQuery) {
-        const q = state.searchQuery;
-        const party = (v.matched_party_ledger || v.party_ledger || '').toLowerCase();
-        const narration = (v.narration || '').toLowerCase();
-        const ref = (v.reference || '').toLowerCase();
-        const hasEntry = v.entries.some(e => (e.ledger || '').toLowerCase().includes(q));
-        if (!party.includes(q) && !narration.includes(q) && !ref.includes(q) && !hasEntry) {
-          return false;
-        }
-      }
-      return true;
-    });
-
+    const filtered = visibleVouchers();
+    updateSelectionUI();
     if (filtered.length === 0) {
-      list.innerHTML = `
-        <div style="text-align: center; padding: 48px; color: var(--text-dim); background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px dashed var(--border-subtle);">
-          <p style="font-size: 1rem; font-weight: 600;">No vouchers match the current filter or search criteria.</p>
-        </div>
-      `;
+      const completed = state.voucherStatusTab === 'completed';
+      const anyInTab = state.vouchers.some(v => completed ? isCompletedVoucher(v) : !isCompletedVoucher(v));
+      const title = anyInTab ? 'No vouchers match the current filter or search.'
+        : (completed ? 'Nothing completed yet' : 'All caught up — no pending vouchers');
+      const sub = anyInTab ? 'Try clearing the search or type filter.'
+        : (completed ? 'Vouchers you post to Tally will move here automatically.'
+                     : 'Posted vouchers are under Completed. Upload a file to add more.');
+      list.innerHTML = `<div class="voucher-empty-state"><p class="voucher-empty-title">${title}</p><p class="voucher-empty-sub">${sub}</p></div>`;
       return;
     }
-
+    if (state.compactList) {
+      filtered.slice(0, state.compactLimit).forEach((v) => {
+        const idx = state.vouchers.indexOf(v);
+        list.appendChild(createCompactRowElement(v, idx));
+        if (state.expandedIndex === idx) list.appendChild(createVoucherCardElement(v, idx));
+      });
+      if (filtered.length > state.compactLimit) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn-show-more-vouchers';
+        more.textContent = `Show more (${filtered.length - state.compactLimit} remaining)`;
+        more.addEventListener('click', () => { state.compactLimit += 100; renderVouchers(); });
+        list.appendChild(more);
+      }
+      return;
+    }
     filtered.forEach((v) => {
-      const realIndex = state.vouchers.indexOf(v);
-      const card = createVoucherCardElement(v, realIndex);
-      list.appendChild(card);
+      list.appendChild(createVoucherCardElement(v, state.vouchers.indexOf(v)));
     });
+  }
+
+
+
+  function handleShiftSelect(v, index, check, e) {
+    if (e.shiftKey && state._lastSelectVoucher && state._lastSelectVoucher !== v) {
+      const rendered = renderedVouchers();
+      const a = rendered.indexOf(state._lastSelectVoucher);
+      const b = rendered.indexOf(v);
+      if (a !== -1 && b !== -1) {
+        const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
+        rendered.slice(lo, hi + 1).forEach(rv => {
+          if (isReadyVoucher(rv)) rv._selected = check.checked;
+        });
+        renderVouchers(); saveDraftState();
+      }
+    }
+    state._lastSelectVoucher = v;
+    state._lastSelectIndex = index;
+  }
+
+  function createCompactRowElement(v, index) {
+    const row = document.createElement('div');
+    const completed = isCompletedVoucher(v);
+    const ready = isReadyVoucher(v);
+    row.className = `voucher-compact-row${v._selected && ready ? ' selected-card' : ''}`;
+    const party = v.matched_party_ledger || v.party_ledger || (v.entries || []).map(e => e.ledger).join(' / ');
+    const d = String(v.date || '').replace(/-/g, '');
+    const dateLabel = d.length === 8 ? `${d.slice(6)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : (v.date || '');
+    row.innerHTML = `
+      ${completed ? '<span class="compact-done">✔</span>' : `<label class="voucher-select"><input type="checkbox" class="voucher-select-check" ${v._selected && ready ? 'checked' : ''} ${ready ? '' : 'disabled'} aria-label="Select voucher ${index + 1}"></label>`}
+      <span class="compact-index">#${index + 1}</span>
+      <span class="compact-date">${escapeHtml(dateLabel)}</span>
+      <span class="compact-party">${escapeHtml(party)}</span>
+      <span class="compact-type">${escapeHtml(v.voucher_type || '')}</span>
+      <span class="compact-amount">${fmtINR(voucherAmount(v))}</span>
+      <span class="${completed ? 'vcard-posted-badge' : (ready ? 'vcard-ready-badge' : 'vcard-review-badge')}">${completed ? 'Completed' : (ready ? 'Ready' : (v._duplicateOfCompleted && !hasDupOverride(v) ? 'Possible duplicate' : 'Needs review'))}</span>
+      ${(!completed && v._duplicateOfCompleted && !hasDupOverride(v)) ? '<button type="button" class="btn-dup-override">Post anyway — I checked</button>' : ''}
+      <button type="button" class="btn-compact-edit">Edit</button>`;
+    const check = row.querySelector('.voucher-select-check');
+    if (check) check.addEventListener('click', (e) => handleShiftSelect(v, index, check, e));
+    if (check) check.addEventListener('change', () => {
+      v._selected = check.checked && isReadyVoucher(v);
+      row.classList.toggle('selected-card', v._selected);
+      updateSelectionUI(); saveDraftState();
+    });
+    row.querySelector('.btn-dup-override')?.addEventListener('click', () => {
+      v._duplicateOverrideFp = voucherFingerprint(v); v._selected = true;
+      renderVouchers(); saveDraftState();
+    });
+    row.querySelector('.btn-compact-edit').addEventListener('click', () => {
+      state.expandedIndex = state.expandedIndex === index ? null : index;
+      renderVouchers();
+      document.querySelector(`.voucher-card[data-index="${index}"]`)?.scrollIntoView({ block: 'center' });
+    });
+    return row;
   }
 
   function createVoucherCardElement(v, index) {
@@ -1468,9 +1745,23 @@
       : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${v.diff.toFixed(2)}</span>
          <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
 
-    const postedBadgeHtml = v._pushStatus === 'SUCCESS'
-      ? `<span class="vcard-posted-badge">✔ Posted</span>`
-      : '';
+    const completed = isCompletedVoucher(v);
+    const reasons = eligibilityReasons(v);
+    const ready = reasons.length === 0;
+    const selectHtml = completed ? '' : `
+      <label class="voucher-select" title="${ready ? 'Select this voucher to post with others' : escapeHtml(reasons.join('; '))}">
+        <input type="checkbox" class="voucher-select-check" data-select-v="${index}" ${v._selected && ready ? 'checked' : ''} ${ready ? '' : 'disabled'} aria-label="Select voucher ${index + 1} for posting">
+      </label>`;
+    const dupOverrideHtml = (!completed && v._duplicateOfCompleted && !hasDupOverride(v))
+      ? `<div class="vcard-dup-banner">This looks like an entry already posted for this company. If it is a genuine repeat payment, <button type="button" class="btn-dup-override" data-dup-override="${index}">Post anyway — I checked</button></div>` : '';
+    const varianceHtml = (!completed && v._sourceAmount !== undefined
+        && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01)
+      ? `<div class="vcard-variance-banner">Amount changed from extracted ${fmtINR(v._sourceAmount)} to ${fmtINR(voucherAmount(v))} — check against the source document.</div>` : '';
+    const reasonHtml = (!completed && !ready)
+      ? `<div class="vcard-reason-banner">Cannot post in bulk yet: ${escapeHtml(reasons.join('; '))}</div>` : '';
+    const postedBadgeHtml = completed
+      ? `<span class="vcard-posted-badge">✔ Completed</span>`
+      : (ready ? `<span class="vcard-ready-badge">Ready</span>` : `<span class="vcard-review-badge">Needs review</span>`);
 
     const errorBannerHtml = v._pushStatus === 'FAILED'
       ? `<div class="vcard-push-error-banner">
@@ -1487,7 +1778,7 @@
          </div>`
       : (v._pushStatus === 'SUCCESS'
         ? `<div class="vcard-push-success-banner">
-             <span>Created in Tally — marked as posted and skipped on retry.</span>
+             <span>Completed — posted to Tally${v._postedAt ? ' on ' + escapeHtml(new Date(v._postedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST') : ''}${v._postedRef ? ' · Ref ' + escapeHtml(v._postedRef) : ''}${v._postedOptional ? ' · Optional voucher' : ''}. Read-only.</span>
            </div>`
         : '');
 
@@ -1520,6 +1811,7 @@
     card.innerHTML = `
       <div class="vcard-header">
         <div class="vcard-header-left">
+          ${selectHtml}
           <span class="vcard-index">#${index + 1}</span>
           <select class="vtype-select ${v.voucher_type}" data-field="voucher_type">
             ${typeOptions}
@@ -1533,7 +1825,7 @@
           ${waQuickBtnHtml}
           ${saveRuleBtnHtml}
           ${doubleEntryToggleHtml}
-          ${balanceHtml}
+          <span class="vcard-balance-wrap">${balanceHtml}</span>
           <button class="btn-delete-voucher" title="Delete voucher" data-delete-v="${index}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"></polyline>
@@ -1545,6 +1837,9 @@
 
       <div class="vcard-body">
         ${flagsHtml}
+        ${reasonHtml}
+        ${dupOverrideHtml}
+        ${varianceHtml}
         ${errorBannerHtml}
         <div class="vcard-meta-row single-field compact-narration-row">
           <div class="meta-field full-width">
@@ -1588,7 +1883,27 @@
 
     // Wire Card Events
     wireVoucherCardEvents(card, index);
-
+    if (v._selected && ready) card.classList.add('selected-card');
+    const dupBtn = card.querySelector('.btn-dup-override');
+    if (dupBtn) dupBtn.addEventListener('click', () => {
+      v._duplicateOverrideFp = voucherFingerprint(v);
+      showToast(`Voucher #${index + 1} marked as a genuine repeat — you can select it now.`, 'info');
+      renderVouchers(); saveDraftState();
+    });
+    const check = card.querySelector('.voucher-select-check');
+    if (check) check.addEventListener('click', (e) => handleShiftSelect(v, index, check, e));
+    if (check) check.addEventListener('change', () => {
+      v._selected = check.checked && isReadyVoucher(v);
+      card.classList.toggle('selected-card', v._selected);
+      updateSelectionUI();
+      saveDraftState();
+    });
+    if (completed) {
+      card.classList.add('completed-card');
+      card.querySelectorAll('input, select, textarea, button').forEach(node => {
+        if (!node.classList.contains('btn-toggle-double-entry')) node.disabled = true;
+      });
+    }
     return card;
   }
 
@@ -1804,6 +2119,8 @@
     } else {
       ledgerInput.addEventListener('input', (e) => {
         entry.ledger = e.target.value;
+        recalculateVouchers();
+        updateVoucherCardUI(vIdx);
         showAutocomplete(ledgerInput, state.knownMasters, (chosen) => {
           entry.ledger = chosen;
           entry.create_as_new = false;
@@ -1892,24 +2209,32 @@
     typeSelect.addEventListener('change', (e) => {
       v.voucher_type = e.target.value;
       typeSelect.className = `vtype-select ${e.target.value}`;
+      recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
     });
 
     // Date input
     const dateInput = card.querySelector('.vcard-date-input');
+    dateInput.addEventListener('input', (e) => {
+      v.date = e.target.value.replace(/-/g, '');
+      recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
+    });
     dateInput.addEventListener('change', (e) => {
       v.date = e.target.value.replace(/-/g, '');
+      recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
     });
 
     // Reference
     const refInput = card.querySelector('.vcard-ref-input');
     refInput.addEventListener('input', (e) => {
       v.reference = e.target.value;
+      recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
     });
 
     // Narration input
     const narrInput = card.querySelector('.narration-input');
     narrInput.addEventListener('input', (e) => {
       v.narration = e.target.value;
+      saveDraftState();
     });
 
     // Delete Voucher
@@ -1917,6 +2242,7 @@
     if (delBtn) {
       delBtn.addEventListener('click', () => {
         state.vouchers.splice(index, 1);
+        state.expandedIndex = null; state._lastSelectVoucher = null;
         recalculateVouchers();
         renderVouchers();
         showToast('Voucher deleted.', 'info');
@@ -1965,41 +2291,78 @@
     const card = document.querySelector(`.voucher-card[data-index="${index}"]`);
     if (!card) return;
     const v = state.vouchers[index];
-
-    if (v.is_balanced) {
-      card.classList.remove('unbalanced-card');
-    } else {
-      card.classList.add('unbalanced-card');
+    card.classList.toggle('unbalanced-card', !v.is_balanced);
+    const wrap = card.querySelector('.vcard-balance-wrap');
+    if (wrap) {
+      wrap.innerHTML = v.is_balanced
+        ? `<span class="vcard-balance-badge balanced">✔ Balanced</span>`
+        : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${(v.diff || 0).toFixed(2)}</span>
+           <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
+      const fixBtn = wrap.querySelector('.btn-fix-balance');
+      if (fixBtn) fixBtn.addEventListener('click', () => autoBalanceSingleVoucher(index));
     }
-
-    const badgeWrap = card.querySelector('.vcard-header-right');
-    const balanceHtml = v.is_balanced
-      ? `<span class="vcard-balance-badge balanced">✔ Balanced</span>`
-      : `<span class="vcard-balance-badge unbalanced">⚠ Diff ₹${v.diff.toFixed(2)}</span>
-         <button class="btn-fix-balance" title="Auto-adjust entry to balance" data-fix="${index}">Fix</button>`;
-
-    // Update only the balance badge & delete button
-    badgeWrap.innerHTML = `
-      ${balanceHtml}
-      <button class="btn-delete-voucher" title="Delete voucher">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="3 6 5 6 21 6"></polyline>
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-        </svg>
-      </button>
-    `;
-
-    const fixBtn = badgeWrap.querySelector('.btn-fix-balance');
-    if (fixBtn) fixBtn.addEventListener('click', () => autoBalanceSingleVoucher(index));
-
-    const delBtn = badgeWrap.querySelector('.btn-delete-voucher');
-    if (delBtn) {
-      delBtn.addEventListener('click', () => {
-        state.vouchers.splice(index, 1);
-        recalculateVouchers();
-        renderVouchers();
+    // Selection state, badge and reason must always agree with eligibility.
+    v._duplicateOfCompleted = !isCompletedVoucher(v) && completedFingerprints().has(voucherFingerprint(v));
+    const reasons = eligibilityReasons(v);
+    const ready = reasons.length === 0;
+    if (!ready) v._selected = false;
+    const check = card.querySelector('.voucher-select-check');
+    if (check) { check.checked = !!v._selected && ready; check.disabled = !ready; }
+    card.classList.toggle('selected-card', !!v._selected && ready);
+    const badge = card.querySelector('.vcard-ready-badge, .vcard-review-badge');
+    if (badge && !isCompletedVoucher(v)) {
+      badge.className = ready ? 'vcard-ready-badge' : 'vcard-review-badge';
+      badge.textContent = ready ? 'Ready' : 'Needs review';
+    }
+    v._duplicateOfCompleted = !isCompletedVoucher(v) && completedFingerprints().has(voucherFingerprint(v));
+    let varBanner = card.querySelector('.vcard-variance-banner');
+    const variance = v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01;
+    if (variance && !isCompletedVoucher(v)) {
+      if (!varBanner) {
+        varBanner = document.createElement('div');
+        varBanner.className = 'vcard-variance-banner';
+        card.querySelector('.vcard-body')?.prepend(varBanner);
+      }
+      varBanner.textContent = `Amount changed from extracted ${fmtINR(v._sourceAmount)} to ${fmtINR(voucherAmount(v))} — check against the source document.`;
+    } else if (varBanner) varBanner.remove();
+    const dupBanner = card.querySelector('.vcard-dup-banner');
+    if (dupBanner && (!v._duplicateOfCompleted || hasDupOverride(v))) dupBanner.remove();
+    if (!dupBanner && v._duplicateOfCompleted && !hasDupOverride(v) && !isCompletedVoucher(v)) {
+      const b = document.createElement('div');
+      b.className = 'vcard-dup-banner';
+      b.innerHTML = `This looks like an entry already posted for this company. If it is a genuine repeat payment, <button type="button" class="btn-dup-override">Post anyway — I checked</button>`;
+      b.querySelector('.btn-dup-override').addEventListener('click', () => {
+        v._duplicateOverrideFp = voucherFingerprint(v); renderVouchers(); saveDraftState();
       });
+      card.querySelector('.vcard-body')?.prepend(b);
     }
+    const rowEl = card.previousElementSibling;
+    if (rowEl && rowEl.classList.contains('voucher-compact-row')) {
+      rowEl.replaceWith(createCompactRowElement(v, index));
+    }
+    if (false) {
+      const amtEl = rowEl.querySelector('.compact-amount');
+      if (amtEl) amtEl.textContent = fmtINR(voucherAmount(v));
+      const badgeEl = rowEl.querySelector('.vcard-ready-badge, .vcard-review-badge, .vcard-posted-badge');
+      if (badgeEl && !isCompletedVoucher(v)) {
+        const rdy = eligibilityReasons(v).length === 0;
+        badgeEl.className = rdy ? 'vcard-ready-badge' : 'vcard-review-badge';
+        badgeEl.textContent = rdy ? 'Ready' : (v._duplicateOfCompleted && !hasDupOverride(v) ? 'Possible duplicate' : 'Needs review');
+      }
+      const rowCheck = rowEl.querySelector('.voucher-select-check');
+      if (rowCheck) { rowCheck.checked = !!v._selected; rowCheck.disabled = eligibilityReasons(v).length !== 0; }
+    }
+    let banner = card.querySelector('.vcard-reason-banner');
+    if (!ready && !isCompletedVoucher(v)) {
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.className = 'vcard-reason-banner';
+        const body = card.querySelector('.vcard-body');
+        if (body) body.prepend(banner);
+      }
+      banner.textContent = `Cannot post in bulk yet: ${reasons.join('; ')}`;
+    } else if (banner) banner.remove();
+    updateSelectionUI();
   }
 
   function autoBalanceSingleVoucher(index) {
@@ -2044,6 +2407,7 @@
       ],
     };
     state.vouchers.unshift(newV);
+    state.expandedIndex = null; state._lastSelectVoucher = null;
     recalculateVouchers();
     renderVouchers();
     showToast('New voucher draft created.', 'info');
@@ -2087,73 +2451,121 @@
   // ==========================================================================
   // COMMIT TO TALLY XML GATEWAY
   // ==========================================================================
-  async function handleCommitToTally() {
-    if (!state.vouchers.length) {
-      showToast('No vouchers available to commit.', 'error');
+  function handleCommitToTally() {
+    const selected = state.vouchers.filter(v => v._selected && isReadyVoucher(v));
+    if (!selected.length) {
+      showToast('Tick at least one ready voucher, then post the selected ones together.', 'error');
       return;
     }
+    const byType = {};
+    selected.forEach(v => { byType[v.voucher_type] = (byType[v.voucher_type] || 0) + voucherAmount(v); });
+    const typeLines = Object.entries(byType)
+      .map(([t, amt]) => `<li>${escapeHtml(t)}: <strong>${fmtINR(amt)}</strong></li>`).join('');
+    const masterSet = new Set((state.knownMasters || []).map(m => m.toLowerCase().trim()));
+    const newLedgers = new Set();
+    selected.forEach(v => (v.entries || []).forEach(e => {
+      const led = (e.ledger || '').trim();
+      if (led && !masterSet.has(led.toLowerCase())) newLedgers.add(led);
+    }));
+    const optional = el.checkIsOptional.checked;
+    const grandTotal = selected.reduce((sum, v) => sum + voucherAmount(v), 0);
+    const hiddenSelected = selected.filter(v => !renderedVouchers().includes(v)).length;
+    const dates = selected.map(v => String(v.date || '').replace(/-/g, '')).filter(Boolean).sort();
+    const fmtDate = d => d && d.length === 8 ? `${d.slice(6)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : d;
+    const dateRange = dates.length ? (dates[0] === dates[dates.length - 1]
+      ? fmtDate(dates[0]) : `${fmtDate(dates[0])} to ${fmtDate(dates[dates.length - 1])}`) : '';
+    const body = document.getElementById('confirmPostBody');
+    if (body) body.innerHTML = `
+      <p><strong>${selected.length} voucher(s)</strong> will post to
+         <strong>${escapeHtml(state.companyName || 'the open Tally company')}</strong>
+         as <strong>${optional ? 'Optional vouchers (do not affect books until approved in Tally)' : 'Regular vouchers (affect books immediately)'}</strong>.</p>
+      <ul class="confirm-post-types">${typeLines}</ul>
+      <p>Total selected value: <strong>${fmtINR(grandTotal)}</strong>${dateRange ? ` · Voucher dates: ${dateRange}` : ''}</p>
+      ${hiddenSelected ? `<p><strong>${hiddenSelected} selected voucher(s) are not on screen (filter/search/pagination) and will also post.</strong></p>` : ''}
+      ${selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length
+        ? `<p><strong>${selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length} selected voucher(s) have amounts changed from the source document.</strong></p>` : ''}
+      ${el.checkAutoCreateMasters.checked && newLedgers.size
+        ? `<p>New ledgers that will be created in Tally (${newLedgers.size})${newLedgers.size > 10 ? ` — first 10: ${[...newLedgers].slice(0, 10).map(escapeHtml).join(', ')}…` : `: ${[...newLedgers].map(escapeHtml).join(', ')}`}</p>`
+        : (newLedgers.size
+          ? `<p>Auto-create is off, but ${newLedgers.size} ledger(s) are not in Tally yet (${[...newLedgers].slice(0, 10).map(escapeHtml).join(', ')}${newLedgers.size > 10 ? '…' : ''}) — Tally may reject those vouchers.</p>`
+          : '<p>All ledgers already exist in Tally.</p>')}
+      <p class="confirm-post-note">Posted vouchers move to Completed. Anything Tally rejects stays in Pending with the reason.</p>`;
+    const modal = document.getElementById('confirmPostModal');
+    modal?.classList.remove('hidden');
+    document.getElementById('btnConfirmPostYes')?.focus();
+  }
 
-    // If some vouchers already succeeded and others failed, retry only the pending/failed ones
-    const targetIndices = [];
+  async function doPostSelectedToTally() {
+    document.getElementById('confirmPostModal')?.classList.add('hidden');
+    const indicesToPush = [];
     state.vouchers.forEach((v, idx) => {
-      if (v._pushStatus !== 'SUCCESS') targetIndices.push(idx);
+      if (v._selected && isReadyVoucher(v)) indicesToPush.push(idx);
     });
-    const indicesToPush = targetIndices.length > 0 ? targetIndices : state.vouchers.map((_, idx) => idx);
-    const vouchersToPush = indicesToPush.map(idx => state.vouchers[idx]);
-
+    if (!indicesToPush.length) {
+      showToast('Tick at least one ready voucher, then post the selected ones together.', 'error');
+      return;
+    }
+    const vouchersToPush = indicesToPush.map(idx => ({ ...state.vouchers[idx], _client_index: idx }));
     const isOptional = el.checkIsOptional.checked;
     const autoCreate = el.checkAutoCreateMasters.checked;
-    const eduMode = false;
-
-    // Button loading state
     el.btnCommitToTally.disabled = true;
     const originalText = el.btnCommitText.innerHTML;
-    el.btnCommitText.innerHTML = `Posting ${vouchersToPush.length} Vouchers...`;
-
+    el.btnCommitText.innerHTML = `Posting ${vouchersToPush.length} selected…`;
     try {
       const res = await fetch('/api/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           vouchers: vouchersToPush,
+          bulk_selected: true,
+          completed_fingerprints: [...completedFingerprints()],
           is_optional: isOptional,
           auto_create_masters: autoCreate,
-          edu_mode: eduMode,
+          edu_mode: false,
           company_name: state.companyName,
           filename: state.currentFilename,
         }),
       });
-
       const json = await res.json();
-      el.btnCommitToTally.disabled = false;
       el.btnCommitText.innerHTML = originalText;
-
-      if (!res.ok || !Array.isArray(json.results)) {
-        const prefix = '';
+      el.commitCountLabel = document.getElementById('commitCountLabel');
+      if (!Array.isArray(json.results)) {
         const hint = json.error_hint ? ` — ${json.error_hint}` : '';
-        showToast(`${prefix}${json.error || 'Failed to post to Tally.'}${hint}`, 'error');
+        showToast(`${json.error || 'Failed to post to Tally.'}${hint}`, 'error');
+        updateSelectionUI();
         return;
       }
-
-      // Map per-record status & error back onto each voucher card
-      (json.results || []).forEach((r, i) => {
-        const vIdx = indicesToPush[i];
-        const v = state.vouchers[vIdx];
+      // Per-voucher outcome: successes move to Completed, failures and
+      // skipped stay in Pending with their reason on the card.
+      (json.results || []).forEach((r) => {
+        const v = state.vouchers[r.client_index];
         if (!v) return;
-        v._pushStatus = r.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED';
-        v._pushError = r.status === 'SUCCESS' ? '' : (r.message || 'Tally did not accept this voucher.');
-        v._pushErrorSource = r.error_source || 'TALLY';
-        v._pushErrorHint = r.error_hint || '';
+        if (r.status === 'SUCCESS') {
+          v._pushStatus = 'SUCCESS';
+          v._pushError = ''; v._pushErrorSource = ''; v._pushErrorHint = '';
+          v._selected = false;
+          v._postedAt = r.posted_at || new Date().toISOString();
+          v._postedRef = r.reference || v.reference || '';
+          v._postedOptional = !!r.is_optional;
+          rememberCompleted(v);
+        } else {
+          v._pushStatus = 'FAILED';
+          v._pushError = r.message || 'Tally did not accept this voucher.';
+          v._pushErrorSource = r.error_source || 'TALLY';
+          v._pushErrorHint = r.error_hint || '';
+        }
       });
-
+      const pendingLeft = state.vouchers.some(v => !isCompletedVoucher(v));
+      state.voucherStatusTab = pendingLeft ? 'pending' : 'completed';
       renderVouchers();
       saveDraftState();
       state.lastIngestionResult = json;
       showResultsModal(json);
     } catch (err) {
-      el.btnCommitToTally.disabled = false;
       el.btnCommitText.innerHTML = originalText;
-      showToast('Could not reach the TallyBridge server on this computer. Your vouchers are still here — retry in a moment.', 'error');
+      el.commitCountLabel = document.getElementById('commitCountLabel');
+      updateSelectionUI();
+      showToast('Could not reach the TallyBridge server on this computer. Your selection is still here — retry in a moment.', 'error');
     }
   }
 
@@ -2173,6 +2585,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          completed_fingerprints: [...completedFingerprints()],
           vouchers: [v],
           is_optional: isOptional,
           auto_create_masters: autoCreate,
@@ -2195,7 +2608,12 @@
           v._pushError = '';
           v._pushErrorSource = '';
           v._pushErrorHint = '';
-          showToast(`Voucher #${vIdx + 1} posted to Tally!`, 'success');
+          v._selected = false;
+          v._postedAt = r.posted_at || new Date().toISOString();
+          v._postedRef = r.reference || v.reference || '';
+          v._postedOptional = !!r.is_optional;
+          rememberCompleted(v);
+          showToast(`Voucher #${vIdx + 1} posted to Tally and moved to Completed.`, 'success');
         } else {
           v._pushStatus = 'FAILED';
           v._pushError = r.message || 'Tally did not accept this voucher.';
@@ -2217,8 +2635,14 @@
     const okCount = Number(data.success_count || 0);
     const failCount = Number(data.failure_count || 0);
 
+    const skippedCount = Number(data.skipped_count || 0);
     if (el.resultsBadgeIcon && el.resultsModalTitle && el.resultsModalSubtitle) {
-      if (okCount === 0 && failCount > 0) {
+      if (okCount === 0 && skippedCount > 0 && failCount === 0) {
+        el.resultsBadgeIcon.className = 'results-badge-icon warn';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
+        el.resultsModalTitle.textContent = 'Nothing was posted';
+        el.resultsModalSubtitle.textContent = `${skippedCount} selected voucher(s) were skipped — each card in Pending shows why.`;
+      } else if (okCount === 0 && failCount > 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon error';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
         el.resultsModalTitle.textContent = 'Voucher Creation Failed';
@@ -2228,12 +2652,12 @@
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
         el.resultsModalTitle.textContent = `Partially Created (${okCount} of ${okCount + failCount} Vouchers)`;
-        el.resultsModalSubtitle.textContent = `${okCount} succeeded (shown first below), ${failCount} failed — fix failed cards and retry`;
+        el.resultsModalSubtitle.textContent = `${okCount} moved to Completed, ${failCount + Number(data.skipped_count || 0)} still in Pending — fix those cards and retry`;
       } else {
         el.resultsBadgeIcon.className = 'results-badge-icon';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
         el.resultsModalTitle.textContent = 'Vouchers Successfully Created!';
-        el.resultsModalSubtitle.textContent = 'Posted as optional vouchers for accountant approval';
+        el.resultsModalSubtitle.textContent = 'Posted vouchers moved to the Completed tab';
       }
     }
 
@@ -2244,7 +2668,7 @@
 
     el.resSuccessCount.textContent = okCount;
     el.resMastersCount.textContent = data.new_masters_created || 0;
-    el.resFailCount.textContent = failCount;
+    el.resFailCount.textContent = failCount + skippedCount;
     el.resModeBadge.textContent = data.is_optional ? 'OPTIONAL' : 'REGULAR';
     el.resModeBadge.style.color = data.is_optional ? 'var(--accent-cyan)' : 'var(--accent-purple)';
 
@@ -2263,8 +2687,10 @@
       const isOk = r.status === 'SUCCESS';
       tr.className = isOk ? 'res-row-success' : 'res-row-failed';
       const statusBadge = isOk
-        ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Created</span>`
-        : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed</span>`;
+        ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Completed</span>`
+        : (r.status === 'SKIPPED'
+          ? `<span style="color: var(--accent-amber, #f59e0b); font-weight: 700;">◐ Skipped — review</span>`
+          : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed — still pending</span>`);
       const detailsHtml = isOk
         ? `<span class="result-ok-text">Posted</span>`
         : `<div class="result-error-text">
@@ -2276,8 +2702,8 @@
            </div>`;
 
       tr.innerHTML = `
-        <td>#${escapeHtml(r.index)}</td>
-        <td>${escapeHtml(r.date)}</td>
+        <td>#${escapeHtml((r.client_index !== undefined ? r.client_index + 1 : r.index))}</td>
+        <td>${escapeHtml(String(r.date || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$3/$2/$1'))}</td>
         <td><strong>${escapeHtml(r.voucher_type)}</strong></td>
         <td>${escapeHtml(r.party_ledger)}</td>
         <td>₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>

@@ -5724,3 +5724,76 @@ body.tb-toast-open .tb-shell{padding-top:0}
 @media (max-height:500px) and (min-width:701px){
   #btnHomeRefresh{display:none}
 }
+
+/* Multi-select + Pending/Completed segregation (2026-12-27) */
+.voucher-status-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:14px 0 10px}
+.voucher-status-tabs{display:flex;gap:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:999px;padding:4px}
+.voucher-status-tab{min-height:44px;padding:8px 18px;border:0;border-radius:999px;background:transparent;color:var(--text-dim);font-weight:700;cursor:pointer}
+.voucher-status-tab.active{background:var(--accent-cyan,#22d3ee);color:#082f3a}
+.status-count{display:inline-block;min-width:24px;padding:1px 7px;border-radius:999px;background:rgba(0,0,0,.18);font-size:.82em}
+.selection-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;flex:1 1 320px;justify-content:flex-end}
+.select-all-label{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 10px;font-weight:700;cursor:pointer}
+.select-all-label input,.voucher-select-check{width:22px;height:22px;accent-color:var(--accent-cyan,#22d3ee);cursor:pointer}
+.selection-summary{font-weight:700}
+.selection-note{color:var(--text-dim);font-size:.9em}
+.btn-clear-selection{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border-subtle);background:transparent;color:inherit;cursor:pointer;font-weight:700}
+.voucher-select{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer}
+.voucher-select-check:disabled{cursor:not-allowed;opacity:.45}
+.voucher-card.selected-card{outline:2px solid var(--accent-cyan,#22d3ee);outline-offset:1px}
+.voucher-card.completed-card{opacity:.92}
+.vcard-ready-badge{color:#34d399;font-weight:800;font-size:.82em}
+.vcard-review-badge{color:#fbbf24;font-weight:800;font-size:.82em}
+.vcard-reason-banner{margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);font-size:.92em}
+.voucher-empty-state{text-align:center;padding:44px 20px;color:var(--text-dim);background:var(--bg-surface);border-radius:var(--radius-lg,16px);border:1px dashed var(--border-subtle)}
+.voucher-empty-title{font-size:1.05rem;font-weight:800;color:inherit;margin:0 0 6px}
+.voucher-empty-sub{margin:0}
+@media (max-width:640px){
+  .voucher-status-bar{flex-direction:column;align-items:stretch}
+  .voucher-status-tabs{width:100%}
+  .voucher-status-tab{flex:1}
+  .selection-bar{justify-content:flex-start;flex:none}
+  .selection-summary{flex:1 1 100%}
+}
+.confirm-post-card{max-width:520px;width:min(520px,calc(100vw - 32px));padding:24px}
+.confirm-post-body p{margin:10px 0;line-height:1.5}
+.confirm-post-types{margin:8px 0 8px 18px;line-height:1.7}
+.confirm-post-note{color:var(--text-dim);font-size:.92em}
+.confirm-post-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.confirm-post-actions button{min-height:48px;padding:10px 20px}
+.vcard-variance-banner{margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(244,114,182,.12);border:1px solid rgba(244,114,182,.45);font-size:.92em}
+.completed-card .btn-save-rule-mini,.completed-card .btn-delete-voucher,.completed-card .btn-toggle-mode,.completed-card .btn-use-match,.completed-card .btn-add-line{display:none}
+@media (max-width:640px){
+  .commit-footer-bar{padding:8px 10px;gap:6px}
+  .commit-footer-bar .toggle-caption{display:none}
+  .commit-footer-bar .toggle-title{font-size:.85em}
+  .voucher-card input,.voucher-card select{font-size:16px}
+  .voucher-card .btn-save-rule-mini,.voucher-card .btn-toggle-double-entry{min-height:44px}
+}
+.vcard-dup-banner{margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);font-size:.92em}
+.btn-dup-override{min-height:44px;padding:8px 14px;margin-left:6px;border-radius:10px;font-weight:800;cursor:pointer}
+.voucher-compact-row{display:flex;align-items:center;gap:10px;padding:6px 12px;margin:6px 0;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:12px;flex-wrap:wrap}
+.voucher-compact-row.selected-card{outline:2px solid var(--accent-cyan,#22d3ee)}
+.compact-party{flex:1 1 180px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compact-amount{font-weight:800}
+.btn-compact-edit,.btn-show-more-vouchers{min-height:44px;padding:8px 16px;border-radius:10px;font-weight:700;cursor:pointer}
+.btn-show-more-vouchers{display:block;margin:12px auto}
+.completed-card .drcr-toggle,.completed-card .btn-remove-line,.completed-card .parent-group-select,.completed-card .ledger-mode-bar{display:none}
+.filter-tab{min-height:44px}
+@media (max-width:640px){
+  .voucher-compact-row{gap:6px;padding:6px 8px}
+  .compact-party{flex-basis:110px}
+  .compact-date,.compact-type{font-size:.85em}
+}
+@media (max-width:640px){
+  .search-box,.search-box input{max-width:100%;width:100%;box-sizing:border-box}
+  .filter-strip{max-width:100%;overflow:hidden}
+  .voucher-card{max-width:100%;overflow:hidden}
+  .line-items-table{display:block;overflow-x:auto;max-width:100%}
+  .line-items-table thead,.line-items-table tbody{display:table;width:100%;min-width:520px}
+  .vcard-header{flex-wrap:wrap}
+  .vcard-header-left,.vcard-header-right{flex-wrap:wrap;max-width:100%}
+}
+@media (max-width:640px){
+  .line-items-table thead,.line-items-table tbody{min-width:430px}
+  .line-items-table{box-shadow:inset -18px 0 14px -14px rgba(34,211,238,.55)}
+}
