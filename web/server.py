@@ -1747,6 +1747,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             )
 
         company_year = company_info.get("year")
+        books_from = (company_info.get("books_from") or "").strip()
 
         # Push vouchers one by one: validate first, only create missing ledgers just-in-time,
         # and roll back any newly created ledger that is not used by any succeeded voucher.
@@ -1782,7 +1783,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 msg = "Missing ledger name on one or more entry lines."
                 src, hint = _classify_push_error(msg)
                 results.append({
-                    "index": idx,
+                    "index": _attempt_positions[idx - 1] + 1,
+                    "client_index": v.get("_client_index", _attempt_positions[idx - 1]),
                     "reference": ref_no,
                     "voucher_type": v.get("voucher_type", "Journal"),
                     "party_ledger": p_ledger,
@@ -1801,7 +1803,28 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 msg = "Voucher Debits and Credits are unbalanced."
                 src, hint = _classify_push_error(msg)
                 results.append({
-                    "index": idx,
+                    "index": _attempt_positions[idx - 1] + 1,
+                    "client_index": v.get("_client_index", _attempt_positions[idx - 1]),
+                    "reference": ref_no,
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": p_ledger,
+                    "date": v_date,
+                    "amount": sum(float(e.get("amount", 0.0)) for e in entries_raw if float(e.get("amount", 0.0)) > 0),
+                    "status": "FAILED",
+                    "message": msg,
+                    "error_source": src,
+                    "error_hint": hint,
+                    "is_optional": push_as_optional,
+                })
+                continue
+
+            if len(books_from) == 8 and len(v_date) == 8 and v_date < books_from:
+                failure_count += 1
+                msg = f"Voucher date '{v_date}' is before Tally Books Beginning From '{books_from}'."
+                src, hint = _classify_push_error(msg)
+                results.append({
+                    "index": _attempt_positions[idx - 1] + 1,
+                    "client_index": v.get("_client_index", _attempt_positions[idx - 1]),
                     "reference": ref_no,
                     "voucher_type": v.get("voucher_type", "Journal"),
                     "party_ledger": p_ledger,
@@ -1875,12 +1898,17 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         # Roll back any newly created ledgers that were not used by any succeeded voucher
         registered_masters = []
+        rolled_back_masters = []
         for l_low, meta in created_in_batch.items():
             if l_low in used_by_succeeded:
                 registered_masters.append(meta)
             else:
-                client.delete_ledger(meta["name"])
-                active_masters_low.discard(l_low)
+                del_res = client.delete_ledger(meta["name"])
+                if del_res.get("status") == "SUCCESS":
+                    rolled_back_masters.append(meta["name"])
+                    active_masters_low.discard(l_low)
+                else:
+                    print(f"[TallyRollback WARN] Could not delete orphan ledger '{meta['name']}': {del_res.get('message')}")
 
         record_completed([voucher_fingerprint(vouchers[i], _company)
                           for i, r in enumerate(results) if r.get("status") == "SUCCESS"])

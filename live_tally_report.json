@@ -1,0 +1,706 @@
+{
+  "run_id": "20261228131917",
+  "company": "Test",
+  "books_from": "20260401",
+  "other_open_companies": [
+    "TallyBridge",
+    "Test 1"
+  ],
+  "cases": [
+    {
+      "section": "1",
+      "case": "Tally reachable on :9000",
+      "status": "PASS",
+      "detail": "http://localhost:9000"
+    },
+    {
+      "section": "1",
+      "case": "fetch_master_ledgers non-empty",
+      "status": "PASS",
+      "detail": "90 ledgers fetched"
+    },
+    {
+      "section": "1",
+      "case": "Case/whitespace ledger normalization",
+      "status": "PASS",
+      "detail": "'  CASH  ' -> 'Cash'"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Customer)",
+      "status": "PASS",
+      "detail": "inferred='Sundry Debtors' expected='Sundry Debtors'",
+      "inferred": "Sundry Debtors",
+      "expected": "Sundry Debtors"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Vendor)",
+      "status": "PASS",
+      "detail": "inferred='Sundry Creditors' expected='Sundry Creditors'",
+      "inferred": "Sundry Creditors",
+      "expected": "Sundry Creditors"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Sales)",
+      "status": "PASS",
+      "detail": "inferred='Sales Accounts' expected='Sales Accounts'",
+      "inferred": "Sales Accounts",
+      "expected": "Sales Accounts"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Purchase)",
+      "status": "PASS",
+      "detail": "inferred='Purchase Accounts' expected='Purchase Accounts'",
+      "inferred": "Purchase Accounts",
+      "expected": "Purchase Accounts"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Freight)",
+      "status": "PASS",
+      "detail": "inferred='Direct Expenses' expected='Direct Expenses'",
+      "inferred": "Direct Expenses",
+      "expected": "Direct Expenses"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Rent)",
+      "status": "PASS",
+      "detail": "inferred='Indirect Expenses' expected='Indirect Expenses'",
+      "inferred": "Indirect Expenses",
+      "expected": "Indirect Expenses"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Software)",
+      "status": "PASS",
+      "detail": "inferred='Indirect Expenses' expected='Indirect Expenses'",
+      "inferred": "Indirect Expenses",
+      "expected": "Indirect Expenses"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Bank Charges)",
+      "status": "PASS",
+      "detail": "inferred='Indirect Expenses' expected='Indirect Expenses'",
+      "inferred": "Indirect Expenses",
+      "expected": "Indirect Expenses"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 HDFC Bank)",
+      "status": "PASS",
+      "detail": "inferred='Bank Accounts' expected='Bank Accounts'",
+      "inferred": "Bank Accounts",
+      "expected": "Bank Accounts"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 ICICI Bank)",
+      "status": "PASS",
+      "detail": "inferred='Bank Accounts' expected='Bank Accounts'",
+      "inferred": "Bank Accounts",
+      "expected": "Bank Accounts"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 CGST)",
+      "status": "PASS",
+      "detail": "inferred='Duties & Taxes' expected='Duties & Taxes'",
+      "inferred": "Duties & Taxes",
+      "expected": "Duties & Taxes"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 SGST)",
+      "status": "PASS",
+      "detail": "inferred='Duties & Taxes' expected='Duties & Taxes'",
+      "inferred": "Duties & Taxes",
+      "expected": "Duties & Taxes"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 IGST)",
+      "status": "PASS",
+      "detail": "inferred='Duties & Taxes' expected='Duties & Taxes'",
+      "inferred": "Duties & Taxes",
+      "expected": "Duties & Taxes"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 TDS Payable)",
+      "status": "PASS",
+      "detail": "inferred='Duties & Taxes' expected='Duties & Taxes'",
+      "inferred": "Duties & Taxes",
+      "expected": "Duties & Taxes"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 TDS Receivable)",
+      "status": "PASS",
+      "detail": "inferred='Current Assets' expected='Current Assets'",
+      "inferred": "Current Assets",
+      "expected": "Current Assets"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Laptop)",
+      "status": "PASS",
+      "detail": "inferred='Fixed Assets' expected='Fixed Assets'",
+      "inferred": "Fixed Assets",
+      "expected": "Fixed Assets"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Loan)",
+      "status": "PASS",
+      "detail": "inferred='Loans (Liability)' expected='Loans (Liability)'",
+      "inferred": "Loans (Liability)",
+      "expected": "Loans (Liability)"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Capital)",
+      "status": "PASS",
+      "detail": "inferred='Capital Account' expected='Capital Account'",
+      "inferred": "Capital Account",
+      "expected": "Capital Account"
+    },
+    {
+      "section": "2-infer",
+      "case": "infer_parent_group(TBA131917 Round Off)",
+      "status": "PASS",
+      "detail": "inferred='Indirect Expenses' expected='Indirect Expenses'",
+      "inferred": "Indirect Expenses",
+      "expected": "Indirect Expenses"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Customer",
+      "status": "PASS",
+      "detail": "actual='Sundry Debtors' expected='Sundry Debtors'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Vendor",
+      "status": "PASS",
+      "detail": "actual='Sundry Creditors' expected='Sundry Creditors'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Sales",
+      "status": "PASS",
+      "detail": "actual='Sales Accounts' expected='Sales Accounts'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Purchase",
+      "status": "PASS",
+      "detail": "actual='Purchase Accounts' expected='Purchase Accounts'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Freight",
+      "status": "PASS",
+      "detail": "actual='Direct Expenses' expected='Direct Expenses'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Rent",
+      "status": "PASS",
+      "detail": "actual='Indirect Expenses' expected='Indirect Expenses'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Software",
+      "status": "PASS",
+      "detail": "actual='Indirect Expenses' expected='Indirect Expenses'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Bank Charges",
+      "status": "PASS",
+      "detail": "actual='Indirect Expenses' expected='Indirect Expenses'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 HDFC Bank",
+      "status": "PASS",
+      "detail": "actual='Bank Accounts' expected='Bank Accounts'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 ICICI Bank",
+      "status": "PASS",
+      "detail": "actual='Bank Accounts' expected='Bank Accounts'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 CGST",
+      "status": "PASS",
+      "detail": "actual='Duties & Taxes' expected='Duties & Taxes'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 SGST",
+      "status": "PASS",
+      "detail": "actual='Duties & Taxes' expected='Duties & Taxes'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 IGST",
+      "status": "PASS",
+      "detail": "actual='Duties & Taxes' expected='Duties & Taxes'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 TDS Payable",
+      "status": "PASS",
+      "detail": "actual='Duties & Taxes' expected='Duties & Taxes'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 TDS Receivable",
+      "status": "PASS",
+      "detail": "actual='Current Assets' expected='Current Assets'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Laptop",
+      "status": "PASS",
+      "detail": "actual='Fixed Assets' expected='Fixed Assets'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Loan",
+      "status": "PASS",
+      "detail": "actual='Loans (Liability)' expected='Loans (Liability)'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Capital",
+      "status": "PASS",
+      "detail": "actual='Capital Account' expected='Capital Account'"
+    },
+    {
+      "section": "2-verify",
+      "case": "Tally parent group: TBA131917 Round Off",
+      "status": "PASS",
+      "detail": "actual='Indirect Expenses' expected='Indirect Expenses'"
+    },
+    {
+      "section": "2-neg",
+      "case": "Invalid parent group rejected cleanly",
+      "status": "PASS",
+      "detail": "resp={'status': 'FAILED', 'message': \"Group 'TB_INVALID_GROUP_XYZ' does not exist!\"} exists_in_tally=False"
+    },
+    {
+      "section": "3",
+      "case": "Post 14 regular vouchers batch",
+      "status": "PASS",
+      "detail": "success=14 fail=0",
+      "failures": []
+    },
+    {
+      "section": "3",
+      "case": "Read-back verification (count, regular, Dr==Cr)",
+      "status": "PASS",
+      "detail": "found=14/14 all_balanced=True all_regular=True"
+    },
+    {
+      "section": "3-prec",
+      "case": "Paise precision round-trip (1234.56+222.22=1456.78)",
+      "status": "PASS",
+      "detail": "[{'ledger': 'TBA131917 Customer', 'amount': Decimal('-1456.78'), 'is_deemed_positive': 'Yes'}, {'ledger': 'TBA131917 IGST', 'amount': Decimal('222.22'), 'is_deemed_positive': 'No'}, {'ledger': 'TBA131917 Sales', 'amount': Decimal('1234.56'), 'is_deemed_positive': 'No'}]"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Unbalanced (diff 10.00)",
+      "status": "PASS",
+      "detail": "Debits and credits do not balance"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Tolerance boundary (diff 0.50)",
+      "status": "PASS",
+      "detail": "Debits and credits do not balance"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Tolerance boundary (diff 0.05)",
+      "status": "PASS",
+      "detail": "Debits and credits do not balance"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Zero amount (0/0)",
+      "status": "PASS",
+      "detail": "Amount is zero \u2014 nothing to post"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Single-leg (Dr only)",
+      "status": "PASS",
+      "detail": "Amount is zero \u2014 nothing to post; Debits and credits do not balance"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Blank ledger name",
+      "status": "PASS",
+      "detail": "Missing ledger name on an entry line"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Low confidence (60%)",
+      "status": "PASS",
+      "detail": "Confidence 60% is below the 75% gate \u2014 review individually"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Compliance error flag",
+      "status": "PASS",
+      "detail": "Duplicate GSTIN"
+    },
+    {
+      "section": "4-gate",
+      "case": "eligibility_reasons blocks Bulk ineligible draft",
+      "status": "PASS",
+      "detail": "Review individually \u2014 not eligible for bulk posting"
+    },
+    {
+      "section": "4-tol",
+      "case": "Tolerance 0.03 behavior (app vs Tally)",
+      "status": "PASS",
+      "detail": "app_allows=False, tally={'status': 'FAILED', 'message': 'Tally rejected voucher (no LINEERROR returned; raw=<RESPONSE>\\r\\n <CREATED>0</CREATED>\\r\\n <ALTERED>0</ALTERED>\\r\\n <DELETED>0</DELETED>\\r\\n <LASTVCHID>0</LASTVCHID>\\r\\n <LASTMID>0</LASTMID>\\r\\n <COMBINED>0</COMBINED>\\r\\n <IG).'}"
+    },
+    {
+      "section": "4-zero",
+      "case": "Blocked invalid batch creates ZERO entries in Tally",
+      "status": "PASS",
+      "detail": "before=112 after=112 expected=112 push_ok=0"
+    },
+    {
+      "section": "5-atom",
+      "case": "Non-existent ledger rejected, Day Book unchanged",
+      "status": "PASS",
+      "detail": "resp={'status': 'FAILED', 'message': \"Ledger 'TB_NON_EXISTENT_999' does not exist!\"} before=112 after=112"
+    },
+    {
+      "section": "5-xml",
+      "case": "Special chars (&, <, >, \", ', \u20b9) round-trip",
+      "status": "PASS",
+      "detail": "posted=True read_narration=TBTEST-20261228131917 A&B <Test> \"Q\" 'S' \u20b9999"
+    },
+    {
+      "section": "5-mix",
+      "case": "Mixed batch (2 valid, 1 unbal skipped, 1 bad-date failed, 0 orphan)",
+      "status": "PASS",
+      "detail": "ok=2 fail=1 skip=1 db_delta=2 orphan_exists=False"
+    },
+    {
+      "section": "5-retry",
+      "case": "Fix-and-retry posts only fixed (2), skips succeeded (2)",
+      "status": "PASS",
+      "detail": "ok=2 skip=2 db_delta=2"
+    },
+    {
+      "section": "6-dup",
+      "case": "Re-posting identical voucher blocked (only 1 in Tally)",
+      "status": "PASS",
+      "detail": "1st=1 2nd=0 skipped=1 db_delta=1"
+    },
+    {
+      "section": "6-distinct",
+      "case": "Distinct vouchers same amount & date both post",
+      "status": "PASS",
+      "detail": "ok=2/2"
+    },
+    {
+      "section": "6-fp",
+      "case": "Fingerprint updates when entry ledger edited",
+      "status": "PASS",
+      "detail": "orig != edit: True"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('2026-05-01')",
+      "status": "PASS",
+      "detail": "got=20260501 expected=20260501"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('02-05-2026')",
+      "status": "PASS",
+      "detail": "got=20260502 expected=20260502"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('01/05/2026')",
+      "status": "PASS",
+      "detail": "got=20260501 expected=20260501"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('20260502')",
+      "status": "PASS",
+      "detail": "got=20260502 expected=20260502"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('02/01/2026')",
+      "status": "PASS",
+      "detail": "got=20260102 expected=20260102"
+    },
+    {
+      "section": "7-date",
+      "case": "normalize_date('01/02/2026')",
+      "status": "PASS",
+      "detail": "got=20260201 expected=20260201"
+    },
+    {
+      "section": "8-tb",
+      "case": "Trial Balance delta strictly 0.00",
+      "status": "PASS",
+      "detail": "sum(actual_delta)=0.00"
+    },
+    {
+      "section": "8-recon",
+      "case": "Every test ledger reconciled to the paisa",
+      "status": "PASS",
+      "detail": "21/21 ledgers match exact expected delta"
+    },
+    {
+      "section": "8-iso",
+      "case": "Zero leakage into other open companies",
+      "status": "PASS",
+      "detail": "before={'TallyBridge': 35, 'Test 1': 1} after={'TallyBridge': 35, 'Test 1': 1}"
+    }
+  ],
+  "findings": [],
+  "reconciliation": {
+    "total_delta": "0.00",
+    "all_ledgers_matched": true,
+    "ledgers": [
+      {
+        "ledger": "Cash",
+        "parent": "Cash-in-Hand",
+        "before": "12000.00",
+        "after": "15000.00",
+        "expected_delta": "3000.00",
+        "actual_delta": "3000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Bank Charges",
+        "parent": "Indirect Expenses",
+        "before": "0.00",
+        "after": "-17.70",
+        "expected_delta": "-17.70",
+        "actual_delta": "-17.70",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 CGST",
+        "parent": "Duties & Taxes",
+        "before": "0.00",
+        "after": "693.00",
+        "expected_delta": "693.00",
+        "actual_delta": "693.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Capital",
+        "parent": "Capital Account",
+        "before": "0.00",
+        "after": "60000.00",
+        "expected_delta": "60000.00",
+        "actual_delta": "60000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Customer",
+        "parent": "Sundry Debtors",
+        "before": "0.00",
+        "after": "-2666.78",
+        "expected_delta": "-2666.78",
+        "actual_delta": "-2666.78",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Freight",
+        "parent": "Direct Expenses",
+        "before": "0.00",
+        "after": "-250.00",
+        "expected_delta": "-250.00",
+        "actual_delta": "-250.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 HDFC Bank",
+        "parent": "Bank Accounts",
+        "before": "0.00",
+        "after": "-106883.30",
+        "expected_delta": "-106883.30",
+        "actual_delta": "-106883.30",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 ICICI Bank",
+        "parent": "Bank Accounts",
+        "before": "0.00",
+        "after": "-3000.00",
+        "expected_delta": "-3000.00",
+        "actual_delta": "-3000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 IGST",
+        "parent": "Duties & Taxes",
+        "before": "0.00",
+        "after": "-47.78",
+        "expected_delta": "-47.78",
+        "actual_delta": "-47.78",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Laptop",
+        "parent": "Fixed Assets",
+        "before": "0.00",
+        "after": "-50000.00",
+        "expected_delta": "-50000.00",
+        "actual_delta": "-50000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Loan",
+        "parent": "Loans (Liability)",
+        "before": "0.00",
+        "after": "40000.00",
+        "expected_delta": "40000.00",
+        "actual_delta": "40000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 OrphanFail",
+        "parent": "Indirect Expenses",
+        "before": "0.00",
+        "after": "-140.00",
+        "expected_delta": "-140.00",
+        "actual_delta": "-140.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Purchase",
+        "parent": "Purchase Accounts",
+        "before": "0.00",
+        "after": "-3300.00",
+        "expected_delta": "-3300.00",
+        "actual_delta": "-3300.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Rent",
+        "parent": "Indirect Expenses",
+        "before": "0.00",
+        "after": "-1000.00",
+        "expected_delta": "-1000.00",
+        "actual_delta": "-1000.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Round Off",
+        "parent": "Indirect Expenses",
+        "before": "0.00",
+        "after": "0.49",
+        "expected_delta": "0.49",
+        "actual_delta": "0.49",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 SGST",
+        "parent": "Duties & Taxes",
+        "before": "0.00",
+        "after": "693.00",
+        "expected_delta": "693.00",
+        "actual_delta": "693.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Sales",
+        "parent": "Sales Accounts",
+        "before": "0.00",
+        "after": "10734.07",
+        "expected_delta": "10734.07",
+        "actual_delta": "10734.07",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Software",
+        "parent": "Indirect Expenses",
+        "before": "0.00",
+        "after": "-500.00",
+        "expected_delta": "-500.00",
+        "actual_delta": "-500.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 TDS Payable",
+        "parent": "Duties & Taxes",
+        "before": "0.00",
+        "after": "175.00",
+        "expected_delta": "175.00",
+        "actual_delta": "175.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 TDS Receivable",
+        "parent": "Current Assets",
+        "before": "0.00",
+        "after": "-500.00",
+        "expected_delta": "-500.00",
+        "actual_delta": "-500.00",
+        "diff": "0.00",
+        "match": true
+      },
+      {
+        "ledger": "TBA131917 Vendor",
+        "parent": "Sundry Creditors",
+        "before": "0.00",
+        "after": "53010.00",
+        "expected_delta": "53010.00",
+        "actual_delta": "53010.00",
+        "diff": "0.00",
+        "match": true
+      }
+    ]
+  },
+  "summary": {
+    "total_cases": 72,
+    "passed": 72,
+    "failed": 0,
+    "errors": 0,
+    "findings_count": 0
+  }
+}

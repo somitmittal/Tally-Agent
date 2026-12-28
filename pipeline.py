@@ -104,9 +104,20 @@ def log(msg: str, style: str = ""):
 
 
 def validate_voucher_balance(voucher: dict) -> bool:
-    """Verifies debits and credits balance to 0 within 0.05 tolerance."""
-    total = sum(float(e["amount"]) for e in voucher["entries"])
-    return abs(total) < 0.05
+    """Verifies debits and credits balance strictly to 0 using exact Decimal arithmetic."""
+    from decimal import Decimal, InvalidOperation
+
+    entries = voucher.get("entries") or []
+    if not entries:
+        return False
+    total = Decimal("0")
+    for e in entries:
+        try:
+            amt = Decimal(str(e.get("amount", 0)))
+        except (InvalidOperation, ValueError, TypeError):
+            return False
+        total += amt
+    return total == Decimal("0")
 
 
 def normalize_date(date_str: str) -> str:
@@ -158,12 +169,53 @@ def infer_parent_group(
     if any(k in name_lower for k in ["bank interest", "interest received", "credit interest", "int.pd"]):
         return "Indirect Incomes"
 
+    # Receivables / Prepaid / Advance Tax (must run BEFORE generic 'tds'/'tax' -> Duties & Taxes)
+    if any(
+        k in name_lower
+        for k in ["tds receivable", "tcs receivable", "advance tax", "input gst", "input cgst", "input sgst", "input igst", "prepaid", "security deposit"]
+    ):
+        return "Current Assets"
+
     # Duties & Taxes
     if any(
         k in name_lower
         for k in ["cgst", "sgst", "igst", "tax", "vat", "gst", "tds", "tcs", "duty", "duties", "cess", "rcm", "excise", "customs"]
     ):
         return "Duties & Taxes"
+
+    # Capital & Drawings
+    if any(k in name_lower for k in ["capital", "drawings", "proprietor", "partner equity", "share capital"]):
+        return "Capital Account"
+
+    # Fixed Assets
+    if any(
+        k in name_lower
+        for k in ["laptop", "computer", "machinery", "machine", "furniture", "fixture", "vehicle", "equipment", "plant", "building", "fixed asset", "office equipment"]
+    ):
+        return "Fixed Assets"
+
+    # Direct Expenses
+    if any(
+        k in name_lower
+        for k in ["freight", "carriage inward", "loading", "unloading", "power & fuel", "power and fuel", "direct expense", "wages"]
+    ):
+        return "Direct Expenses"
+
+    # Round Off
+    if any(k in name_lower for k in ["round off", "roundoff", "rounding off", "rounding"]):
+        return "Indirect Expenses"
+
+    # Interest expense (must run BEFORE generic 'loan' -> Loans (Liability))
+    if any(k in name_lower for k in ["interest on loan", "interest paid", "interest expense", "int on loan"]):
+        return "Indirect Expenses"
+
+    # Returns & Commission (must run BEFORE is_party fallback)
+    if "sales return" in name_lower:
+        return "Sales Accounts"
+    if "purchase return" in name_lower:
+        return "Purchase Accounts"
+    if "commission received" in name_lower:
+        return "Indirect Incomes"
 
     # Loans & Financial Liabilities (evaluated before generic bank name match)
     if any(k in name_lower for k in ["emi", "loan", "bajaj finance", "hdb financial", "tata capital", "financial"]):

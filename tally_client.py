@@ -6,8 +6,14 @@ Communicates with Tally's local XML server (default port 9000).
 import html
 import re
 from typing import Any, Dict, List, Optional
+from xml.sax.saxutils import escape as _sax_escape
 import defusedxml.ElementTree as ET
 import requests
+
+
+def _xml_escape(value: Any) -> str:
+    """XML 1.0-safe escaping (uses &apos; instead of HTML's &#x27; for Tally compatibility)."""
+    return _sax_escape(str(value or ""), {'"': "&quot;", "'": "&apos;"})
 
 
 def sanitize_tally_xml(xml_text: str) -> str:
@@ -136,7 +142,7 @@ class TallyClient:
     def fetch_master_ledgers(self) -> List[str]:
         """Queries Tally for all existing master ledger names via TDL collection with fallback."""
         company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )
@@ -216,12 +222,12 @@ class TallyClient:
     ) -> Dict[str, str]:
         """Creates a ledger using clean schema defaults without F11 bill-wise conflicts."""
         company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )
-        clean_name = html.escape(ledger_name)
-        clean_parent = html.escape(parent_group)
+        clean_name = _xml_escape(ledger_name)
+        clean_parent = _xml_escape(parent_group)
 
         request_xml = f"""<ENVELOPE>
     <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
@@ -283,11 +289,11 @@ class TallyClient:
     def delete_ledger(self, ledger_name: str) -> Dict[str, str]:
         """Deletes a ledger from Tally (used to roll back newly created orphan ledgers on voucher failure)."""
         company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )
-        clean_name = html.escape(ledger_name)
+        clean_name = _xml_escape(ledger_name)
         request_xml = f"""<ENVELOPE>
     <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
     <BODY>
@@ -324,19 +330,19 @@ class TallyClient:
     ) -> Dict[str, str]:
         optional_str = "Yes" if is_optional else "No"
         company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )
 
-        clean_vtype = html.escape(voucher_data["voucher_type"])
-        clean_date = html.escape(voucher_data["date"])
-        clean_party = html.escape(voucher_data["party_ledger"])
-        clean_narration = html.escape(
+        clean_vtype = _xml_escape(voucher_data["voucher_type"])
+        clean_date = _xml_escape(voucher_data["date"])
+        clean_party = _xml_escape(voucher_data.get("party_ledger", ""))
+        clean_narration = _xml_escape(
             voucher_data.get("narration", "Imported via AI Bridge")
         )
-        clean_vnumber = html.escape(str(voucher_data.get("voucher_number", "")))
-        clean_ref = html.escape(str(voucher_data.get("reference", "")))
+        clean_vnumber = _xml_escape(str(voucher_data.get("voucher_number", "")))
+        clean_ref = _xml_escape(str(voucher_data.get("reference", "")))
 
         vnum_tag = f"\n                        <VOUCHERNUMBER>{clean_vnumber}</VOUCHERNUMBER>" if clean_vnumber else ""
         ref_tag = f"\n                        <REFERENCE>{clean_ref}</REFERENCE>" if clean_ref else ""
@@ -348,7 +354,7 @@ class TallyClient:
         for entry in sorted_entries:
             amt = float(entry["amount"])
             is_deemed_positive = "Yes" if amt < 0 else "No"
-            clean_entry_ledger = html.escape(entry["ledger"])
+            clean_entry_ledger = _xml_escape(entry["ledger"])
 
             # Attach On-Account bill allocation to party ledger to satisfy bill-wise tracking
             bill_alloc_xml = ""
@@ -421,7 +427,7 @@ class TallyClient:
             err_msg = (
                 "; ".join(all_errs)
                 if all_errs
-                else "Tally rejected voucher (check date bounds or educational mode restriction)."
+                else f"Tally rejected voucher (no LINEERROR returned; raw={resp_xml[:160].strip()})."
             )
             return {"status": "FAILED", "message": err_msg.strip()}
 
@@ -431,7 +437,7 @@ class TallyClient:
         Returns normalized voucher dicts; returns [] cleanly if Tally is offline or unsupported.
         """
         company_tag = (
-            f"<SVCURRENTCOMPANY>{html.escape(self.company)}</SVCURRENTCOMPANY>"
+            f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
             else ""
         )

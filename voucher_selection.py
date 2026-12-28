@@ -14,6 +14,7 @@ Gate rules (existing product safety rules, now enforced on bulk post):
 - compliance errors / blocking exceptions cannot post.
 """
 import json
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -96,8 +97,14 @@ def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
         reasons.append("Missing ledger name on an entry line")
     if entries and voucher_amount(voucher) <= 0:
         reasons.append("Amount is zero — nothing to post")
-    total = sum(_amount(e.get("amount")) for e in entries)
-    if entries and abs(total) >= 0.05:
+    total = Decimal("0")
+    for e in entries:
+        try:
+            total += Decimal(str(e.get("amount") or 0))
+        except (InvalidOperation, ValueError, TypeError):
+            reasons.append("Invalid amount on an entry line")
+            break
+    if entries and total != Decimal("0"):
         reasons.append("Debits and credits do not balance")
     conf = _confidence_pct(voucher)
     if conf is not None and conf < CONFIDENCE_GATE:

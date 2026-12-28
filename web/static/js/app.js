@@ -2161,20 +2161,34 @@
         e.stopPropagation();
         const action = btnToggle.dataset.action;
         if (action === 'switch-to-existing') {
-          entry.create_as_new = false;
-          if (closest && closest.master) {
-            entry.ledger = closest.master;
+          if (!state.knownMasters || state.knownMasters.length === 0) {
+            showToast('No Tally master ledgers loaded yet. Check Tally connection or open a company.', 'error');
+            return;
           }
-          showToast(`Switched to Existing Ledger. Select from Tally masters.`, 'info');
+          if (ledgerInput) {
+            ledgerInput.focus();
+            ledgerInput.select();
+            showAutocomplete(ledgerInput, state.knownMasters, (chosen) => {
+              entry.ledger = chosen;
+              entry.create_as_new = false;
+              entry.is_matched = true;
+              entry.matched_master = chosen;
+              ledgerInput.value = chosen;
+              recalculateVouchers();
+              renderVouchers();
+              showToast(`Selected Tally Master: "${chosen}"`, 'success');
+            }, true);
+          }
+          return;
         } else {
           entry.create_as_new = true;
           if (entry.raw_ledger_name) {
             entry.ledger = entry.raw_ledger_name;
           }
           showToast(`Switched to Create New Ledger in Tally.`, 'info');
+          recalculateVouchers();
+          renderVouchers();
         }
-        recalculateVouchers();
-        renderVouchers();
       });
     }
 
@@ -2729,17 +2743,30 @@
   // ==========================================================================
   // AUTOCOMPLETE POPUP
   // ==========================================================================
-  function showAutocomplete(inputEl, candidates, onSelect) {
-    const val = inputEl.value.toLowerCase().trim();
-    if (!val || candidates.length === 0) {
+  function showAutocomplete(inputEl, candidates, onSelect, showAll = false) {
+    if (!candidates || candidates.length === 0) {
       closeAutocomplete();
       return;
     }
 
-    const matches = candidates.filter(c => c.toLowerCase().includes(val)).slice(0, 8);
-    if (matches.length === 0) {
-      closeAutocomplete();
-      return;
+    const val = (inputEl.value || '').toLowerCase().trim();
+    let matches;
+    if (!val) {
+      if (!showAll) {
+        closeAutocomplete();
+        return;
+      }
+      matches = candidates.slice(0, 50);
+    } else {
+      matches = candidates.filter(c => c.toLowerCase().includes(val)).slice(0, 50);
+      if (matches.length === 0) {
+        if (!showAll) {
+          closeAutocomplete();
+          return;
+        }
+        // Raw extracted text doesn't match any Tally master yet — show all live masters
+        matches = candidates.slice(0, 50);
+      }
     }
 
     const rect = inputEl.getBoundingClientRect();
@@ -2748,6 +2775,8 @@
     portal.style.top = `${rect.bottom + window.scrollY + 4}px`;
     portal.style.left = `${rect.left + window.scrollX}px`;
     portal.style.width = `${Math.max(rect.width, 240)}px`;
+    portal.style.maxHeight = '280px';
+    portal.style.overflowY = 'auto';
     portal.classList.remove('hidden');
 
     matches.forEach(m => {
