@@ -13,10 +13,15 @@ Gate rules (existing product safety rules, now enforced on bulk post):
   be bulk-posted; they must be reviewed and posted individually;
 - compliance errors / blocking exceptions cannot post.
 """
+import hashlib
+import os
 import json
+import re
+from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Dict, List
+from workspace_state import atomic_write_text, file_lock, resolve_state_path
 
 REGISTRY_PATH = Path(__file__).parent / ".completed_vouchers.json"
 
@@ -53,37 +58,98 @@ def _confidence_pct(voucher: Dict[str, Any]):
     return conf * 100 if conf <= 1 else conf
 
 
+def _collapse(value) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip().lower().strip(" .,")
+
+
+def _canon_company(value) -> str:
+    text = re.sub(r"[^a-z0-9 ]+", " ", _collapse(value))
+    text = re.sub(r"\s+", " ", text).strip()
+    for suffix in (" private limited", " pvt ltd", " limited", " ltd", " llp"):
+        if text.endswith(suffix):
+            text = text[: -len(suffix)].strip()
+    return text
+
+
+def _canon_date(raw) -> str:
+    text = str(raw or "").strip()
+    for fmt in ("%Y%m%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y",
+                "%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y",
+                "%b %d, %Y", "%d-%b-%y", "%d-%m-%y", "%b %d %Y",
+                "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y%m%d")
+        except ValueError:
+            continue
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) == 8 and text[2:3] in "/-.":
+        return digits[4:] + digits[2:4] + digits[:2]
+    if len(digits) == 7 and text[1:2] in "/-.":  # 1/4/2026
+        return digits[3:] + digits[1:3] + "0" + digits[0]
+    return digits
+
+
 def fingerprint(voucher: Dict[str, Any], company: str = "") -> str:
-    """Identity from what actually posts: company, type, date, reference and
-    the sorted entry lines (ledger + signed amount). Party fields are not
-    trusted — they go stale when an entry ledger is edited."""
-    lines = sorted(
-        f"{(e.get('ledger') or '').strip().lower()}={_amount(e.get('amount')):.2f}"
-        for e in voucher.get("entries", []))
+    """Identity from what actually posts. Canonicalised so the same
+    voucher re-uploaded with a different date format, extra spaces or a
+    zero-amount line still fingerprints identically."""
+    by_ledger = {}
+    for e in voucher.get("entries", []) if isinstance(voucher, dict) else []:
+        if not isinstance(e, dict):
+            continue
+        amt = Decimal(str(e.get("amount") or 0)).quantize(Decimal("0.01")) \
+            if _amount(e.get("amount")) else Decimal("0.00")
+        if amt == 0:
+            continue
+        key = _collapse(e.get("ledger"))
+        by_ledger[key] = by_ledger.get(key, Decimal("0")) + amt
+    lines = [f"{k}={v:.2f}" for k, v in by_ledger.items() if v != 0]
     return "|".join([
-        (company or "").strip().lower(),
-        (voucher.get("voucher_type") or "").strip().lower(),
-        str(voucher.get("date") or "").replace("-", ""),
-        str(voucher.get("reference") or "").strip().lower(),
-        ";".join(lines),
+        _canon_company(company), _collapse(voucher.get("voucher_type")),
+        _canon_date(voucher.get("date")), re.sub(r"[^a-z0-9]+", "", _collapse(voucher.get("reference"))),
+        ";".join(sorted(lines)),
     ])
 
 
+class RegistryCorrupt(RuntimeError):
+    """Completed-voucher registry exists but cannot be read. Duplicate
+    protection must fail loud, never silently switch off."""
+
+
+def company_registry_path(company: str, base=None) -> Path:
+    """Company-scoped (not workspace-scoped) registry: two workspaces
+    bound to the same Tally company share duplicate protection."""
+    root = Path(base) if base else (
+        Path(os.environ["TALLYBRIDGE_WORKSPACES_DIR"]).parent / "company-registry"
+        if os.environ.get("TALLYBRIDGE_WORKSPACES_DIR")
+        else Path(__file__).parent / ".web_uploads" / "company-registry")
+    digest = hashlib.sha256(_canon_company(company).encode()).hexdigest()[:32]
+    return root / digest / "registry.json"
+
+
 def load_completed_registry(path: Path = REGISTRY_PATH) -> List[str]:
+    path = resolve_state_path(path)
+    if not path.exists():
+        return []
+    if not path.is_file():
+        raise RegistryCorrupt("Completed-voucher registry is not a regular file.")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return list(data.get("fingerprints", [])) if isinstance(data, dict) else []
-    except Exception:
-        return []
+    except Exception as exc:
+        raise RegistryCorrupt(f"Completed-voucher registry is unreadable: {exc}")
+    if not isinstance(data, dict) or not isinstance(data.get("fingerprints"), list):
+        raise RegistryCorrupt("Completed-voucher registry has an unexpected shape.")
+    return [str(x) for x in data["fingerprints"]]
 
 
 def record_completed(fingerprints, path: Path = REGISTRY_PATH) -> None:
-    try:
+    """Locked load-modify-write (cross-process), no eviction: evicting
+    old fingerprints would make old vouchers re-postable. Raises on
+    failure so callers surface a warning instead of losing protection."""
+    path = resolve_state_path(path)
+    with file_lock(path):
         merged = list(dict.fromkeys(load_completed_registry(path) + list(fingerprints)))
-        path.write_text(json.dumps({"fingerprints": merged[-5000:]}, indent=2),
-                        encoding="utf-8")
-    except Exception:
-        pass
+        atomic_write_text(path, json.dumps({"fingerprints": merged}, indent=2))
 
 
 def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
@@ -106,13 +172,17 @@ def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
             break
     if entries and total != Decimal("0"):
         reasons.append("Debits and credits do not balance")
+    if isinstance(voucher.get("confidence"), (str, bool)) or isinstance(voucher.get("_confidence"), (str, bool)):
+        reasons.append("Confidence is unreadable — review individually")
     conf = _confidence_pct(voucher)
     if conf is not None and conf < CONFIDENCE_GATE:
         reasons.append(f"Confidence {conf:.0f}% is below the {CONFIDENCE_GATE}% gate — review individually")
-    if bulk and voucher.get("bulk_eligible") is False:
+    if bulk and (voucher.get("bulk_eligible") is False or str(voucher.get("bulk_eligible")).strip().lower() in ("false", "no", "0")):
         reasons.append(voucher.get("bulk_exclusion_reason")
                        or "Review individually — not eligible for bulk posting")
-    for flag in voucher.get("compliance_flags") or []:
+    if voucher.get("compliance_flags") and not isinstance(voucher.get("compliance_flags"), list):
+        reasons.append("Compliance status is unreadable — review individually")
+    for flag in voucher.get("compliance_flags") or [] if isinstance(voucher.get("compliance_flags"), list) else []:
         if isinstance(flag, dict) and flag.get("severity") == "error":
             reasons.append(flag.get("message") or "Compliance error must be resolved first")
             break

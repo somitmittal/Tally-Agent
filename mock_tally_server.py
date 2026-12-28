@@ -12,6 +12,14 @@ import sys
 from typing import List, Set, Optional
 import requests
 
+try:
+    from workspace_state import current_workspace_dir, current_workspace_id, mock_enabled, set_mock_enabled
+except Exception:  # pragma: no cover
+    current_workspace_dir = lambda: None
+    current_workspace_id = lambda: None
+    mock_enabled = lambda: False
+    set_mock_enabled = lambda v: None
+
 
 DEFAULT_MOCK_LEDGERS = [
     "Cash",
@@ -29,18 +37,38 @@ DEFAULT_MOCK_LEDGERS = [
     "Bank of Baroda",
 ]
 
-# Shared in-memory master state
-_mock_masters: Set[str] = set(DEFAULT_MOCK_LEDGERS)
-_mock_vouchers: List[dict] = []
+# Per-workspace in-memory master state: each demo visitor workspace has
+# its own masters/vouchers; one visitor's reset never wipes another's.
+_mock_by_ws: dict = {}
+_mock_lock = threading.Lock()
+
+
+def _mock_bucket():
+    key = current_workspace_id() or "__default__"
+    with _mock_lock:
+        return _mock_by_ws.setdefault(
+            key, {"masters": set(DEFAULT_MOCK_LEDGERS), "vouchers": []})
+
+
+class _MastersView:
+    """Live view of the bound workspace's mock masters (back-compat)."""
+    def __iter__(self): return iter(_mock_bucket()["masters"])
+    def __contains__(self, x): return x in _mock_bucket()["masters"]
+    def __len__(self): return len(_mock_bucket()["masters"])
+    def add(self, x): _mock_bucket()["masters"].add(x)
+    def discard(self, x): _mock_bucket()["masters"].discard(x)
+
+
+_mock_masters = _MastersView()
 _orig_requests_post = requests.post
 _in_process_active = False
 
 
 def reset_mock_state():
-    """Resets mock masters and vouchers to default state."""
-    global _mock_masters, _mock_vouchers
-    _mock_masters = set(DEFAULT_MOCK_LEDGERS)
-    _mock_vouchers = []
+    """Reset only the bound workspace's mock masters/vouchers."""
+    bucket = _mock_bucket()
+    bucket["masters"] = set(DEFAULT_MOCK_LEDGERS)
+    bucket["vouchers"] = []
 
 
 def process_mock_xml(xml_payload: str) -> str:
@@ -105,6 +133,14 @@ def process_mock_xml(xml_payload: str) -> str:
             )
             if name:
                 name = name.strip()
+                if (ledger_node.get("ACTION") or "").strip().lower() == "delete":
+                    if name in _mock_masters:
+                        _mock_masters.discard(name)
+                        return "<RESPONSE><DELETED>1</DELETED><ERRORS>0</ERRORS></RESPONSE>"
+                    return ("<RESPONSE><DELETED>0</DELETED><ERRORS>1</ERRORS>"
+                            "<LINEERROR>Ledger does not exist!</LINEERROR></RESPONSE>")
+                if name in _mock_masters:
+                    return "<RESPONSE><CREATED>0</CREATED><ALTERED>1</ALTERED><ERRORS>0</ERRORS></RESPONSE>"
                 _mock_masters.add(name)
                 return "<RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS></RESPONSE>"
 
@@ -132,7 +168,7 @@ def process_mock_xml(xml_payload: str) -> str:
                         f"<LINEERROR>Ledger '{l_name}' does not exist!</LINEERROR></RESPONSE>"
                     )
 
-            _mock_vouchers.append(voucher_node)
+            _mock_bucket()["vouchers"].append(voucher_node)
             return "<RESPONSE><CREATED>1</CREATED><ERRORS>0</ERRORS></RESPONSE>"
 
         return "<RESPONSE><CREATED>0</CREATED><ERRORS>1</ERRORS><LINEERROR>No actionable payload in request.</LINEERROR></RESPONSE>"
@@ -171,7 +207,10 @@ def install_in_process_mock(target_hosts=("127.0.0.1", "localhost")):
         return
 
     def intercepted_post(url, *args, **kwargs):
-        if any(h in url for h in target_hosts):
+        # Per-workspace gate: when a workspace is bound, only the demo
+        # workspace (mock enabled) is intercepted; real workspaces always
+        # reach the real Tally even while a demo session is active.
+        if any(h in url for h in target_hosts) and mock_enabled():
             data = kwargs.get("data", "")
             if isinstance(data, bytes):
                 data = data.decode("utf-8", errors="ignore")
@@ -205,6 +244,7 @@ class MockTallyServer:
         self.thread = None
 
     def start(self):
+        set_mock_enabled(True)
         reset_mock_state()
         if self.in_process:
             install_in_process_mock()

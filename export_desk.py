@@ -58,6 +58,7 @@ import copy
 import csv
 import hashlib
 import io
+from workspace_state import atomic_write_text, resolve_state_path
 import json
 import os
 import re
@@ -1253,8 +1254,8 @@ def evaluate_workspace(ws_in: Dict, as_of: Any = None,
 # --------------------------------------------------------------------------
 
 def _state_path() -> Path:
-    return Path(os.environ.get("TALLYBRIDGE_PHASE6_STATE")
-                or DEFAULT_STATE_PATH)
+    return resolve_state_path(Path(os.environ.get("TALLYBRIDGE_PHASE6_STATE")
+                or DEFAULT_STATE_PATH))
 
 
 def load_state() -> Dict[str, Any]:
@@ -1273,8 +1274,7 @@ def load_state() -> Dict[str, Any]:
 
 def save_state(state: Dict[str, Any]) -> None:
     path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=1, default=str))
+    atomic_write_text(path, json.dumps(state, indent=1, default=str))
 
 
 def reset_state() -> Dict[str, Any]:

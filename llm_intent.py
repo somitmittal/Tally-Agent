@@ -288,94 +288,49 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
                             and _openrouter_base_ok(cfg["openrouter_base"]))
     if cfg["disabled"]:
         provider, model = "offline", ""
-        label = "Offline rules — LLM disabled (TALLYBRIDGE_LLM=off)"
+        label = "Offline rules"
         pill = "Offline rules"
         privacy = "Nothing leaves this computer."
     elif ollama["reachable"] and ollama["model_present"] \
             and cfg["provider_pref"] not in ("gemini", "openrouter"):
-        provider, model = "ollama", cfg["ollama_model"]
-        label = f"Ollama local · {model} — parses language on this computer; figures from your data"
-        pill = f"Ollama local · {model}"
-        privacy = "Local model: nothing leaves this computer."
+        provider, model = "local", ""
+        label = "Local — parses language on this computer; figures from your data"
+        pill = "Local"
+        privacy = "Local processing: nothing leaves this computer."
     elif openrouter_ready and cfg["provider_pref"] not in ("ollama", "gemini"):
-        provider, model = "openrouter", cfg["openrouter_model"]
-        label = f"OpenRouter · {model} — parses language; figures computed locally from your data"
-        pill = f"OpenRouter · {model}"
-        privacy = ("OpenRouter (server consent on; still needs the consent box ticked "
+        provider, model = "cloud", ""
+        label = "Cloud — parses language; figures computed locally from your data"
+        pill = "Cloud"
+        privacy = ("Cloud AI (administrator consent on; still needs your consent tick "
                    "in this browser session before anything is sent): the sentence you type "
-                   "(client names and amounts included) is sent to OpenRouter and the upstream "
-                   "provider serving the model. Free-model data policies vary by provider — "
-                   "some may retain or train on inputs. Figures are computed locally. "
-                   "For real client data, prefer Ollama local.")
+                   "(client names and amounts included) is sent to a cloud AI provider. "
+                   "The provider may retain data or use it to improve its service. "
+                   "Figures are computed locally. For real client data, prefer Local.")
     elif gemini_ready and cfg["provider_pref"] != "ollama":
-        provider, model = "gemini", cfg["gemini_model"]
-        label = f"Gemini · {model} — parses language; figures computed locally from your data"
-        pill = f"Gemini · {model}"
-        privacy = ("Gemini free tier (server consent on; still needs the consent box ticked "
-                   "in this browser session before anything is sent): the sentence you type (client names and amounts included) "
-                   "is sent to Google, which may use free-tier content to improve its products "
-                   "and may have human reviewers read it. Figures are computed locally. "
-                   "For real client data, prefer Ollama local or a paid Gemini tier.")
+        provider, model = "cloud", ""
+        label = "Cloud — parses language; figures computed locally from your data"
+        pill = "Cloud"
+        privacy = ("Cloud AI (administrator consent on; still needs your consent tick "
+                   "in this browser session before anything is sent): the sentence you type "
+                   "(client names and amounts included) is sent to a cloud AI provider, which "
+                   "may retain it, use it to improve its service, and may have human reviewers read it. "
+                   "Figures are computed locally. For real client data, prefer Local.")
     else:
         provider, model = "offline", ""
         label = "Offline rules — figures from your data, nothing leaves this computer"
         pill = "Offline rules"
         privacy = "Nothing leaves this computer."
-        if cfg["openrouter_key_set"] and not cfg["openrouter_consent_env"]:
-            privacy += (" An OpenRouter key is set but NOT used: consent needs BOTH "
-                        "TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server AND the consent "
-                        "box ticked in this browser session. Either one off = nothing sent.")
-        if cfg["gemini_key_set"] and not cfg["gemini_consent_env"]:
-            privacy += (" A Gemini key is set but NOT used: consent needs BOTH "
-                        "TALLYBRIDGE_GEMINI_CONSENT=yes on the server AND the consent "
-                        "box ticked in this browser session. Either one off = nothing sent.")
+        privacy += " Cloud AI is not enabled by your administrator, so nothing is sent."
     status = {
         "provider": provider, "model": model, "label": label, "pill": pill,
         "privacy": privacy, "figures_from": "local state only",
         "budget_seconds": cfg["timeout"],
-        "ollama": {**ollama, "host": cfg["ollama_host"], "model": cfg["ollama_model"],
-                   "host_ok": host_ok},
-        "gemini": {"key_set": cfg["gemini_key_set"], "model": cfg["gemini_model"],
-                   "consent_env": cfg["gemini_consent_env"],
-                   "consent_required": "env_and_ui",
-                   "base_ok": _gemini_base_ok(cfg["gemini_base"])},
-        "openrouter": {"key_set": cfg["openrouter_key_set"], "model": cfg["openrouter_model"],
-                       "consent_env": cfg["openrouter_consent_env"],
-                       "consent_required": "env_and_ui",
-                       "base_ok": _openrouter_base_ok(cfg["openrouter_base"])},
-        "setup": {
-            "ollama_steps": [
-                "Install Ollama from ollama.com (one-time).",
-                f"Run: ollama pull {cfg['ollama_model']}  (~4.7 GB download, needs ~6–8 GB free RAM; "
-                "on weak/CPU-only PCs use a smaller model: ollama pull qwen2.5:3b and set OLLAMA_MODEL=qwen2.5:3b).",
-                "Keep Ollama running, then click Test connection. "
-                "TallyBridge uses it automatically — nothing leaves this computer.",
-            ],
-            "openrouter_steps": [
-                "Get a free key from openrouter.ai (Keys page). Free models are limited "
-                "(about 20 requests/minute and 50/day without purchased credits).",
-                "Set OPENROUTER_API_KEY in the TallyBridge server environment "
-                "(never paste it into chat or code) and restart the server.",
-                "Consent needs BOTH: set TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server AND tick "
-                "the OpenRouter consent box below (per browser session; unticking always stops sending): "
-                "the typed sentence — client names/amounts included — goes to OpenRouter and the "
-                "upstream provider; free-model data policies vary and some providers may retain/train. "
-                "Prefer Ollama local for real client data.",
-                f"Optional: OPENROUTER_MODEL to change the model (default {cfg['openrouter_model']}, "
-                "a specific free model with structured outputs; free model availability changes, "
-                "verify on openrouter.ai/models).",
-            ],
-            "gemini_steps": [
-                "Get a free key from Google AI Studio (aistudio.google.com) and verify the model in AI Studio — model names change; gemini-2.0-flash is shut down.",
-                "Set GEMINI_API_KEY in the TallyBridge server environment "
-                "(never paste it into chat or code) and restart the server.",
-                "Consent needs BOTH: set TALLYBRIDGE_GEMINI_CONSENT=yes on the server AND tick "
-                "the free-tier consent box below (per browser session; unticking always stops sending): "
-                "Google may use free-tier sentences — client names/amounts included — to improve "
-                "its products, with possible human review. Prefer Ollama/paid tier for real client data.",
-                f"Optional: GEMINI_MODEL to change the model (default {cfg['gemini_model']}).",
-            ],
-        },
+        "local": {"ready": bool(ollama["reachable"] and ollama["model_present"])},
+        "cloud": {"consent_env": bool(cfg["gemini_consent_env"] or cfg["openrouter_consent_env"]), "consent_required": "admin_and_ui"},
+        "ollama": {"reachable": ollama["reachable"], "model_present": ollama["model_present"], "host_ok": host_ok},
+        "gemini": {"consent_env": cfg["gemini_consent_env"]},
+        "openrouter": {"consent_env": cfg["openrouter_consent_env"]},
+        "setup": {"steps": ["Local processing works on this computer with nothing sent out.", "Cloud AI is enabled by your administrator; you will be asked for consent before anything is sent.", "Figures are always computed locally from your data."]},
     }
     _cache.update(at=now, status=status)
     return status
@@ -393,8 +348,7 @@ def test_connection(gemini_consent: bool = False,
     if cfg["provider_pref"] not in ("gemini", "openrouter") and st["ollama"]["reachable"]:
         if not st["ollama"]["model_present"]:
             return {"success": False, "engine": st,
-                    "message": f"Ollama is running but {cfg['ollama_model']} is not pulled yet. "
-                               f"Run: ollama pull {cfg['ollama_model']}"}
+                    "message": "Local AI is not ready yet. Ask your administrator to finish setup, or continue with Offline rules."}
         try:
             _post_json(cfg["ollama_host"] + "/api/chat", {
                 "model": cfg["ollama_model"], "stream": False, "keep_alive": "10m",
@@ -402,58 +356,47 @@ def test_connection(gemini_consent: bool = False,
                 "messages": [{"role": "user", "content": "Reply OK"}],
             }, {}, timeout=min(cfg["timeout"], 8))
             return {"success": True, "engine": st,
-                    "message": f"Connected — Ollama answered locally with {cfg['ollama_model']}."}
+                    "message": "Connected — Local AI answered on this computer."}
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
-                    "message": f"Ollama probe failed: {exc}"}
+                    "message": "Local AI did not answer. Offline rules remain active."}
     if cfg["openrouter_key_set"] and cfg["provider_pref"] != "gemini":
         if not or_consent:
             return {"success": False, "engine": st,
-                    "message": "OpenRouter key is set but consent is incomplete, so nothing was sent. "
-                               "Consent needs BOTH TALLYBRIDGE_OPENROUTER_CONSENT=yes on the server "
-                               "AND the consent box ticked here. Tick the box (the typed sentence goes to "
-                               "OpenRouter and the upstream provider; free-model data policies vary), "
-                               "then test again — or use Ollama local."}
+                    "message": "Cloud AI consent is incomplete, so nothing was sent. Tick the Cloud AI consent box (the typed sentence goes to a cloud AI provider, which may retain it), then test again — or stay Local."}
         if not _openrouter_base_ok(cfg["openrouter_base"]):
             return {"success": False, "engine": st,
-                    "message": "OPENROUTER_BASE_URL is not openrouter.ai — refusing to send the key there."}
+                    "message": "Cloud AI is not configured safely, so nothing was sent."}
         try:
             _data, served, _mode = _openrouter_call(
                 cfg, "Reply with JSON only.", 'Sentence: {"ping": true}',
                 {"type": "object", "properties": {"ok": {"type": "boolean"}},
                  "required": ["ok"]}, timeout=min(cfg["timeout"], 8))
             return {"success": True, "engine": st,
-                    "message": f"Connected — OpenRouter {served} answered a real test call; "
-                               "figures still stay local."}
+                    "message": "Connected — Cloud AI answered a real test call; figures still stay local."}
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
-                    "message": f"OpenRouter test call failed: {exc}"}
+                    "message": "Cloud AI test call failed. Nothing else was sent."}
     if cfg["gemini_key_set"]:
         if not consent:
             return {"success": False, "engine": st,
-                    "message": "Gemini key is set but consent is incomplete, so nothing was sent. "
-                               "Consent needs BOTH TALLYBRIDGE_GEMINI_CONSENT=yes on the server "
-                               "AND the consent box ticked here. Tick the box (Google may use free-tier sentences, client "
-                               "names/amounts included, to improve products with possible human "
-                               "review), then test again — or use Ollama local."}
+                    "message": "Cloud AI consent is incomplete, so nothing was sent. Tick the Cloud AI consent box (the typed sentence goes to a cloud AI provider, which may retain it or have it human-reviewed), then test again — or stay Local."}
         if not _gemini_base_ok(cfg["gemini_base"]):
             return {"success": False, "engine": st,
-                    "message": "GEMINI_BASE_URL is not Google's host — refusing to send the key there."}
+                    "message": "Cloud AI is not configured safely, so nothing was sent."}
         try:
             _gemini_call(cfg, "Reply with JSON only.", 'Sentence: {"ping": true}',
                          {"type": "object", "properties": {"ok": {"type": "boolean"}},
                           "required": ["ok"]}, timeout=min(cfg["timeout"], 8))
             return {"success": True, "engine": st,
-                    "message": f"Connected — Gemini {cfg['gemini_model']} answered a real test call; "
-                               "figures still stay local."}
+                    "message": "Connected — Cloud AI answered a real test call; figures still stay local."}
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
-                    "message": f"Gemini test call failed: {exc}"}
+                    "message": "Cloud AI test call failed. Nothing else was sent."}
     if not st["ollama"]["host_ok"]:
-        msg = "OLLAMA_HOST is not a local/LAN address — refusing to use it. Use http://localhost:11434."
+        msg = "Local AI is not configured safely, so it was not used. Offline rules remain active."
     else:
-        msg = ("No local model found and no OpenRouter/Gemini key set — offline rules are active. "
-               f"Install Ollama and run: ollama pull {cfg['ollama_model']}")
+        msg = "Local and Cloud AI are not set up — Offline rules are active. Ask your administrator to enable AI processing."
     return {"success": False, "message": msg, "engine": st}
 
 
@@ -777,7 +720,7 @@ def parse_with_llm(kind: str, text: str, context: str = "",
                 st = engine_status()
                 if not (st["ollama"]["reachable"] and st["ollama"]["model_present"]):
                     raise LLMUnavailable(
-                        "Ollama not running" if not st["ollama"]["reachable"]
+                        "Local AI not running" if not st["ollama"]["reachable"]
                         else f"model {cfg['ollama_model']} not pulled")
                 data = _ollama_parse(cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
                 model = cfg["ollama_model"]
@@ -788,7 +731,7 @@ def parse_with_llm(kind: str, text: str, context: str = "",
                     missing = ("server env TALLYBRIDGE_OPENROUTER_CONSENT=yes" if openrouter_consent
                                else "the consent box ticked in this session")
                     raise LLMUnavailable(
-                        f"OpenRouter consent incomplete (needs env AND UI; missing {missing}) — nothing sent")
+                        "Cloud AI consent incomplete — nothing sent")
                 data, model, schema_mode = _openrouter_parse(
                     cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
             else:
@@ -798,18 +741,18 @@ def parse_with_llm(kind: str, text: str, context: str = "",
                     missing = ("server env TALLYBRIDGE_GEMINI_CONSENT=yes" if gemini_consent
                                else "the consent box ticked in this session")
                     raise LLMUnavailable(
-                        f"Gemini consent incomplete (needs env AND UI; missing {missing}) — nothing sent")
+                        "Cloud AI consent incomplete — nothing sent")
                 data = _gemini_parse(cfg, system, user, schema, timeout=remaining, cancel_event=cancel_event)
                 model = cfg["gemini_model"]
-            names = {"ollama": "Ollama ", "openrouter": "OpenRouter ", "gemini": "Gemini "}
-            meta = {"provider": provider, "model": model,
+            names = {"ollama": "Local", "openrouter": "Cloud AI", "gemini": "Cloud AI"}
+            meta = {"provider": ("local" if provider=="ollama" else "cloud" if provider in ("gemini","openrouter") else provider), "model": "",
                     "latency_ms": int((time.time() - started) * 1000),
                     "budget_seconds": cfg["timeout"],
-                    "label": (f"Parsed by {names[provider]}{model} · figures from your data")}
+                    "label": (f"Parsed by {names[provider]} · figures from your data")}
             if provider == "openrouter":
                 meta["schema_mode"] = schema_mode
                 if schema_mode != "json_schema":
-                    meta["label"] += " (provider rejected strict schema; JSON mode used)"
+                    meta["label"] += " (strict format unavailable; checked locally)"
             return data, meta
         except LLMUnavailable as exc:
             # Cancel wins the message: never report "Ollama not running"

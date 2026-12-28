@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from stuck_money import evaluate_stuck_money, update_item_status
+from workspace_state import atomic_write_text, resolve_state_path
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent
 DEFAULT_STATE_PATH = Path(
@@ -174,6 +175,7 @@ def empty_state() -> Dict[str, Any]:
 
 def load_state(state_path: Path = DEFAULT_STATE_PATH) -> Dict[str, Any]:
     try:
+        state_path = resolve_state_path(state_path)
         if Path(state_path).is_file():
             data = json.loads(Path(state_path).read_text(encoding="utf-8"))
             if isinstance(data, dict):
@@ -189,8 +191,7 @@ def load_state(state_path: Path = DEFAULT_STATE_PATH) -> Dict[str, Any]:
 
 def save_state(state: Dict[str, Any],
                state_path: Path = DEFAULT_STATE_PATH) -> None:
-    Path(state_path).write_text(
-        json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(state_path, json.dumps(state, indent=2, ensure_ascii=False))
 
 
 def reset_state(state_path: Path = DEFAULT_STATE_PATH) -> Dict[str, Any]:

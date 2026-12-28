@@ -97,7 +97,7 @@ class LLMStubTests(unittest.TestCase):
             llm_intent.reset_cache()
             a = copilot_answer("koi item hai jo 10 lakh se upar ho aur GST na ho?",
                                self.q, {}, today=TODAY)
-        self.assertEqual(a["parser"]["provider"], "ollama")
+        self.assertEqual(a["parser"]["provider"], "local")
         self.assertIn("₹12,00,000", a["answer"])
         self.assertIn("excluding gst", a["answer"])
 
@@ -112,7 +112,7 @@ class LLMStubTests(unittest.TestCase):
             r = parse_nl_entry("depreciation plant machinery par 10% 800000 ki value par",
                                today=TODAY)
         self.assertTrue(r["ok"], r)
-        self.assertEqual(r["parser"]["provider"], "ollama")
+        self.assertEqual(r["parser"]["provider"], "local")
         amounts = {e["ledger"]: e["amount"] for e in r["voucher"]["entries"]}
         self.assertEqual(amounts["Depreciation"], -80000)
 
@@ -139,7 +139,7 @@ class LLMStubTests(unittest.TestCase):
             r = parse_nl_entry("Paid rent 45000 from HDFC", today=TODAY)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["parser"]["provider"], "offline")
-        self.assertIn("fallback", r["parser"]["label"])
+        self.assertIn("Offline rules", r["parser"]["label"])
 
     def test_gemini_when_ollama_down(self):
         def gemini(path, body, headers):
@@ -161,7 +161,7 @@ class LLMStubTests(unittest.TestCase):
             r = parse_nl_entry("service di 50000 plus 18% GST", today=TODAY,
                                gemini_consent=True)  # AND: env + UI tick (round 8)
         self.assertTrue(r["ok"], r)
-        self.assertEqual(r["parser"]["provider"], "gemini")
+        self.assertEqual(r["parser"]["provider"], "cloud")
         amounts = {e["ledger"]: e["amount"] for e in r["voucher"]["entries"]}
         self.assertEqual(amounts["Sales"], 50000)
         self.assertEqual(amounts["CGST Output"], 4500)
@@ -175,10 +175,10 @@ class LLMStubTests(unittest.TestCase):
             a = copilot_answer("Show money to recover", self.q, {}, today=TODAY)
             st = llm_intent.engine_status(force=True)
         self.assertEqual(a["parser"]["provider"], "offline")
-        self.assertIn("Ollama not running", a["parser"]["fallback_reason"])
+        self.assertIn("Local AI not running", a["parser"]["fallback_reason"])
         self.assertEqual(st["provider"], "offline")
-        self.assertIn("ollama pull qwen2.5:7b", " ".join(st["setup"]["ollama_steps"]))
-        self.assertIn("GEMINI_API_KEY", " ".join(st["setup"]["gemini_steps"]))
+        self.assertIn("Local processing", " ".join(st["setup"]["steps"]))
+        self.assertIn("administrator", " ".join(st["setup"]["steps"]))
 
     def test_timeout_falls_back(self):
         env = self.ollama_env({"rent": {"intent": "entry"}}, delay=1.0)

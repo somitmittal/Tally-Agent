@@ -105,8 +105,8 @@ class OpenRouterTests(unittest.TestCase):
     def test_entry_via_openrouter_strict_schema(self):
         r = self.run_entry(self.env(self.ok_responder))
         self.assertTrue(r["ok"], r)
-        self.assertEqual(r["parser"]["provider"], "openrouter")
-        self.assertEqual(r["parser"]["model"], "nvidia/nemotron-3.5-super-vl:free")
+        self.assertEqual(r["parser"]["provider"], "cloud")
+        self.assertEqual(r["parser"]["model"], "")  # model ids never user-facing
         self.assertEqual(r["parser"]["schema_mode"], "json_schema")
         path, body, auth = self.seen[0]
         self.assertEqual(path, "/api/v1/chat/completions")
@@ -150,9 +150,9 @@ class OpenRouterTests(unittest.TestCase):
             return 200, _chat(ENTRY_SLOTS), {}
         r = self.run_entry(self.env(respond))
         self.assertEqual(calls, ["json_schema", "json_object"])
-        self.assertEqual(r["parser"]["provider"], "openrouter")
+        self.assertEqual(r["parser"]["provider"], "cloud")
         self.assertEqual(r["parser"]["schema_mode"], "json_object_fallback")
-        self.assertIn("JSON mode used", r["parser"]["label"])
+        self.assertIn("strict format unavailable", r["parser"]["label"])
 
     def test_429_surfaces_no_fallback_retry(self):
         calls = []
@@ -181,11 +181,11 @@ class OpenRouterTests(unittest.TestCase):
             os.environ.pop("OPENROUTER_BASE_URL", None)
             llm_intent.reset_cache()
             st = llm_intent.engine_status(force=True)
-        self.assertEqual(st["provider"], "openrouter")
-        self.assertIn("OpenRouter", st["pill"])
-        self.assertIn("upstream", st["privacy"])
-        self.assertTrue(st["openrouter"]["key_set"])
-        self.assertTrue(st["setup"]["openrouter_steps"])
+        self.assertEqual(st["provider"], "cloud")
+        self.assertIn("Cloud", st["pill"])
+        self.assertIn("cloud AI provider", st["privacy"])
+        self.assertTrue(st["cloud"]["consent_env"])
+        self.assertTrue(st["setup"]["steps"])
 
     def test_test_connection_real_call_and_consent_gate(self):
         env = self.env(self.ok_responder)
@@ -219,7 +219,7 @@ class OpenRouterTests(unittest.TestCase):
                 llm_intent.reset_cache()
                 a = copilot_answer("Sharma ka 5 lakh se zyada, GST chhodkar",
                                    self.q, {}, today=TODAY, openrouter_consent=True)
-        self.assertEqual(a["parser"]["provider"], "openrouter", a)
+        self.assertEqual(a["parser"]["provider"], "cloud", a)
         self.assertIn("9,20,000", a["answer"])
 
 

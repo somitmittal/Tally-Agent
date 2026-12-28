@@ -5283,8 +5283,8 @@ button.tally-status-card{cursor:pointer;font:inherit;text-align:left}
 @media(max-width:700px){.ai-engine-steps{grid-template-columns:1fr}.ai-engine-pill{display:inline-flex;max-width:118px;overflow:hidden;text-overflow:ellipsis}}
 button.ai-engine-pill{cursor:pointer;font:inherit}
 button.ai-engine-pill:hover{border-color:var(--accent,#6d5cff);color:var(--text)}
-.ai-gemini-consent{display:flex;gap:9px;align-items:flex-start;margin-top:12px;padding:11px 12px;border:1px dashed var(--border-subtle);border-radius:11px;color:var(--text-muted);font-size:.86rem;line-height:1.5;cursor:pointer}
-.ai-gemini-consent input{margin-top:3px;flex:0 0 auto}
+.ai-cloud-consent{display:flex;gap:9px;align-items:flex-start;margin-top:12px;padding:11px 12px;border:1px dashed var(--border-subtle);border-radius:11px;color:var(--text-muted);font-size:.86rem;line-height:1.5;cursor:pointer}
+.ai-cloud-consent input{margin-top:3px;flex:0 0 auto}
 .ai-progress{display:flex;align-items:center;gap:10px}
 .ai-progress .ai-spinner{width:15px;height:15px;border:2px solid var(--border-subtle);border-top-color:var(--accent,#6d5cff);border-radius:50%;animation:ai-spin .8s linear infinite;flex:0 0 auto}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
@@ -5611,7 +5611,7 @@ details>summary{min-height:44px;display:flex;align-items:center}
 .toast-container{pointer-events:none}
 .nav-right>*{flex-shrink:0}
 .tb-client-switch{flex-shrink:1}
-@media (max-width:1600px){.tb-demo-badge{display:none}}
+
 @media (max-width:1500px){#aiEnginePill{display:none}.tb-client-switch select{max-width:240px}.tally-status-card{max-width:none}}
 @media (max-width:900px){
   .tb-demo-badge{display:none}

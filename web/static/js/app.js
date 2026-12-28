@@ -35,7 +35,7 @@
     compactLimit: 100,
     expandedIndex: null,
     lastIngestionResult: null,
-    ocrEngine: 'baidu',
+    ocrEngine: 'local',
     fileAccount: null,
     authenticated: false,
     user: null,
@@ -55,7 +55,7 @@
     companySelect: document.getElementById('companySelect'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     themeToggleText: document.getElementById('themeToggleText'),
-    engineBtnBaidu: document.getElementById('engineBtnBaidu'),
+    engineBtnLocal: document.getElementById('engineBtnLocal'),
     engineBtnLlm: document.getElementById('engineBtnLlm'),
     step1: document.getElementById('stepIndicator1'),
     step2: document.getElementById('stepIndicator2'),
@@ -320,6 +320,14 @@
       const menuBtn = document.getElementById('btnMobileNav');
       if (menuBtn) menuBtn.classList.remove('hidden');
       const isDemo = state.user.provider === 'demo';
+      state.isDemo = isDemo;
+      // Real workspace: no demo/sample affordances, only the user's own data.
+      ['btnHomeSample','btnGstDemo','btnGstDemo2','btnItDemo','btnItDemo2','btnCaDemo','btnCaDemo2',
+       'btnExDemo','btnExDemo2','btnStuckDemo','btnIntakeMessy','btnIntakeClean','btnP2Demo','btnTallyMock','tallyMockNote']
+        .forEach(id => { const n = document.getElementById(id); if (n) n.classList.toggle('hidden', !isDemo); });
+      document.querySelectorAll('p.text-dim-sm').forEach(n => {
+        if (/Sample data uses invented/.test(n.textContent)) n.classList.toggle('hidden', !isDemo);
+      });
       const badge = document.getElementById('demoBadge');
       if (badge) badge.classList.toggle('hidden', !isDemo);
       const csw = document.getElementById('clientSwitchWrap');
@@ -493,7 +501,7 @@
             <td><span class="history-type-badge type-${escapeHtml(it.file_type || 'other')}">${escapeHtml(fType)}</span></td>
             <td>${escapeHtml(it.vouchers_count || 0)}</td>
             <td>₹${escapeHtml(amt)}</td>
-            <td>${escapeHtml(it.engine_used || '—')}</td>
+            <td>${escapeHtml(/baidu|rapidocr|offline|local/i.test(it.engine_used || '') ? 'Local' : (it.engine_used ? 'Cloud' : '—'))}</td>
             <td>${escapeHtml(it.file_account || '—')}</td>
             <td style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(tm)}</td>
           </tr>
@@ -551,21 +559,21 @@
       if (json.success && json.data) {
         const d = json.data;
         state.tallyOnline = d.online;
-        state.isMock = d.is_mock;
+        state.isMock = d.is_demo;
         state.companyOpen = d.company_open !== undefined ? d.company_open : true;
         state.tallyEndpoint = d.endpoint;
         state.companyName = d.company || 'Primary Company';
         state.knownMasters = d.masters || [];
 
         // Update UI
-        const needsCompany = d.online && !d.is_mock && !state.companyOpen;
+        const needsCompany = d.online && !d.is_demo && !state.companyOpen;
         el.statusDot.className = `status-dot ${!d.online ? 'offline' : (needsCompany ? 'warning' : 'online')}`;
-        el.statusEndpoint.textContent = d.is_mock ? 'Demo Tally on' : d.online ? 'Tally connected' : 'Tally not connected';
+        el.statusEndpoint.textContent = d.is_demo ? 'Demo Tally on' : d.online ? 'Tally connected' : 'Tally not connected';
         const cta = document.getElementById('tallySetupCta');
-        if (cta) cta.textContent = d.is_mock ? 'Demo' : d.online ? 'Connected' : 'Set up';
+        if (cta) cta.textContent = d.is_demo ? 'Demo' : d.online ? 'Connected' : 'Set up';
         updateTallyWizardStatus(d);
-        if (!d.online && !d.is_mock) {
-          el.statusCompany.textContent = 'Click to connect or use demo mode';
+        if (!d.online && !d.is_demo) {
+          el.statusCompany.textContent = 'Click to connect Tally';
           el.statusCompany.classList.remove('hidden');
           if (el.companySelect) el.companySelect.classList.add('hidden');
         } else if (needsCompany) {
@@ -667,8 +675,8 @@
     }
 
     // Engine Selector Buttons
-    if (el.engineBtnBaidu && el.engineBtnLlm) {
-      el.engineBtnBaidu.addEventListener('click', () => setEngine('baidu'));
+    if (el.engineBtnLocal && el.engineBtnLlm) {
+      el.engineBtnLocal.addEventListener('click', () => setEngine('local'));
       el.engineBtnLlm.addEventListener('click', () => setEngine('llm'));
     }
 
@@ -1007,7 +1015,7 @@
     }
     el.currentDocFilename.textContent = state.currentFilename;
     if (el.hudEngineBadge) {
-      const isLocal = state.ocrEngine === 'baidu';
+      const isLocal = state.ocrEngine === 'local';
       el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
       el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
@@ -1021,19 +1029,19 @@
 
   function setEngine(engine) {
     state.ocrEngine = engine;
-    if (engine === 'baidu') {
-      if (el.engineBtnBaidu) el.engineBtnBaidu.classList.add('active');
+    if (engine === 'local') {
+      if (el.engineBtnLocal) el.engineBtnLocal.classList.add('active');
       if (el.engineBtnLlm) el.engineBtnLlm.classList.remove('active');
       showToast('Processing Mode: Local (Offline)', 'info');
     } else {
       if (el.engineBtnLlm) el.engineBtnLlm.classList.add('active');
-      if (el.engineBtnBaidu) el.engineBtnBaidu.classList.remove('active');
+      if (el.engineBtnLocal) el.engineBtnLocal.classList.remove('active');
       showToast('Processing Mode: Cloud', 'info');
     }
   }
 
   function showParsingOverlay(filename) {
-    const isLocal = state.ocrEngine === 'baidu';
+    const isLocal = state.ocrEngine === 'local';
     el.parsingTitle.textContent = isLocal ? 'Processing Locally...' : 'Processing in Cloud...';
     el.parsingFilename.textContent = `Analyzing: ${filename} (${isLocal ? 'Local Mode' : 'Cloud Mode'})`;
     el.parsingOverlay.classList.remove('hidden');
@@ -1069,7 +1077,7 @@
             filename: file.name,
             file_data: b64Data,
             pdf_password: pdfPassword,
-            ocr_engine: state.ocrEngine,
+            ocr_engine: state.ocrEngine, cloud_consent: !!(document.getElementById('cloudConsent')||{}).checked,
           }),
         });
 
@@ -1099,7 +1107,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sample_name: sampleName,
-          ocr_engine: state.ocrEngine,
+          ocr_engine: state.ocrEngine, cloud_consent: !!(document.getElementById('cloudConsent')||{}).checked,
         }),
       });
       const json = await res.json();
@@ -1133,7 +1141,7 @@
     state.currentFilename = json.filename || '';
     el.currentDocFilename.textContent = json.filename;
     if (el.hudEngineBadge) {
-      const isLocal = (json.engine_used && json.engine_used.includes('Baidu')) || state.ocrEngine === 'baidu';
+      const isLocal = (json.engine_used && /baidu|offline|local/i.test(json.engine_used)) || state.ocrEngine === 'local';
       el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
       el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
       el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
@@ -1435,13 +1443,33 @@
     return !!v._duplicateOverrideFp && v._duplicateOverrideFp === voucherFingerprint(v);
   }
   function voucherFingerprint(v) {
-    const lines = (v.entries || [])
-      .map(e => `${(e.ledger || '').trim().toLowerCase()}=${(parseFloat(e.amount) || 0).toFixed(2)}`)
-      .sort().join(';');
-    return [(state.companyName || '').trim().toLowerCase(),
-            (v.voucher_type || '').trim().toLowerCase(),
-            String(v.date || '').replace(/-/g, ''),
-            String(v.reference || '').trim().toLowerCase(), lines].join('|');
+    // Must match server voucher_selection.fingerprint exactly.
+    const collapse = x => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/^[ .,]+|[ .,]+$/g, '');
+    const canonCompany = x => collapse(x).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/ (private limited|pvt ltd|limited|ltd|llp)$/, '');
+    const canonDate = raw => {
+      const t = String(raw || '').trim();
+      const months = {jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};
+      let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1]+m[2]+m[3];
+      m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+      if (m) return m[3]+m[2].padStart(2,'0')+m[1].padStart(2,'0');
+      m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2})$/);
+      if (m) return '20'+m[3]+m[2].padStart(2,'0')+m[1].padStart(2,'0');
+      m = t.match(/^(\d{1,2})[- ]([A-Za-z]{3,})[- ](\d{4})$/);
+      if (m && months[m[2].slice(0,3).toLowerCase()]) return m[3]+months[m[2].slice(0,3).toLowerCase()]+m[1].padStart(2,'0');
+      return t.replace(/\D/g, '');
+    };
+    const byLedger = {};
+    (v.entries || []).forEach(e => {
+      const amt = Math.round((parseFloat(e.amount) || 0) * 100) / 100;
+      if (!amt) return;
+      const k = collapse(e.ledger);
+      byLedger[k] = Math.round(((byLedger[k] || 0) + amt) * 100) / 100;
+    });
+    const lines = Object.keys(byLedger).filter(k => byLedger[k] !== 0)
+      .map(k => `${k}=${byLedger[k].toFixed(2)}`).sort().join(';');
+    return [canonCompany(state.companyName), collapse(v.voucher_type),
+            canonDate(v.date), collapse(v.reference).replace(/[^a-z0-9]+/g, ''), lines].join('|');
   }
   function completedFingerprints() {
     try { return new Set(JSON.parse(localStorage.getItem('tallybridge_completed_fps') || '[]')); }
@@ -2627,7 +2655,11 @@
           v._postedRef = r.reference || v.reference || '';
           v._postedOptional = !!r.is_optional;
           rememberCompleted(v);
-          showToast(`Voucher #${vIdx + 1} posted to Tally and moved to Completed.`, 'success');
+          if ((json.record_warnings || []).length || (json.orphan_masters || []).length) {
+            state.lastIngestionResult = json; showResultsModal(json);
+          } else {
+            showToast(`Voucher #${vIdx + 1} posted to Tally and moved to Completed.`, 'success');
+          }
         } else {
           v._pushStatus = 'FAILED';
           v._pushError = r.message || 'Tally did not accept this voucher.';
@@ -2650,6 +2682,9 @@
     const failCount = Number(data.failure_count || 0);
 
     const skippedCount = Number(data.skipped_count || 0);
+    const warnings = [...(data.record_warnings || []),
+      ...(data.orphan_masters || []).map(o => `Unused ledger "${o.name}": ${o.message || 'check it in Tally before deleting manually.'}`)];
+    const hasWarnings = warnings.length > 0;
     if (el.resultsBadgeIcon && el.resultsModalTitle && el.resultsModalSubtitle) {
       if (okCount === 0 && skippedCount > 0 && failCount === 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
@@ -2662,6 +2697,11 @@
         el.resultsModalTitle.textContent = 'Voucher Creation Failed';
         const firstErr = ((data.results || []).find(r => r.status !== 'SUCCESS') || {}).message || 'All vouchers failed to post.';
         el.resultsModalSubtitle.textContent = firstErr;
+      } else if (hasWarnings) {
+        el.resultsBadgeIcon.className = 'results-badge-icon warn';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
+        el.resultsModalTitle.textContent = 'Posted — but check these warnings';
+        el.resultsModalSubtitle.textContent = warnings.join(' ');
       } else if (okCount > 0 && failCount > 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`;
@@ -2728,6 +2768,12 @@
       tbody.appendChild(tr);
     });
 
+    warnings.forEach(w => {
+      const tr = document.createElement('tr');
+      tr.className = 'res-row-failed';
+      tr.innerHTML = `<td colspan="8"><div class="result-error-text"><span class="error-source-pill source-user">Warning — action needed</span><div>${escapeHtml(w)}</div></div></td>`;
+      tbody.appendChild(tr);
+    });
     el.resultsModal.classList.remove('hidden');
   }
 
@@ -2858,7 +2904,7 @@
         body: JSON.stringify({
           files: payloadFiles,
           pdf_password: pdfPassword || null,
-          ocr_engine: state.ocrEngine,
+          ocr_engine: state.ocrEngine, cloud_consent: !!(document.getElementById('cloudConsent')||{}).checked,
         }),
       });
       const json = await resp.json();
@@ -3246,7 +3292,7 @@
         <td>${item.deadline ? fmtDate(item.deadline) : 'No deadline'}${relDeadline(item) ? `<span class="tb-cell-sub">${relDeadline(item)}</span>` : ''}</td>
         <td>${statusPill(item.status)}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm tb-open-btn" data-stuck-idx="${idx}">Evidence &amp; chase</button></td>
-      </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'Nothing blocked yet. Import client files, or load the sample queue.'}</td></tr>`;
+      </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'Nothing blocked yet. Import client files to build your queue.'}</td></tr>`;
     body.querySelectorAll('[data-stuck-idx]').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); renderStuckDetail(stuckState.items[Number(btn.dataset.stuckIdx)]); });
     });
@@ -3462,7 +3508,7 @@
         <td>${item.contact ? pill('Matched: ' + item.contact.name, 'ok') : pill('Unmatched', 'warn')}</td>
         <td>${statusPill(item.status)}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-p2-idx="${idx}">Timeline</button></td>
-      </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:20px;">${p2State.items.length ? 'No items match this search/filter.' : 'No open items from imports yet. Import a file or try sample data.'}</td></tr>`;
+      </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:20px;">${p2State.items.length ? 'No items match this search/filter.' : 'No open items from imports yet. Import a file to get started.'}</td></tr>`;
     body.querySelectorAll('[data-p2-idx]').forEach(btn => {
       btn.addEventListener('click', () => renderP2ItemDetail(p2State.items[Number(btn.dataset.p2Idx)]));
     });
@@ -3819,7 +3865,7 @@
       ? `<button type="button" class="tb-attn-row" data-goto="exportdesk">${priorityPill(exBlocked(exPick) ? 'critical' : 'high')}<span class="tb-attn-main"><strong>Export Desk — ${escapeHtml(exPick.client)} FY ${escapeHtml(exPick.fy)}</strong><span class="tb-attn-sub">${exScore(exPick) ?? '—'}% ready${exBlocked(exPick) ? ' · blocked' : ''} · ${(exPick.summary || {}).exceptions_open || 0} exceptions (${(exPick.summary || {}).exceptions_overdue || 0} overdue) · incentives stuck ${inr((exPick.summary || {}).incentives_stuck)} · scrip expiring ${inr((exPick.summary || {}).scrip_expiring_amount)}</span></span><span class="tb-attn-amt">${inr((exPick.summary || {}).stuck_total)}</span></button>`
       : '';
     if (!queueR.ok) attn.innerHTML = caAttn + exAttn + '<p class="text-dim-sm">Couldn\'t load the queue. <button type="button" class="btn-secondary tb-btn-sm" id="btnHomeRetry">Retry</button></p>';
-    else if (!hasQueue) attn.innerHTML = (caAttn + itAttn + exAttn) || '<p class="text-dim-sm">Nothing here yet. Import outstanding, a purchase register or GSTR-2B — or try sample data above.</p>';
+    else if (!hasQueue) attn.innerHTML = (caAttn + itAttn + exAttn) || '<p class="text-dim-sm">Nothing here yet. Import outstanding, a purchase register or GSTR-2B — to get started.</p>';
     else if (!(queue.items || []).length) attn.innerHTML = (caAttn + itAttn + exAttn) || '<p class="text-dim-sm">All clear — no open stuck-money items.</p>';
     else attn.innerHTML = caAttn + itAttn + exAttn + queue.items.slice(0, 5).map((item, i) => `
       <button type="button" class="tb-attn-row" data-attn-idx="${i}">
@@ -3840,7 +3886,7 @@
     if (retry) retry.addEventListener('click', loadHomeDashboard);
 
     const steps = [
-      [Boolean(state.tallyOnline), 'Connect Tally (or use mock/sample data)', 'bridge'],
+      [Boolean(state.tallyOnline), 'Connect Tally', 'bridge'],
       [hasQueue, 'Import your first client file', 'importcentre'],
       [Boolean(unmatched && unmatched.length === 0 && hasQueue), 'Resolve unmatched counterparties', 'contacts'],
       [Boolean(gstPick), 'Run a GST monthly close', 'gstclose'],
@@ -4575,7 +4621,7 @@
     const adv = ws.advance_tax;
     if (!adv) {
       document.getElementById('itPanelAdvance').innerHTML =
-        '<div class="tb-card"><p>No advance-tax inputs yet for this client-FY. Import an advance-tax CSV or add estimated liability + TDS/TCS credit via the API/sample data.</p></div>';
+        '<div class="tb-card"><p>No advance-tax inputs yet for this client-FY. Import an advance-tax CSV or add estimated liability + TDS/TCS credit by importing a file.</p></div>';
       return;
     }
     document.getElementById('itPanelAdvance').innerHTML = `
@@ -4803,7 +4849,7 @@
       if (gst) bits.push(`Net ITC ${inr((gst.summary || {}).net_itc_4c)} (${gst.client || 'client'} ${fmtPeriod(gst.period)})`);
       if (ex) bits.push(`Export stuck ${inr(exAmt)} (${ex.client || 'client'} FY ${ex.fy || ''})`);
       sub.textContent = bits.length ? bits.slice(0, 3).join(' · ') + '.'
-        : 'Import a client file or load sample data — GST, TDS and balance-sheet close readiness will appear here.';
+        : 'Import a client file — GST, TDS and balance-sheet close readiness will appear here.';
     }
     const rings = document.getElementById('homeRings');
     if (rings) {
@@ -6894,7 +6940,7 @@
     const mockBtn = document.getElementById('btnTallyMock');
     if (mockBtn) mockBtn.textContent = state.isMock ? 'Turn demo Tally off' : 'Use demo Tally instead';
     if (!box || !d) return;
-    if (d.is_mock) box.innerHTML = '<strong>Demo Tally is on.</strong> Vouchers post to a practice company on this computer — never to real books.';
+    if (d.is_demo) box.innerHTML = '<strong>Demo Tally is on.</strong> Vouchers post to a practice company on this computer — never to real books.';
     else if (d.online && d.company_open) box.innerHTML = `<strong>Connected.</strong> Company open in TallyPrime: ${escapeHtml(d.company || '')}. You can post optional vouchers now.`;
     else if (d.online) box.innerHTML = '<strong>TallyPrime is running, but no company is open.</strong> Open your company in Tally, then test again.';
     else box.innerHTML = '<strong>Not connected yet.</strong> Follow the four steps below — it takes about two minutes.';
@@ -6926,7 +6972,7 @@
       await fetchTallyStatus();
       if (state.tallyOnline && state.companyOpen && !state.isMock) showToast('Tally connected — company open and ready.', 'success');
       else if (state.isMock) showToast('Demo Tally is on — safe to practise posting.', 'info');
-      else showToast('Still not connected. Check Tally is open with a company and Connectivity is set to Server, port 9000.', 'error');
+      else showToast('Still not connected. Check Tally is open with a company and Connectivity is set to Server with the default connection setting.', 'error');
     });
     document.getElementById('btnTallyMock')?.addEventListener('click', async () => {
       try {

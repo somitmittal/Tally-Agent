@@ -12,17 +12,20 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from workspace_state import atomic_write_text, resolve_state_path
 
 DEFAULT_RULES_PATH = Path(__file__).resolve().parent / ".ledger_rules.json"
 
 
 def _ensure_file(path: Path) -> None:
+    path = resolve_state_path(path)
     if not path.exists():
-        path.write_text("[]", encoding="utf-8")
+        atomic_write_text(path, "[]")
+    return path
 
 
 def load_rules(rules_path: Path = DEFAULT_RULES_PATH) -> List[Dict[str, Any]]:
-    _ensure_file(rules_path)
+    rules_path = _ensure_file(rules_path)
     try:
         data = json.loads(rules_path.read_text(encoding="utf-8"))
         return data if isinstance(data, list) else []
@@ -31,7 +34,7 @@ def load_rules(rules_path: Path = DEFAULT_RULES_PATH) -> List[Dict[str, Any]]:
 
 
 def save_rules(rules: List[Dict[str, Any]], rules_path: Path = DEFAULT_RULES_PATH) -> None:
-    rules_path.write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(rules_path, json.dumps(rules, indent=2, ensure_ascii=False))
 
 
 def add_rule(

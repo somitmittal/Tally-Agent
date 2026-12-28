@@ -46,7 +46,7 @@ from gst_compliance import (
 )
 from ledger_rules import add_rule, apply_rules_to_vouchers, delete_rule, load_rules
 from mis_analytics import compute_mis_analytics
-from mock_tally_server import MockTallyServer, install_in_process_mock, uninstall_in_process_mock, _mock_masters
+from mock_tally_server import MockTallyServer, install_in_process_mock, reset_mock_state, _mock_masters
 from statutory_tools import (
     TDS_SECTIONS,
     apply_tds_to_voucher,
@@ -65,8 +65,13 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
-from voucher_selection import (eligibility_reasons, fingerprint as voucher_fingerprint,
-                               load_completed_registry, record_completed, voucher_amount)
+from workspace_state import (DEMO_WORKSPACE_ID, atomic_write_text, bind_workspace,
+                             current_workspace_dir, current_workspace_id, migrate_legacy_state,
+                             file_lock, mock_enabled, reset_workspace, sanitise_workspace_id,
+                             set_mock_enabled, workspace_dir)
+from voucher_selection import (RegistryCorrupt, company_registry_path, eligibility_reasons,
+                               fingerprint as voucher_fingerprint, load_completed_registry,
+                               record_completed, voucher_amount)
 from datetime import datetime, timezone
 from ai_native import (add_extract_proposal, ai_mode_label, build_agent_inbox,
                        copilot_answer, decide_action, learn_rule, load_ai_state,
@@ -145,51 +150,273 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 SAMPLE_DIR = WORKSPACE_ROOT / "sample_data"
 
 # Global state for server
-_mock_server_instance: Optional[MockTallyServer] = None
 _tally_host: str = "http://127.0.0.1"
 _tally_port: int = 9000
-_use_in_process_mock: bool = False
-_selected_company: Optional[str] = None
+
+# Per-workspace state: <UPLOAD_DIR>/workspaces/<workspace_id>/...
+# The workspace is the isolation unit; several users may share one.
+WORKSPACES_BASE = Path(os.environ.get("TALLYBRIDGE_WORKSPACES_DIR")
+                       or (UPLOAD_DIR / "workspaces"))
+_REGISTRY_PATH = WORKSPACES_BASE / "registry.json"
+_REGISTRY_LOCK = threading.RLock()
+_WS_LOCKS: Dict[str, threading.RLock] = {}
+_WS_LOCKS_GUARD = threading.Lock()
+
+
+def _workspace_lock(ws_id: str) -> threading.RLock:
+    with _WS_LOCKS_GUARD:
+        return _WS_LOCKS.setdefault(ws_id, threading.RLock())
 
 
 def _init_tally_mode():
-    """Always connect to live Tally on port 9000; never silently enable mock server."""
-    global _use_in_process_mock
-    _use_in_process_mock = False
-    uninstall_in_process_mock()
+    """Install the demo interceptor once; it only fires inside the demo
+    workspace (see workspace_state.mock_enabled), never for real users."""
+    install_in_process_mock()
 
 
 _init_tally_mode()
 
 
+def _ws_settings() -> Dict[str, Any]:
+    ws = current_workspace_dir()
+    if ws is None:
+        return {}
+    try:
+        data = json.loads((ws / "settings.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_ws_settings(**updates) -> Dict[str, Any]:
+    ws = current_workspace_dir()
+    cfg = _ws_settings()
+    cfg.update(updates)
+    if ws is not None:
+        try:
+            atomic_write_text(ws / "settings.json", json.dumps(cfg, indent=2))
+        except Exception:
+            pass
+    return cfg
+
+
+def _selected_company() -> Optional[str]:
+    return _ws_settings().get("selected_company") or None
+
+
+def _is_mock() -> bool:
+    return mock_enabled()
+
+
 def get_tally_client(company: Optional[str] = None) -> TallyClient:
-    target_company = company if company is not None else _selected_company
+    target_company = company if company is not None else _selected_company()
+    # Hosted fail-closed at the client factory: every Tally read/write
+    # path (parse, batch, reconcile, analytics, create ledger, push)
+    # inherits the admin-bound company ACL. Demo and local mode exempt.
+    ws_id = current_workspace_id() or ""
+    if ws_id and not _is_demo_workspace(ws_id) and not getattr(_REQ, "local_mode", False):
+        if not target_company or target_company not in (_workspace_companies_acl() or []):
+            raise PermissionError(
+                "No company is bound to this workspace yet. "
+                "Ask your administrator to bind your company first.")
     return TallyClient(host=_tally_host, port=_tally_port, company=target_company)
 
 
+
+# --- Deployment mode, admin role, company ACL ---------------------------
+# Local single-user mode (Somit's PC): server bound to loopback and the
+# request comes from loopback, or TALLYBRIDGE_LOCAL_MODE=1. Hosted mode
+# (TALLYBRIDGE_HOSTED=1, or a non-loopback bind) fails closed: companies
+# must be bound to a workspace by an administrator before anyone can see
+# or post to them.
+def _env_flag(name):
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+def _is_demo_workspace(ws_id=None) -> bool:
+    """Exact demo check: the reserved demo workspace or a per-visitor
+    demo-<id> workspace. A real workspace merely starting with the
+    letters d-e-m-o (e.g. "democracy") is NOT demo and gets full ACL."""
+    ws = str(ws_id if ws_id is not None else (current_workspace_id() or "")).strip().lower()
+    if ws == DEMO_WORKSPACE_ID:
+        return True
+    return (ws.startswith("demo-") and len(ws) > 5
+            and sanitise_workspace_id(ws) == ws)
+
+
+def _cloud_admin_enabled() -> bool:
+    """Administrator enablement for cloud document processing. Session
+    consent alone never enables egress."""
+    return _env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")
+
+
+def _consent_true(value) -> bool:
+    """Strict consent: only an explicit true counts. The string
+    "false"/"no" must never read as consent."""
+    if value is True:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "yes", "1")
+    return value == 1 and not isinstance(value, bool)
+
+
+def _strict_bool(value, default=False) -> bool:
+    """JSON flags: the string "false" must never read as true."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ("true", "yes", "1"):
+            return True
+        if v in ("false", "no", "0", ""):
+            return False
+        return default
+    if value is None:
+        return default
+    return bool(value) if isinstance(value, (int, float)) else default
+
+
+_LOCAL_ENGINES = {"local", "baidu", "rapidocr", "offline"}
+_CLOUD_ENGINES = {"cloud", "llm"}
+
+
+def _resolve_processing_engine(requested, cloud_consent, is_demo):
+    """Return (engine, error). Fail closed: demo never cloud; cloud
+    needs admin enablement AND session consent; auto/unknown = local,
+    never auto-cloud."""
+    eng = str(requested or "auto").strip().lower()
+    if eng in _CLOUD_ENGINES:
+        if is_demo:
+            return None, "Cloud processing is not available in the demo. Use Local."
+        if not _cloud_admin_enabled():
+            return None, ("Cloud processing is not enabled by your administrator, "
+                          "so nothing was sent. Use Local, or ask your administrator "
+                          "to enable Cloud AI.")
+        if not cloud_consent:
+            return None, ("Cloud processing needs your consent first. Tick the "
+                          "Cloud AI consent box, or switch to Local.")
+        return "cloud", None
+    if eng in _LOCAL_ENGINES or eng in ("auto", ""):
+        return "local", None
+    return None, "Unknown processing option. Choose Local or Cloud."
+
+
+def _is_local_mode(handler=None) -> bool:
+    if _env_flag("TALLYBRIDGE_HOSTED"):
+        return False
+    if _env_flag("TALLYBRIDGE_LOCAL_MODE"):
+        # Explicit local mode never overrides proxy signals: a tunnelled
+        # install must not make every remote user an administrator.
+        if handler is not None and any(handler.headers.get(h) for h in
+                ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded",
+                 "X-Real-IP", "CF-Connecting-IP", "Via")):
+            return False
+        return True
+    if handler is not None:
+        try:
+            bind_host = str(handler.server.server_address[0])
+            peer = str(handler.client_address[0])
+        except Exception:
+            return False
+        loop = ("127.0.0.1", "::1", "localhost")
+        # Behind a same-host proxy/tunnel every request looks loopback;
+        # forwarded headers mean real remote users — never local-admin.
+        forwarded = any(handler.headers.get(h) for h in
+                        ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "Via"))
+        return bind_host in loop and peer in loop and not forwarded
+    return False
+
+# Set per-request by the handler (context-local via workspace binding is
+# overkill; a thread-local is exact for ThreadingHTTPServer).
+_REQ = threading.local()
+_PUSH_LOCKS = {}
+_PUSH_LOCKS_GUARD = threading.Lock()
+
+def _admin_emails():
+    return {e.strip().lower() for e in
+            os.environ.get("TALLYBRIDGE_ADMIN_EMAILS", "").split(",") if e.strip()}
+
+def _is_admin(user) -> bool:
+    if not user or user.get("provider") == "demo":
+        return False
+    if getattr(_REQ, "local_mode", False):
+        return True
+    email = str(user.get("email") or "").strip().lower()
+    if email and email in _admin_emails():
+        return True
+    ws_id = current_workspace_id()
+    if ws_id:
+        meta = _load_registry().get("workspaces", {}).get(ws_id, {})
+        admins = {str(a).strip().lower() for a in meta.get("admins", [])}
+        if email in admins or _user_key(user) in admins:
+            return True
+    return False
+
+def _workspace_companies_acl(ws_id=None):
+    """Admin-bound companies for a workspace; None means unbound."""
+    ws_id = ws_id or current_workspace_id()
+    if not ws_id:
+        return None
+    try:
+        env_acl = json.loads(os.environ.get("WORKSPACE_COMPANIES_JSON") or "{}")
+        if isinstance(env_acl, dict) and ws_id in env_acl:
+            return [str(c).strip() for c in env_acl[ws_id] if str(c).strip()]
+    except Exception:
+        pass
+    meta = _load_registry().get("workspaces", {}).get(ws_id, {})
+    if "companies" in meta:
+        return [str(c).strip() for c in meta.get("companies") or [] if str(c).strip()]
+    return None
+
+def _bind_workspace_companies(ws_id, companies):
+    with _REGISTRY_LOCK, file_lock(_REGISTRY_PATH):
+        reg = _load_registry()
+        meta = reg["workspaces"].setdefault(ws_id, {"name": "My workspace", "members": []})
+        meta["companies"] = [str(c).strip() for c in companies if str(c).strip()]
+        _save_registry(reg)
+    return meta["companies"]
+
+def _allowed_companies(open_names):
+    """Companies this workspace may see/use. Local mode: all open.
+    Hosted: admin-bound ACL intersected with open; unbound = none."""
+    if getattr(_REQ, "local_mode", False):
+        return list(open_names)
+    acl = _workspace_companies_acl()
+    if acl is None:
+        return []
+    return [c for c in acl if c in open_names]
+
 def check_tally_status() -> Dict[str, Any]:
-    global _mock_server_instance, _use_in_process_mock, _selected_company
-    is_mock = _use_in_process_mock or (_mock_server_instance is not None)
+    is_mock = _is_mock()
+    if _is_demo_workspace():
+        masters = sorted(_mock_masters)
+        return {"online": True, "is_demo": True, "company_open": True,
+                "endpoint": "demo", "company": "Demo company",
+                "companies": ["Demo company"], "financial_year": "",
+                "masters_count": len(masters), "masters": masters}
+    selected = _selected_company()
     probe_client = TallyClient(host=_tally_host, port=_tally_port)
     online = probe_client.is_connected(timeout=1)
     companies: List[Dict[str, str]] = []
     company_info: Dict[str, str] = {}
     masters: List[str] = []
+    allowed: List[str] = []
 
     if online:
         try:
             companies = probe_client.list_open_companies()
-            company_names = [c["name"] for c in companies]
-            if _selected_company and _selected_company in company_names:
-                company_info = next(c for c in companies if c["name"] == _selected_company)
-            elif companies:
+            open_names = [c["name"] for c in companies]
+            allowed = _allowed_companies(open_names)
+            # Never auto-rebind to the first open company. Local mode keeps
+            # the old convenience (first open company is shown, not saved
+            # as a binding); hosted mode only ever shows the selected
+            # company when it is inside the admin-bound ACL.
+            if selected and selected in allowed:
+                company_info = next(c for c in companies if c["name"] == selected)
+            elif getattr(_REQ, "local_mode", False) and companies:
                 company_info = companies[0]
-                _selected_company = company_info["name"]
-            else:
-                _selected_company = None
-
-            active_client = get_tally_client(company=company_info.get("name"))
-            masters = active_client.fetch_master_ledgers()
+            if company_info.get("name"):
+                active_client = get_tally_client(company=company_info["name"])
+                masters = active_client.fetch_master_ledgers()
         except Exception:
             pass
 
@@ -198,11 +425,11 @@ def check_tally_status() -> Dict[str, Any]:
 
     return {
         "online": online,
-        "is_mock": is_mock,
+        "is_demo": is_mock,
         "company_open": bool(company_info.get("name")) or is_mock,
-        "endpoint": f"{_tally_host}:{_tally_port}",
-        "company": company_info.get("name") or ("Mock Company" if is_mock else ("No Company Open" if online else "Not Connected")),
-        "companies": [c["name"] for c in companies],
+        "endpoint": "connected" if online else "not connected",
+        "company": company_info.get("name") or ("Demo company" if is_mock else ("No Company Open" if online else "Not Connected")),
+        "companies": allowed,
         "financial_year": company_info.get("year") or "",
         "masters_count": len(masters),
         "masters": sorted(masters),
@@ -227,14 +454,49 @@ def _get_session_secret() -> bytes:
             pass
     new_secret = secrets.token_hex(32)
     try:
-        _SESSION_SECRET_PATH.write_text(new_secret, encoding="utf-8")
+        fd = os.open(_SESSION_SECRET_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(new_secret)
     except Exception:
         pass
     return new_secret.encode("utf-8")
 
 
 _SESSION_SECRET = _get_session_secret()
-_REVOKED_TOKENS: set = set()
+_REVOKED_PATH = UPLOAD_DIR / ".revoked_sessions.json"
+_REVOKED_LOCK = threading.Lock()
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+def _load_revoked() -> dict:
+    try:
+        data = json.loads(_REVOKED_PATH.read_text(encoding="utf-8"))
+        now = int(time.time())
+        return {k: v for k, v in data.items() if int(v) > now} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+def _is_revoked(token: str) -> bool:
+    if not token:
+        return False
+    with _REVOKED_LOCK:
+        return _token_hash(token) in _load_revoked()
+
+def _revoke_token(token: str) -> None:
+    if not token:
+        return
+    with _REVOKED_LOCK:
+        revoked = _load_revoked()
+        revoked[_token_hash(token)] = int(time.time()) + SESSION_TTL_SECONDS
+        try:
+            fd = os.open(_REVOKED_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(revoked))
+        except Exception:
+            pass
 _OAUTH_STATES: Dict[str, Dict[str, Any]] = {}
 _PENDING_DESKTOP_LOGINS: Dict[str, Dict[str, Any]] = {}
 
@@ -355,7 +617,13 @@ def _save_google_client_id(client_id: str) -> None:
         except Exception:
             cfg = {}
     cfg["google_client_id"] = client_id.strip()
-    _AUTH_CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    # Never persist a client secret beside the id; secrets belong in the
+    # environment / secret store. Drop any legacy plaintext copy.
+    cfg.pop("google_client_secret", None)
+    fd = os.open(_AUTH_CONFIG_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(cfg, indent=2))
 
 
 def _sign_session(user: Dict[str, Any]) -> str:
@@ -371,7 +639,9 @@ def _sign_session(user: Dict[str, Any]) -> str:
         "hd": user.get("hd", ""),
         "email_verified": bool(user.get("email_verified", True)),
         "provider": user.get("provider", "google"),
+        "workspace_id": user.get("workspace_id", ""),
         "signed_in_at": user.get("signed_in_at") or now,
+        "jti": secrets.token_hex(8),
         "exp": now + SESSION_TTL_SECONDS,
     }
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -434,8 +704,8 @@ def _verify_google_id_token(id_token: str, expected_client_id: str) -> Dict[str,
     }
 
 
-_USER_HISTORY_PATH = UPLOAD_DIR / "user_history.json"
-_HISTORY_LOCK = threading.Lock()
+_USER_HISTORY_PATH = UPLOAD_DIR / "user_history.json"  # legacy, migrated per workspace
+_HISTORY_LOCK = threading.RLock()
 
 
 def _classify_file_type(ext: str) -> str:
@@ -451,43 +721,131 @@ def _classify_file_type(ext: str) -> str:
     return "other"
 
 
-def _user_history_key(user: Optional[Dict[str, Any]]) -> str:
+def _user_key(user: Optional[Dict[str, Any]]) -> str:
     if not user:
         return "anonymous"
     return (user.get("sub") or user.get("email") or "anonymous").strip().lower()
 
 
-def _load_all_history() -> Dict[str, List[Dict[str, Any]]]:
-    if not _USER_HISTORY_PATH.is_file():
-        return {}
+def _load_registry() -> Dict[str, Any]:
     try:
-        data = json.loads(_USER_HISTORY_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def _save_all_history(data: Dict[str, List[Dict[str, Any]]]) -> None:
-    try:
-        _USER_HISTORY_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        data = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data.setdefault("assignments", {})
+            data.setdefault("workspaces", {})
+            return data
     except Exception:
         pass
+    return {"assignments": {}, "workspaces": {}}
+
+
+def _save_registry(reg: Dict[str, Any]) -> None:
+    WORKSPACES_BASE.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(_REGISTRY_PATH, json.dumps(reg, indent=2))
+
+
+def workspace_id_for_user(user: Optional[Dict[str, Any]]) -> str:
+    """Workspace is the isolation unit. Demo is its own workspace; real
+    users share a workspace when an administrator assigns them to one
+    (registry assignments or WORKSPACE_ASSIGNMENTS_JSON env, keyed by
+    email/sub), otherwise each user starts in their own workspace."""
+    if not user or user.get("provider") == "demo":
+        # Each demo visitor gets their own ephemeral demo workspace; the
+        # shared "demo" room (visitors wiping each other) is gone.
+        vid = str((user or {}).get("workspace_id") or "").strip().lower()
+        if vid.startswith("demo-") and sanitise_workspace_id(vid) == vid:
+            return vid
+        sub = str((user or {}).get("sub") or "").strip().lower()
+        if sub.startswith("demo-"):
+            return sanitise_workspace_id(sub)
+        # No shared demo room: even a legacy demo session without a
+        # visitor id lands in its own derived demo workspace.
+        return "demo-" + hashlib.sha256((sub or "anon").encode()).hexdigest()[:12]
+    explicit = str(user.get("workspace_id") or "").strip()
+    if explicit and explicit.lower() != DEMO_WORKSPACE_ID and not explicit.lower().startswith("demo-"):
+        return sanitise_workspace_id(explicit)
+    key = _user_key(user)
+    email = str(user.get("email") or "").strip().lower()
+    try:
+        env_assign = json.loads(os.environ.get("WORKSPACE_ASSIGNMENTS_JSON") or "{}")
+    except Exception:
+        env_assign = {}
+    for candidate in (key, email):
+        if candidate and env_assign.get(candidate) and str(env_assign[candidate]).strip().lower() != DEMO_WORKSPACE_ID and not str(env_assign[candidate]).strip().lower().startswith("demo-"):
+            return sanitise_workspace_id(env_assign[candidate])
+    with _REGISTRY_LOCK, file_lock(_REGISTRY_PATH):
+        reg = _load_registry()
+        assigned = reg["assignments"].get(key) or reg["assignments"].get(email)
+        if assigned and str(assigned).strip().lower() != DEMO_WORKSPACE_ID and not str(assigned).strip().lower().startswith("demo-"):
+            return sanitise_workspace_id(assigned)
+        ws_id = "ws_" + hashlib.sha256(key.encode()).hexdigest()[:16]
+        reg["assignments"][key] = ws_id
+        meta = reg["workspaces"].setdefault(
+            ws_id, {"name": "My workspace", "members": [], "created": int(time.time())})
+        if key not in meta["members"]:
+            meta["members"].append(key)
+        _save_registry(reg)
+        return ws_id
+
+
+def bind_request_workspace(user: Optional[Dict[str, Any]]):
+    """Bind this request to its workspace dir; migrate legacy state once."""
+    ws_id = workspace_id_for_user(user)
+    ws_dir = workspace_dir(WORKSPACES_BASE, ws_id)
+    is_demo = _is_demo_workspace(ws_id)
+    if not is_demo and os.environ.get("TALLYBRIDGE_MIGRATE_LEGACY", "").lower() in ("1", "true", "yes"):
+        # Opt-in only: first real workspace must never silently inherit
+        # legacy state in a hosted deployment.
+        try:
+            migrate_legacy_state(WORKSPACES_BASE, ws_dir, WORKSPACE_ROOT)
+        except Exception:
+            pass
+    # Demo workspace is always sandboxed to demo Tally, never real books.
+    return bind_workspace(ws_dir, ws_id, mock_enabled=is_demo)
+
+
+def _history_path() -> Path:
+    ws = current_workspace_dir()
+    return (ws / "history.json") if ws else _USER_HISTORY_PATH
+
+
+def _load_history_items(user) -> list:
+    path = _history_path()
+    items = []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        items = data if isinstance(data, list) else []
+    except Exception:
+        items = []
+    _mig_marker = (current_workspace_dir() / ".history_migrated") if current_workspace_dir() else None
+    if not items and not path.is_file() and _USER_HISTORY_PATH.is_file() and _mig_marker and not _mig_marker.is_file():
+        # One-time migration of this user's slice of the legacy history.
+        try:
+            legacy = json.loads(_USER_HISTORY_PATH.read_text(encoding="utf-8"))
+            mine = legacy.get(_user_key(user), []) if isinstance(legacy, dict) else []
+            if mine and current_workspace_dir() is not None:
+                atomic_write_text(path, json.dumps(mine[:200], indent=2))
+                items = mine
+            if _mig_marker:
+                atomic_write_text(_mig_marker, "1")
+        except Exception:
+            pass
+    return items
 
 
 def _record_user_history(user: Optional[Dict[str, Any]], item: Dict[str, Any]) -> None:
-    key = _user_history_key(user)
     with _HISTORY_LOCK:
-        all_hist = _load_all_history()
-        items = all_hist.get(key, [])
+        items = _load_history_items(user)
         items.insert(0, item)
-        all_hist[key] = items[:200]
-        _save_all_history(all_hist)
+        try:
+            atomic_write_text(_history_path(), json.dumps(items[:200], indent=2))
+        except Exception:
+            pass
 
 
 def _get_user_history(user: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    key = _user_history_key(user)
     with _HISTORY_LOCK:
-        items = list(_load_all_history().get(key, []))
+        items = list(_load_history_items(user))
     counts = {"all": len(items), "pdf": 0, "image": 0, "excel": 0, "csv": 0, "other": 0}
     for it in items:
         ft = it.get("file_type", "other")
@@ -496,11 +854,15 @@ def _get_user_history(user: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _clear_user_history(user: Optional[Dict[str, Any]]) -> None:
-    key = _user_history_key(user)
     with _HISTORY_LOCK:
-        all_hist = _load_all_history()
-        all_hist[key] = []
-        _save_all_history(all_hist)
+        try:
+            atomic_write_text(_history_path(), "[]")
+            ws = current_workspace_dir()
+            if ws is not None:
+                # Cleared history must never resurrect from the legacy file.
+                atomic_write_text(ws / ".history_migrated", "1")
+        except Exception:
+            pass
 
 
 def _safe_resolve(base_dir: Path, rel_path: str) -> Optional[Path]:
@@ -557,18 +919,111 @@ _AI_CANCEL_EVENTS: Dict[str, threading.Event] = {}
 _AI_CANCEL_LOCK = threading.Lock()
 
 
+def _ai_cancel_key(request_id: str) -> str:
+    owner = getattr(_REQ, "user_key", "anon")
+    return f"{current_workspace_id() or 'anon'}:{owner}:{str(request_id)[:80]}"
+
+
 def _ai_cancel_event(request_id: str) -> threading.Event:
     ev = threading.Event()
     if request_id:
         with _AI_CANCEL_LOCK:
-            _AI_CANCEL_EVENTS[str(request_id)[:80]] = ev
+            # Same id twice in one workspace: keep the first registration;
+            # the duplicate gets its own unregistered event so cancelling
+            # one can never cancel (or be cancelled by) the other.
+            _AI_CANCEL_EVENTS.setdefault(_ai_cancel_key(request_id), ev)
     return ev
 
 
-def _ai_cancel_done(request_id: str) -> None:
+def _ai_cancel_done(request_id: str, event=None) -> None:
     if request_id:
         with _AI_CANCEL_LOCK:
-            _AI_CANCEL_EVENTS.pop(str(request_id)[:80], None)
+            key = _ai_cancel_key(request_id)
+            if event is None or _AI_CANCEL_EVENTS.get(key) is event:
+                _AI_CANCEL_EVENTS.pop(key, None)
+
+
+
+_RATE: Dict[str, list] = {}
+_RATE_LOCK = threading.Lock()
+
+def _rate_ok(key: str, limit: int, window: int) -> bool:
+    now = time.time()
+    with _RATE_LOCK:
+        hits = [t for t in _RATE.get(key, []) if now - t < window]
+        if len(hits) >= limit:
+            _RATE[key] = hits
+            return False
+        hits.append(now)
+        _RATE[key] = hits
+        return True
+
+# Demo is its own workspace directory; no snapshot/flip of real state.
+_VENDOR_RE = [
+    (re.compile(r"Baidu\s*PP-OCRv4\s*\(Offline\)", re.I), "Local"),
+    (re.compile(r"\b(Baidu|PP-OCRv4|RapidOCR)\b", re.I), "Local"),
+    (re.compile(r"\b(Ollama)(\s+local)?\b", re.I), "Local"),
+    (re.compile(r"\b(OpenRouter|Gemini|Nemotron|GLM|Qwen)(\s+free[- ]?(tier|model))?\b", re.I), "Cloud AI"),
+    (re.compile(r"\b[A-Z][A-Z0-9_]{3,}(_API_KEY|_MODEL|_CONSENT|_BASE_URL|_CLIENT_ID|_CLIENT_SECRET|_HOST)\b"), "administrator setting"),
+    (re.compile(r"https?://(127\.0\.0\.1|localhost)(:\d+)?\S*"), "this computer"),
+    (re.compile(r"\b(localhost|127\.0\.0\.1)(:\d+)?\b"), "this computer"),
+    (re.compile(r"\bport\s*9000\b", re.I), "the default connection setting"),
+    (re.compile(r"\bPhase\s*[2-6]\s*(error|endpoint)?\b", re.I), "This desk"),
+    (re.compile(r"\bmock\b", re.I), "demo"),
+]
+def _clean_user_text(v):
+    if isinstance(v, str):
+        if v in ("ollama",): return "local"
+        if v in ("gemini", "openrouter"): return "cloud"
+        out = v
+        for rx, rep in _VENDOR_RE: out = rx.sub(rep, out)
+        return out
+    if isinstance(v, dict):
+        keymap = {"ollama": "local", "gemini": "cloud", "openrouter": "cloud",
+                  "consent_env": "admin_consent", "is_mock": "is_demo",
+                  "mock_active": "demo_active", "gemini_consent": "cloud_consent",
+                  "openrouter_consent": "cloud_consent"}
+        return {keymap.get(k, k): _clean_user_text(x) for k, x in v.items()}
+    if isinstance(v, list): return [_clean_user_text(x) for x in v]
+    if isinstance(v, tuple): return [_clean_user_text(x) for x in v]
+    return v
+
+def _validate_body_types(path, body):
+    """Reject type-confused bodies with a clean 400 instead of crashing."""
+    def _is_str_list(v):
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+    if "vouchers" in body:
+        v = body["vouchers"]
+        if not isinstance(v, list) or any(not isinstance(x, dict) for x in v):
+            return "Vouchers must be a list of voucher objects."
+        for x in v:
+            entries = x.get("entries", [])
+            if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
+                return "Each voucher's entries must be a list of entry objects."
+            for e in entries:
+                if "ledger" in e and not isinstance(e["ledger"], str):
+                    return "Entry ledger names must be text."
+                if "amount" in e:
+                    a = e["amount"]
+                    if isinstance(a, bool) or not isinstance(a, (int, float, str)):
+                        return "Entry amounts must be numbers."
+                    try:
+                        import math as _math
+                        if not _math.isfinite(float(a)):
+                            return "Entry amounts must be finite numbers."
+                    except (TypeError, ValueError):
+                        return "Entry amounts must be numbers."
+    for key in ("filename", "name", "company_name", "company", "parent_group",
+                "sample_name", "ocr_engine", "text", "query", "gstin"):
+        if key in body and body[key] is not None and not isinstance(body[key], str):
+            return f"'{key}' must be text."
+    if "completed_fingerprints" in body and not _is_str_list(body["completed_fingerprints"]):
+        return "Completed fingerprints must be a list of text values."
+    if "intake_gate" in body and body["intake_gate"] is not None and not isinstance(body["intake_gate"], dict):
+        return "Intake gate must be an object."
+    if "companies" in body and not _is_str_list(body["companies"]):
+        return "Companies must be a list of text values."
+    return None
 
 
 class TallyApiHandler(BaseHTTPRequestHandler):
@@ -591,7 +1046,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, data: Any, status: int = 200, extra_headers: Optional[List[tuple]] = None):
-        body = json.dumps(data, default=str).encode("utf-8")
+        body = json.dumps(_clean_user_text(data), default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -612,22 +1067,80 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         except Exception:
             return None
         morsel = c.get(SESSION_COOKIE_NAME)
-        if not morsel or not morsel.value or morsel.value in _REVOKED_TOKENS:
+        if not morsel or not morsel.value or _is_revoked(morsel.value):
             return None
         return _verify_session(morsel.value)
 
     def _require_auth(self) -> Optional[Dict[str, Any]]:
         user = self._current_user()
         if not user:
-            self._send_error("Sign in with Google to upload documents and post vouchers.", status=401)
+            self._send_error("Please sign in to upload documents and post vouchers.", status=401)
             return None
         return user
 
+    def _is_demo_user(self, user=None) -> bool:
+        user = user or self._current_user()
+        return bool(user and user.get("provider") == "demo")
+
+    def _upload_dir(self) -> Path:
+        ws = current_workspace_dir()
+        d = (ws / "uploads") if ws else UPLOAD_DIR
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _require_demo(self):
+        user = self._require_auth()
+        if not user:
+            return None
+        if not self._is_demo_user(user):
+            self._send_error("Sample data is only available in the Demo workspace. Your workspace shows only your own data.", status=403)
+            return None
+        return user
+
+    def _reset_all_state(self):
+        # Bound workspace only: demo reset can never touch a real workspace.
+        try: reset_state()
+        except Exception: pass
+        for fn in (phase3_reset_state, phase4_reset_state, phase5_reset_state, phase6_reset_state):
+            try: fn()
+            except Exception: pass
+        try: reset_ai_state()
+        except Exception: pass
+        try:
+            from stuck_money import reset_state as _stuck_reset; _stuck_reset()
+        except Exception: pass
+        try:
+            from intake_gate import reset_state as _intake_reset; _intake_reset()
+        except Exception: pass
+
+    def _clear_demo_state(self):
+        # Reset ONLY the demo workspace directory.
+        if not _is_demo_workspace():
+            return
+        self._reset_all_state()
+        ws = current_workspace_dir()
+        if ws is not None:
+            for name in (".completed_vouchers.json", ".ledger_rules.json", "history.json"):
+                try: (ws / name).unlink()
+                except Exception: pass
+        _save_ws_settings(demo_active=False, selected_company=None)
+        try: reset_mock_state()
+        except Exception: pass
+        uploads = (current_workspace_dir() / "uploads") if current_workspace_dir() else None
+        if uploads and uploads.is_dir():
+            for f in uploads.iterdir():
+                try: f.unlink()
+                except Exception: pass
+        set_mock_enabled(True)  # demo stays sandboxed
+
     def _session_cookie_header(self, token: str, max_age: int = SESSION_TTL_SECONDS) -> tuple:
         expires = "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" if max_age <= 0 else ""
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        secure = "; Secure" if (proto == "https" or _env_flag("TALLYBRIDGE_COOKIE_SECURE")
+                                or _env_flag("TALLYBRIDGE_HOSTED")) else ""
         return (
             "Set-Cookie",
-            f"{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{expires}",
+            f"{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax{secure}; Max-Age={max_age}{expires}",
         )
 
     def _get_google_redirect_uri(self) -> str:
@@ -654,7 +1167,39 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self._send_cors_headers()
         self.end_headers()
 
+    _SLOW_PATHS = ("/api/parse", "/api/parse/batch", "/api/push",
+                   "/api/create_ledger", "/api/ai/copilot", "/api/ai/entry",
+                   "/api/ai/engine-test", "/api/sample/load")
+
+    def _begin_request(self):
+        self.connection.settimeout(120)
+        _REQ.local_mode = _is_local_mode(self)
+        user = self._current_user()
+        _REQ.user_key = _user_key(user) if user else "anon"
+        return user
+
     def do_GET(self):
+        # Serialise within a workspace (load-modify-save state files);
+        # different workspaces still run fully in parallel. Anonymous
+        # requests take no lock, so they cannot stall a workspace.
+        _user = self._begin_request()
+        _lock = _workspace_lock(workspace_id_for_user(_user)) if _user else threading.RLock()
+        with _lock:
+            tokens = bind_request_workspace(_user)
+            try:
+                return self._do_GET()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                traceback.print_exc()
+                try:
+                    return self._send_error("Something went wrong. Please retry.", status=500)
+                except Exception:
+                    pass
+            finally:
+                reset_workspace(tokens)
+
+    def _do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -685,7 +1230,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if path == "/api/auth/google/login":
             cid, csec = _get_google_oauth_creds("web")
             if not cid or not csec:
-                return self._redirect("/?auth_error=" + quote("Google OAuth is not configured on the server (set GOOGLE_WEB_CLIENT_ID/SECRET or GOOGLE_CLIENT_ID/SECRET in .env)."))
+                return self._redirect("/?auth_error=" + quote("Sign-in is not available right now. Please contact your administrator."))
             redirect_uri = self._get_google_redirect_uri()
             oauth_state = _create_oauth_state(flow="web")
             auth_url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
@@ -722,22 +1267,22 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             err = (qs.get("error") or [""])[0]
             if err:
-                return self._redirect("/?auth_error=" + quote(f"Google authorization cancelled or denied ({err})."))
+                return self._redirect("/?auth_error=" + quote("Sign-in was cancelled. Please try again."))
             code = (qs.get("code") or [""])[0]
             oauth_state = (qs.get("state") or [""])[0]
             state_meta = _consume_oauth_state(oauth_state) if oauth_state else None
             if not code or not state_meta:
-                return self._redirect("/?auth_error=" + quote("Invalid or expired Google OAuth state. Please try again."))
+                return self._redirect("/?auth_error=" + quote("Sign-in expired. Please try again."))
 
             flow = state_meta.get("flow", "web")
             login_id = state_meta.get("login_id", "")
             cid, csec = _get_google_oauth_creds(flow)
             if not cid or not csec:
-                return self._redirect("/?auth_error=" + quote("Google OAuth is not configured on the server."))
+                return self._redirect("/?auth_error=" + quote("Sign-in is not available right now. Please contact your administrator."))
             try:
                 user = _exchange_google_code(code, self._get_google_redirect_uri(), cid, csec)
             except Exception as e:
-                return self._redirect("/?auth_error=" + quote(str(e)))
+                return self._redirect("/?auth_error=" + quote("Sign-in failed. Please try again."))
 
             if flow == "desktop" and login_id:
                 _PENDING_DESKTOP_LOGINS[login_id] = {"user": user, "exp": time.time() + 300}
@@ -763,9 +1308,13 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         # API Endpoints
         if path == "/api/status":
+            if not self._require_auth():
+                return
             return self._send_json({"success": True, "data": check_tally_status()})
 
         if path == "/api/samples":
+            if not self._require_demo():
+                return
             return self._handle_get_samples()
 
         if path == "/api/user/history":
@@ -775,14 +1324,19 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_json({"success": True, **_get_user_history(user)})
 
         if path == "/api/masters":
-            is_mock = _use_in_process_mock or (_mock_server_instance is not None)
-            client = get_tally_client()
-            try:
-                masters = client.fetch_master_ledgers() or []
-            except Exception:
-                masters = []
-            if is_mock and not masters:
+            if not self._require_auth():
+                return
+            if self._is_demo_user():
                 masters = list(_mock_masters)
+            elif not getattr(_REQ, "local_mode", False) and (
+                    not _selected_company()
+                    or _selected_company() not in (_workspace_companies_acl() or [])):
+                masters = []  # fail closed: no bound company, no masters
+            else:
+                try:
+                    masters = get_tally_client().fetch_master_ledgers() or []
+                except Exception:
+                    masters = []
             return self._send_json({"success": True, "masters": sorted(masters)})
 
         if path == "/health":
@@ -805,8 +1359,41 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Not Found")
 
     def do_POST(self):
+        _user = self._begin_request()
+        path = urlparse(self.path).path
+        # Slow calls (upload parse, Tally push, cloud AI) must not hold the
+        # workspace lock and stall every other user in the workspace;
+        # their state writes are atomic per file.
+        slow = path in self._SLOW_PATHS
+        _lock = (_workspace_lock(workspace_id_for_user(_user))
+                 if _user and not slow else threading.RLock())
+        with _lock:
+            tokens = bind_request_workspace(_user)
+            try:
+                return self._do_POST()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                traceback.print_exc()
+                try:
+                    return self._send_error("Something went wrong. Please retry.", status=500)
+                except Exception:
+                    pass
+            finally:
+                reset_workspace(tokens)
+
+    def _do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
+
+        _public = path.startswith("/api/auth/") or path in ("/health",)
+        if not _public and not self._current_user():
+            # Never read a (potentially 200MB) body for anonymous callers.
+            self.close_connection = True
+            return self._send_error("Please sign in to continue.", status=401)
+        if self._is_demo_user() and not _rate_ok("demo:" + _user_key(self._current_user()),
+                                                  limit=240, window=60):
+            return self._send_error("Demo is busy — please wait a moment and retry.", status=429)
 
         try:
             content_length = int(self.headers.get("Content-Length", 0))
@@ -814,20 +1401,27 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_error("Invalid Content-Length", status=400)
         if content_length < 0:
             return self._send_error("Invalid Content-Length", status=400)
-        if content_length > MAX_POST_BYTES:
-            return self._send_error("Request body too large (max 200 MB)", status=413)
+        _cap = 64 * 1024 if _public else MAX_POST_BYTES
+        if content_length > _cap:
+            self.close_connection = True
+            return self._send_error("Request body too large", status=413)
         post_data = self.rfile.read(content_length)
 
         try:
             body = json.loads(post_data.decode("utf-8")) if post_data else {}
         except Exception:
             return self._send_error("Invalid JSON body", status=400)
+        if not isinstance(body, dict):
+            return self._send_error("Request body must be a JSON object.", status=400)
+        _bad = _validate_body_types(path, body)
+        if _bad:
+            return self._send_error(_bad, status=400)
 
         if path == "/api/auth/google/start-desktop":
             cid, csec = _get_google_oauth_creds("desktop")
             if not cid or not csec:
                 return self._send_error(
-                    "Google Desktop OAuth is not configured (set GOOGLE_DESKTOP_CLIENT_ID and GOOGLE_DESKTOP_CLIENT_SECRET in .env).",
+                    "Sign-in is not available right now. Please contact your administrator.",
                     status=400,
                 )
             login_id = secrets.token_urlsafe(24)
@@ -850,6 +1444,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_json({"success": True, "login_id": login_id, "auth_url": auth_url})
 
         if path == "/api/auth/config":
+            user = self._require_auth()
+            if not user:
+                return
+            if not _is_admin(user):
+                return self._send_error("Sign-in settings can only be changed by your administrator.", status=403)
             cid = str(body.get("google_client_id", "")).strip()
             if cid and not cid.endswith(".apps.googleusercontent.com"):
                 return self._send_error("Invalid Google Client ID. It should end with '.apps.googleusercontent.com'.")
@@ -862,7 +1461,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return self._send_error("Missing Google ID credential.")
             cid = _get_google_client_id()
             if not cid:
-                return self._send_error("Google Client ID is not configured on this server.")
+                return self._send_error("Sign-in is not available right now. Please contact your administrator.")
             try:
                 user = _verify_google_id_token(credential, cid)
             except Exception as e:
@@ -876,13 +1475,17 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if path == "/api/auth/demo":
             cid = _get_google_client_id()
             if cid and os.environ.get("ALLOW_DEMO_AUTH", "").lower() not in ["1", "true", "yes"]:
-                return self._send_error("Demo sign-in is disabled when Google Client ID is configured.", status=403)
+                return self._send_error("Demo is not available here. Please sign in.", status=403)
+            if not _rate_ok("demo-auth:" + str(self.client_address[0]), limit=20, window=3600):
+                return self._send_error("Too many demo sessions from here — please wait and retry.", status=429)
+            visitor = "demo-" + secrets.token_hex(6)
             user = {
-                "sub": "local-demo-user",
+                "sub": visitor,
                 "email": "local@tallybridge.ai",
                 "name": "Demo workspace",
                 "picture": "",
                 "provider": "demo",
+                "workspace_id": visitor,
             }
             token = _sign_session(user)
             return self._send_json(
@@ -898,7 +1501,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     c.load(cookie_hdr)
                     morsel = c.get(SESSION_COOKIE_NAME)
                     if morsel and morsel.value:
-                        _REVOKED_TOKENS.add(morsel.value)
+                        _revoke_token(morsel.value)
                 except Exception:
                     pass
             return self._send_json(
@@ -913,19 +1516,43 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             _clear_user_history(user)
             return self._send_json({"success": True, "items": [], "counts": {"all": 0, "pdf": 0, "image": 0, "excel": 0, "csv": 0, "other": 0}})
 
+        if path == "/api/company/acl":
+            user = self._require_auth()
+            if not user:
+                return
+            if not _is_admin(user) or self._is_demo_user(user):
+                return self._send_error("Only a workspace administrator can bind companies.", status=403)
+            companies = body.get("companies")
+            if not isinstance(companies, list):
+                return self._send_error("Provide the list of companies for this workspace.")
+            bound = _bind_workspace_companies(current_workspace_id(), companies)
+            return self._send_json({"success": True, "companies": bound})
+
         if path == "/api/company/select":
-            global _selected_company
+            user = self._require_auth()
+            if not user:
+                return
+            if self._is_demo_user(user):
+                return self._send_error("Demo uses the demo company only.", status=403)
             chosen = (body.get("company") or "").strip()
             if not chosen:
                 return self._send_error("Company name is required.")
-            _selected_company = chosen
+            if not getattr(_REQ, "local_mode", False):
+                acl = _workspace_companies_acl() or []
+                if chosen not in acl:
+                    return self._send_error(
+                        "That company is not bound to this workspace. "
+                        "Ask your administrator to bind it first.", status=403)
+            _save_ws_settings(selected_company=chosen)
             return self._send_json({"success": True, "data": check_tally_status()})
 
         if path == "/api/mock/toggle":
+            if not self._require_demo():
+                return
             return self._handle_toggle_mock(body)
 
         if path == "/api/sample/load":
-            if not self._require_auth():
+            if not self._require_demo():
                 return
             return self._handle_load_sample(body)
 
@@ -1043,7 +1670,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_json({"success": True, "eway_json": eway_payload})
 
         if path == "/api/stuck-money/demo":
-            if not self._require_auth():
+            if not self._require_demo():
                 return
             return self._handle_stuck_money_demo()
 
@@ -1063,7 +1690,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._handle_stuck_money_export(body)
 
         if path == "/api/intake/demo":
-            if not self._require_auth():
+            if not self._require_demo():
                 return
             return self._handle_intake_demo(body)
 
@@ -1078,33 +1705,56 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._handle_intake_accept(body)
 
 
-        if path.startswith("/api/ai/") or path.startswith("/api/demo/") or path == "/api/clients":
+        if path.startswith("/api/demo/"):
+            if not self._require_demo():
+                return
+            return self._handle_ai_native(path, body)
+        if path == "/api/ai/reset-decisions":
+            if not self._require_demo():
+                return
+            return self._handle_ai_native(path, body)
+        if path.startswith("/api/ai/") or path == "/api/clients":
             if not self._require_auth():
                 return
             return self._handle_ai_native(path, body)
 
         if path.startswith("/api/phase2/"):
-            if not self._require_auth():
+            if path.endswith("/demo"):
+                if not self._require_demo():
+                    return
+            elif not self._require_auth():
                 return
             return self._handle_phase2(path, body)
 
         if path.startswith("/api/phase3/"):
-            if not self._require_auth():
+            if path.endswith("/demo"):
+                if not self._require_demo():
+                    return
+            elif not self._require_auth():
                 return
             return self._handle_phase3(path, body)
 
         if path.startswith("/api/phase4/"):
-            if not self._require_auth():
+            if path.endswith("/demo"):
+                if not self._require_demo():
+                    return
+            elif not self._require_auth():
                 return
             return self._handle_phase4(path, body)
 
         if path.startswith("/api/phase5/"):
-            if not self._require_auth():
+            if path.endswith("/demo"):
+                if not self._require_demo():
+                    return
+            elif not self._require_auth():
                 return
             return self._handle_phase5(path, body)
 
         if path.startswith("/api/phase6/"):
-            if not self._require_auth():
+            if path.endswith("/demo"):
+                if not self._require_demo():
+                    return
+            elif not self._require_auth():
                 return
             return self._handle_phase6(path, body)
 
@@ -1118,7 +1768,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 amount=float(body.get("amount", 0.0) or 0.0),
                 date=body.get("date", ""),
                 reference=body.get("reference", ""),
-                company_name=body.get("company_name") or _selected_company or "Our Company",
+                company_name=body.get("company_name") or _selected_company() or "Our Company",
             )
             return self._send_json({"success": True, **res})
 
@@ -1158,6 +1808,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         return sorted(names)
 
     def _load_all_demo(self):
+        # Demo workspace directory only (bound by _require_demo caller).
         load_phase2_demo()
         for fn in (phase3_load_demo, phase4_load_demo, phase5_load_demo, phase6_load_demo):
             try:
@@ -1166,6 +1817,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 pass
 
     def _handle_ai_native(self, path: str, body: Dict):
+        if self._is_demo_user():
+            body = {**body, "cloud_consent": False, "gemini_consent": False,
+                    "openrouter_consent": False}
         try:
             if path == "/api/demo/load":
                 reset_decisions()  # demo decisions never leak into the next session
@@ -1174,13 +1828,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return self._send_json({"success": True, "demo": True, "clients": self._client_master(),
                                         "queue_summary": q.get("summary", {})})
             if path == "/api/demo/clear":
-                reset_state()
-                for fn in (phase3_reset_state, phase4_reset_state, phase5_reset_state, phase6_reset_state):
-                    try:
-                        fn()
-                    except Exception:
-                        pass
-                reset_ai_state()
+                self._clear_demo_state()  # restores real workspace snapshot
                 return self._send_json({"success": True, "demo": False, "clients": self._client_master()})
             if path == "/api/clients":
                 name = str(body.get("name") or "").strip()
@@ -1199,14 +1847,16 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                         "pending_decisions": inbox["pending_count"],
                                         "clients": self._client_master()})
             if path == "/api/ai/engine-test":
+                if self._is_demo_user():
+                    return self._send_error("Cloud AI is not available in the demo. Sign in to use it.", status=403)
                 import llm_intent as _llm
                 return self._send_json(_llm.test_connection(
-                    gemini_consent=bool(body.get("gemini_consent")),
-                    openrouter_consent=bool(body.get("openrouter_consent"))))
+                    gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
+                    openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent")))))
             if path == "/api/ai/cancel":
                 rid = str(body.get("request_id") or "")[:80]
                 with _AI_CANCEL_LOCK:
-                    ev = _AI_CANCEL_EVENTS.get(rid)
+                    ev = _AI_CANCEL_EVENTS.get(_ai_cancel_key(rid))
                 if ev is not None:
                     ev.set()
                 return self._send_json({"success": True, "cancelled": ev is not None,
@@ -1217,27 +1867,29 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             if path == "/api/ai/copilot":
                 q = phase2_queue()
                 rid = str(body.get("request_id") or "")
+                _ev = _ai_cancel_event(rid)
                 try:
                     ans = copilot_answer(str(body.get("query") or ""), q, self._ai_workspaces(),
                                          client_filter=str(body.get("client") or ""),
                                          learned=load_ai_state().get("learned", []),
-                                         gemini_consent=bool(body.get("gemini_consent")),
-                                         openrouter_consent=bool(body.get("openrouter_consent")),
-                                         cancel_event=_ai_cancel_event(rid))
+                                         gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
+                                         openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent"))),
+                                         cancel_event=_ev)
                 finally:
-                    _ai_cancel_done(rid)
+                    _ai_cancel_done(rid, _ev)
                 return self._send_json({"success": True, **ans})
             if path == "/api/ai/entry":
                 rid = str(body.get("request_id") or "")
+                _ev = _ai_cancel_event(rid)
                 try:
                     parsed = parse_nl_entry(str(body.get("text") or ""),
                                             client=str(body.get("client") or ""),
                                             learned=load_ai_state().get("learned", []),
-                                            gemini_consent=bool(body.get("gemini_consent")),
-                                            openrouter_consent=bool(body.get("openrouter_consent")),
-                                            cancel_event=_ai_cancel_event(rid))
+                                            gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
+                                            openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent"))),
+                                            cancel_event=_ev)
                 finally:
-                    _ai_cancel_done(rid)
+                    _ai_cancel_done(rid, _ev)
                 prop = add_extract_proposal(parsed, str(body.get("text") or ""),
                                             client=str(body.get("client") or ""))
                 return self._send_json({"success": bool(parsed.get("ok")),
@@ -1320,28 +1972,20 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         return self._send_json({"success": True, "samples": samples})
 
     def _handle_toggle_mock(self, body: Dict):
-        global _use_in_process_mock
         enable = body.get("enable")
-        if enable is None:
-            _use_in_process_mock = not _use_in_process_mock
-        else:
-            _use_in_process_mock = bool(enable)
-
-        if _use_in_process_mock:
-            install_in_process_mock()
-        else:
-            uninstall_in_process_mock()
-
-        return self._send_json({"success": True, "mock_active": _use_in_process_mock, "status": check_tally_status()})
+        active = (not _is_mock()) if enable is None else bool(enable)
+        _save_ws_settings(demo_active=active)
+        set_mock_enabled(active)
+        return self._send_json({"success": True, "demo_active": active, "status": check_tally_status()})
 
     def _handle_load_sample(self, body: Dict):
-        sample_name = body.get("sample_name", "").strip()
+        sample_name = str(body.get("sample_name") or "").strip()
         ocr_engine = body.get("ocr_engine", "auto")
         sample_path = _safe_resolve(SAMPLE_DIR, sample_name)
         if not sample_path or not sample_path.is_file():
             return self._send_error(f"Sample file not found: {sample_name}")
 
-        return self._process_file_path(sample_path, ocr_engine=ocr_engine, source="sample")
+        return self._process_file_path(sample_path, ocr_engine=("local" if self._is_demo_user() else ocr_engine), source="sample", cloud_consent=_consent_true(body.get("cloud_consent")) and not self._is_demo_user())
 
     def _handle_parse_file(self, body: Dict):
         filename = body.get("filename", "uploaded_doc").strip()
@@ -1363,20 +2007,24 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         # Sanitize filename
         safe_name = re.sub(r"[^\w\.\-]", "_", filename)
-        saved_path = UPLOAD_DIR / safe_name
+        saved_path = self._upload_dir() / safe_name
         with open(saved_path, "wb") as f:
             f.write(file_bytes)
 
-        return self._process_file_path(saved_path, pdf_password=pdf_password, ocr_engine=ocr_engine, source="upload")
+        return self._process_file_path(saved_path, pdf_password=pdf_password, ocr_engine=ocr_engine, source="upload", cloud_consent=_consent_true(body.get("cloud_consent")))
 
-    def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto", source: str = "upload"):
+    def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto", source: str = "upload", cloud_consent: bool = False):
         ext = file_path.suffix.lower()
         if ext not in SUPPORTED_EXTENSIONS:
             return self._send_error(
                 f"Unsupported format '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}"
             )
 
-        is_mock = _use_in_process_mock or (_mock_server_instance is not None)
+        ocr_engine, _eng_err = _resolve_processing_engine(
+            ocr_engine, cloud_consent, self._is_demo_user() or _is_demo_workspace())
+        if _eng_err:
+            return self._send_error(_eng_err, status=403)
+        is_mock = _is_mock()
         tally_ledgers: List[str] = []
         try:
             # 1. Fetch current Tally master ledgers
@@ -1466,7 +2114,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     else:
                         new_ledgers_seen.add(led)
 
-        engine_label = "Baidu PP-OCRv4 (Offline)" if ocr_engine.lower() in ["baidu", "rapidocr", "offline"] else "Universal AI"
+        engine_label = "Cloud" if ocr_engine == "cloud" else "Local"
         file_size = file_path.stat().st_size
         current_user = self._current_user()
         if current_user:
@@ -1635,6 +2283,29 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(xlsx_bytes)
 
     def _handle_push_to_tally(self, body: Dict):
+        # Serialise pushes per COMPANY across workspaces and processes:
+        # two workspaces bound to the same Tally company must not
+        # duplicate-post the same voucher concurrently.
+        company_key = f"__demo__:{current_workspace_id()}" if _is_demo_workspace() else (
+            (body.get("company_name") or "").strip()
+            if (body.get("company_name") or "").strip() not in
+            ("", "No Company Open", "Demo company", "Primary Company")
+            else (_selected_company() or "__unbound__"))
+        reg_path = company_registry_path(company_key)
+        with _PUSH_LOCKS_GUARD:
+            lock = _PUSH_LOCKS.setdefault(str(reg_path), threading.Lock())
+        with lock, file_lock(reg_path):
+            return self._handle_push_to_tally_inner(body, reg_path)
+
+    def _handle_push_to_tally_inner(self, body: Dict, _reg_path=None):
+        _req_company = (body.get("company_name") or "").strip()
+        _bound_company = _selected_company()
+        if (current_workspace_id() != DEMO_WORKSPACE_ID and _req_company
+                and _req_company not in ("No Company Open", "Demo company", "Primary Company")
+                and _bound_company and _req_company != _bound_company):
+            return self._send_error(
+                "This workspace is set to a different company. Select that company first, then retry.",
+                status=403)
         vouchers = body.get("vouchers", [])
         if not vouchers:
             return self._send_error("No vouchers provided for ingestion.")
@@ -1665,11 +2336,23 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         # Multi-select bulk post: server re-checks every voucher against the
         # safety gates. Ineligible vouchers are SKIPPED with a plain reason,
         # never silently posted; eligible ones still post (partial success).
-        bulk_selected = bool(body.get("bulk_selected")) or len(vouchers) > 1
+        bulk_selected = _strict_bool(body.get("bulk_selected")) or len(vouchers) > 1
         skipped_results = []
         attempt_vouchers = []
-        _company = body.get('company_name') or ''
-        _known_fps = set(load_completed_registry()) | set(body.get('completed_fingerprints') or [])
+        _company = (body.get('company_name') or '').strip()
+        if _is_demo_workspace():
+            _company = f"__demo__:{current_workspace_id()}"
+        elif _company in ("", "No Company Open", "Demo company", "Primary Company"):
+            _company = _selected_company() or ""
+        _reg_path = _reg_path or company_registry_path(_company)
+        try:
+            _known_fps = (set(load_completed_registry(_reg_path))
+                          | set(load_completed_registry())
+                          | set(body.get('completed_fingerprints') or []))
+        except RegistryCorrupt:
+            return self._send_error(
+                "Duplicate protection data is damaged, so nothing was posted. "
+                "Ask your administrator to restore it before retrying.", status=500)
         _seen_batch_fps = set()
         for pos, v in enumerate(vouchers):
             reasons = eligibility_reasons(v, bulk=bulk_selected, completed_fingerprints=_known_fps, company=_company)
@@ -1691,7 +2374,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     "message": "; ".join(reasons),
                     "error_source": "USER",
                     "error_hint": "Fix or review this voucher individually, then post it on its own.",
-                    "is_optional": body.get("is_optional", True),
+                    "is_optional": _strict_bool(body.get("is_optional", True), default=True),
                 })
             else:
                 attempt_vouchers.append((pos, v))
@@ -1699,7 +2382,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_json({
                 "success": False, "total": len(vouchers), "success_count": 0,
                 "failure_count": 0, "skipped_count": len(skipped_results),
-                "is_optional": body.get("is_optional", True),
+                "is_optional": _strict_bool(body.get("is_optional", True), default=True),
                 "new_masters_created": 0, "registered_masters": [],
                 "results": skipped_results,
                 "error": "None of the selected vouchers can post yet — see the reason on each card.",
@@ -1707,18 +2390,32 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         vouchers = [v for _, v in attempt_vouchers]
         _attempt_positions = [pos for pos, _ in attempt_vouchers]
 
-        push_as_optional = body.get("is_optional", True)
-        auto_create = body.get("auto_create_masters", True)
-        edu_mode = body.get("edu_mode", False)
+        push_as_optional = _strict_bool(body.get("is_optional", True), default=True)
+        auto_create = _strict_bool(body.get("auto_create_masters", True), default=True)
+        edu_mode = _strict_bool(body.get("edu_mode", False))
         company_name = (body.get("company_name") or "").strip()
-        if company_name in ("", "No Company Open", "Mock Company", "Primary Company"):
+        if company_name in ("", "No Company Open", "Demo company", "Primary Company"):
             company_name = None
+        _bound_company = _selected_company()
+        if _is_demo_workspace():
+            company_name = None  # demo posts only to demo Tally
+        elif company_name and _bound_company and company_name != _bound_company:
+            return self._send_error(
+                "This workspace is set to a different company. Select that company first, then retry.",
+                status=403)
+        elif not company_name:
+            company_name = _bound_company
+        if not _is_demo_workspace() and not getattr(_REQ, "local_mode", False):
+            if not company_name or company_name not in (_workspace_companies_acl() or []):
+                return self._send_error(
+                    "No company is bound to this workspace yet, so nothing was posted. "
+                    "Ask your administrator to bind your company first.", status=403)
 
         client = get_tally_client(company=company_name)
 
         # Pre-check connectivity
         if not client.is_connected(timeout=2):
-            if not _use_in_process_mock:
+            if not _is_mock():
                 err_msg = ("TallyPrime is not reachable, so nothing was posted. Open TallyPrime with your company, "
                        "then in Tally go to F1 (Help) > Settings > Connectivity and set 'TallyPrime acts as' to Server "
                        "on port 9000. Then use 'Test connection' in TallyBridge and retry — your vouchers are still here.")
@@ -1735,7 +2432,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         except Exception:
             active_masters = set(_mock_masters)
 
-        if not _use_in_process_mock and not company_info.get("name") and not company_name:
+        if not _is_mock() and not company_info.get("name") and not company_name:
             err_msg = (
                 "Tally is reachable on port 9000, but no company is open in TallyPrime. "
                 "Please open/select a company in TallyPrime and try again."
@@ -1755,6 +2452,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         created_in_batch: Dict[str, Dict[str, str]] = {}
         used_by_succeeded: set = set()
         results = []
+        _record_warnings = []
+        _possible_orphans = []
         success_count = 0
         failure_count = 0
 
@@ -1838,6 +2537,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 })
                 continue
 
+            _create_failed = False
             # Just-in-time master creation for this validated voucher only
             if auto_create:
                 for entry in entries_raw:
@@ -1847,12 +2547,46 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                         parent = (entry.get("parent_group") or "").strip() or infer_parent_group(
                             e_ledger, v.get("voucher_type", "Journal"), is_party=False
                         )
-                        c_res = client.create_ledger(e_ledger, parent_group=parent)
+                        try:
+                            c_res = client.create_ledger(e_ledger, parent_group=parent) or {}
+                        except Exception as exc:
+                            c_res = {"status": "FAILED", "message": str(exc)}
+                        if not isinstance(c_res, dict):
+                            c_res = {"status": "FAILED", "message": "Unexpected Tally response."}
                         if c_res.get("status") == "SUCCESS":
                             active_masters.add(e_ledger)
                             active_masters_low.add(e_low)
-                            created_in_batch[e_low] = {"name": e_ledger, "parent": parent}
+                            # Only roll back ledgers this batch truly
+                            # created; a pre-existing ledger Tally merely
+                            # re-registered (ALTERED) must never be deleted.
+                            if c_res.get("created"):
+                                created_in_batch[e_low] = {"name": e_ledger, "parent": parent}
+                        else:
+                            # Creation failed or raised: the ledger may
+                            # still have been created in Tally. Report a
+                            # possible orphan and do not post this
+                            # voucher against an uncertain master.
+                            _possible_orphans.append({
+                                "name": e_ledger, "parent": parent,
+                                "message": ("Ledger creation did not confirm. It may "
+                                            "exist in Tally as an unused ledger — check "
+                                            "before deleting manually. "
+                                            + str(c_res.get("message") or ""))})
+                            _create_failed = True
 
+            if _create_failed:
+                failure_count += 1
+                results.append({
+                    "index": _attempt_positions[idx - 1] + 1,
+                    "client_index": v.get("_client_index", _attempt_positions[idx - 1]),
+                    "reference": ref_no, "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": p_ledger, "date": v_date,
+                    "amount": sum(float(e.get("amount", 0.0)) for e in entries_raw if float(e.get("amount", 0.0)) > 0),
+                    "status": "FAILED",
+                    "message": "A ledger could not be created in Tally, so this voucher was not posted.",
+                    "error_source": "TALLY", "error_hint": "Check the ledger in Tally, then retry.",
+                    "is_optional": push_as_optional})
+                continue
             payload = {
                 "date": v_date,
                 "voucher_type": v.get("voucher_type", "Journal"),
@@ -1866,13 +2600,29 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 ],
             }
 
-            res = client.post_voucher(payload, is_optional=push_as_optional)
+            try:
+                res = client.post_voucher(payload, is_optional=push_as_optional) or {}
+            except Exception as exc:
+                res = {"status": "FAILED",
+                       "message": f"Tally connection dropped while posting: {exc}. "
+                                  "Check Tally before retrying — this voucher may or may not have landed."}
+            if not isinstance(res, dict):
+                res = {"status": "FAILED", "message": "Unexpected Tally response."}
 
             is_ok = res.get("status") == "SUCCESS"
             err_msg = "" if is_ok else (res.get("message", "") or "Tally rejected this voucher.")
             err_src, err_hint = ("", "") if is_ok else _classify_push_error(err_msg)
             if is_ok:
                 success_count += 1
+                # Record completion NOW, not at batch end: if a later
+                # voucher or rollback fails, a retry must skip this one
+                # instead of duplicate-posting it.
+                try:
+                    record_completed([voucher_fingerprint(v, _company)], path=_reg_path)
+                except Exception:
+                    _record_warnings.append(
+                        f"Voucher {ref_no} posted, but completion could not be "
+                        "recorded. Do not retry it blindly — check Tally first.")
                 for e in entries_raw:
                     l_low = (e.get("ledger") or "").strip().lower()
                     if l_low:
@@ -1896,25 +2646,53 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "is_optional": push_as_optional,
             })
 
-        # Roll back any newly created ledgers that were not used by any succeeded voucher
+        # Roll back any newly created ledgers not used by a succeeded
+        # voucher. Never crash the batch: a ledger Tally refuses to
+        # delete (or an unreachable Tally) is reported as an orphan for
+        # manual cleanup; succeeded vouchers are already recorded, so
+        # retrying the batch cannot duplicate-post them.
         registered_masters = []
-        rolled_back_masters = []
+        orphan_masters = []
         for l_low, meta in created_in_batch.items():
             if l_low in used_by_succeeded:
                 registered_masters.append(meta)
+                continue
+            try:
+                del_res = client.delete_ledger(meta["name"]) or {}
+            except Exception as exc:  # old clients / transport errors
+                del_res = {"status": "FAILED", "message": str(exc)}
+            if not isinstance(del_res, dict):
+                del_res = {"status": "FAILED", "message": "Unexpected Tally response."}
+            if del_res.get("status") == "SUCCESS":
+                active_masters_low.discard(l_low)
             else:
-                del_res = client.delete_ledger(meta["name"])
-                if del_res.get("status") == "SUCCESS":
-                    rolled_back_masters.append(meta["name"])
-                    active_masters_low.discard(l_low)
-                else:
-                    print(f"[TallyRollback WARN] Could not delete orphan ledger '{meta['name']}': {del_res.get('message')}")
-
-        record_completed([voucher_fingerprint(vouchers[i], _company)
-                          for i, r in enumerate(results) if r.get("status") == "SUCCESS"])
+                orphan_masters.append({
+                    "name": meta["name"], "parent": meta.get("parent", ""),
+                    "message": ("Created during this batch but not used by any "
+                                "posted voucher, and Tally would not delete it. "
+                                "Check it in Tally before deleting manually. "
+                                + str(del_res.get("message") or ""))})
         all_results = sorted(results + skipped_results, key=lambda r: r["index"])
+        _all_orphans = orphan_masters + _possible_orphans
+        try:
+            _audit = {"at": datetime.now(timezone.utc).isoformat(),
+                      "workspace": current_workspace_id(), "company": _company,
+                      "success": success_count, "failure": failure_count,
+                      "overrides": [v.get("reference") for v in vouchers
+                                    if v.get("_duplicateOverrideFp")],
+                      "orphans": _all_orphans, "record_warnings": _record_warnings}
+            _audit_path = _reg_path.parent / "audit.jsonl"
+            _audit_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(_audit_path, "a", encoding="utf-8") as _fh:
+                _fh.write(json.dumps(_audit) + "\n")
+            if _all_orphans:
+                atomic_write_text(_reg_path.parent / "orphans.json",
+                                  json.dumps(_all_orphans, indent=2))
+        except Exception:
+            pass
         return self._send_json({
-            "success": failure_count == 0 and not skipped_results,
+            "success": (failure_count == 0 and not skipped_results
+                        and not _record_warnings and not _all_orphans),
             "total": len(all_results),
             "success_count": success_count,
             "failure_count": failure_count,
@@ -1922,6 +2700,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "is_optional": push_as_optional,
             "new_masters_created": len(registered_masters),
             "registered_masters": registered_masters,
+            "orphan_masters": _all_orphans,
+            "record_warnings": _record_warnings,
             "results": all_results,
         })
 
@@ -1931,7 +2711,10 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not name:
             return self._send_error("Ledger name cannot be blank.")
 
-        client = get_tally_client()
+        try:
+            client = get_tally_client()
+        except PermissionError as exc:
+            return self._send_error(str(exc), status=403)
         res = client.create_ledger(name, parent_group=parent)
         return self._send_json({"success": res.get("status") == "SUCCESS", "result": res})
 
@@ -1940,7 +2723,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             b64_data = b64_data.split(",", 1)[1]
         file_bytes = base64.b64decode(b64_data)
         safe_name = re.sub(r"[^\w\.\-]", "_", filename or "upload.bin")
-        saved_path = UPLOAD_DIR / f"{int(time.time())}_{safe_name}"
+        saved_path = self._upload_dir() / f"{int(time.time())}_{safe_name}"
         saved_path.write_bytes(file_bytes)
         return saved_path
 
@@ -1949,9 +2732,13 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not files:
             return self._send_error("No files provided for batch parsing.")
         pdf_password = body.get("pdf_password") or None
-        ocr_engine = body.get("ocr_engine", "auto")
+        ocr_engine, _eng_err = _resolve_processing_engine(
+            body.get("ocr_engine", "auto"), _consent_true(body.get("cloud_consent")),
+            self._is_demo_user() or _is_demo_workspace())
+        if _eng_err:
+            return self._send_error(_eng_err, status=403)
 
-        is_mock = _use_in_process_mock or (_mock_server_instance is not None)
+        is_mock = _is_mock()
         tally_ledgers: List[str] = []
         try:
             tally_ledgers = get_tally_client().fetch_master_ledgers() or []
@@ -2025,7 +2812,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 if led:
                     (matched_seen if led.lower() in master_set else new_seen).add(led)
 
-        engine_label = "Baidu PP-OCRv4 (Offline)" if ocr_engine.lower() in ["baidu", "rapidocr", "offline"] else "Universal AI"
+        engine_label = "Cloud" if ocr_engine == "cloud" else "Local"
         return self._send_json({
             "success": True,
             "filename": f"{len(files)} files (Batch)",
@@ -2115,7 +2902,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
     def _handle_mis_analytics(self, body: Dict):
         staged = body.get("vouchers") or []
-        include_tally = bool(body.get("include_tally", True))
+        include_tally = _strict_bool(body.get("include_tally", True), default=True)
         opening_cash = float(body.get("opening_cash", 0.0) or 0.0)
 
         combined = list(staged)
@@ -2735,7 +3522,7 @@ def run_web_server(port: int = 8080, host: str = "127.0.0.1"):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Tally AI Web UI")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8080)), help="Web port (default: 8080 or $PORT)")
-    parser.add_argument("--host", type=str, default=os.environ.get("HOST", "127.0.0.1"), help="Listen host (default: 127.0.0.1 or $HOST)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8080)), help="Web port")
+    parser.add_argument("--host", type=str, default=os.environ.get("HOST", "127.0.0.1"), help="Listen host")
     args = parser.parse_args()
     run_web_server(port=args.port, host=args.host)

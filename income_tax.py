@@ -41,6 +41,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from workspace_state import atomic_write_text, resolve_state_path
 from ecosystem_phase2 import (
     load_state as _load_phase2_state,
     match_contact,
@@ -893,8 +894,8 @@ def evaluate_workspace(ws: Dict, as_of: Optional[date] = None,
 # --------------------------------------------------------------------------
 
 def _state_path() -> Path:
-    return Path(os.environ.get("TALLYBRIDGE_PHASE4_STATE")
-                or DEFAULT_STATE_PATH)
+    return resolve_state_path(Path(os.environ.get("TALLYBRIDGE_PHASE4_STATE")
+                or DEFAULT_STATE_PATH))
 
 
 def load_state() -> Dict[str, Any]:
@@ -912,7 +913,7 @@ def load_state() -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any]) -> None:
-    _state_path().write_text(json.dumps(state, indent=1, default=str))
+    atomic_write_text(_state_path(), json.dumps(state, indent=1, default=str))
 
 
 def reset_state() -> None:

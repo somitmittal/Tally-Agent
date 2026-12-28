@@ -16,6 +16,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from workspace_state import atomic_write_text, resolve_state_path
 
 ROOT = Path(__file__).resolve().parent
 try:
@@ -39,8 +40,7 @@ def ai_mode_label() -> Dict[str, Any]:
         return {"mode": st["provider"], "label": st["label"], "pill": st["pill"],
                 "provider": st["provider"], "model": st["model"],
                 "privacy": st["privacy"], "figures_from": st["figures_from"],
-                "ollama": st["ollama"], "gemini": st["gemini"],
-                "openrouter": st.get("openrouter"), "setup": st["setup"],
+                "local": st.get("local"), "cloud": st.get("cloud"), "setup": st["setup"],
                 "budget_seconds": st.get("budget_seconds")}
     return {"mode": "offline", "provider": "offline", "model": "",
             "label": "Offline rules — figures from your data, nothing leaves this computer",
@@ -69,6 +69,7 @@ def inr(n: Any) -> str:
 
 # ---------------------------------------------------------------- state
 def load_ai_state(path: Path = STATE_PATH) -> Dict[str, Any]:
+    path = resolve_state_path(path)
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(d, dict):
@@ -84,7 +85,7 @@ def load_ai_state(path: Path = STATE_PATH) -> Dict[str, Any]:
 
 
 def save_ai_state(state: Dict[str, Any], path: Path = STATE_PATH) -> None:
-    path.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(path, json.dumps(state, indent=2, ensure_ascii=False))
 
 
 def reset_ai_state(path: Path = STATE_PATH) -> Dict[str, Any]:
@@ -1958,7 +1959,7 @@ def _parser_meta(fallback_reason: str = "") -> Dict[str, Any]:
     if fallback_reason:
         return {"provider": "offline", "model": "", "latency_ms": None,
                 "fallback_reason": fallback_reason,
-                "label": f"Offline rules (fallback: {fallback_reason}) · figures from your data"}
+                "label": "Offline rules · figures from your data"}
     return {"provider": "offline", "model": "", "latency_ms": None,
             "fallback_reason": "",
             "label": "Offline rules · figures from your data"}

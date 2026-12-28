@@ -11,15 +11,8 @@
 
   // Consent is per browser SESSION (sessionStorage), never inherited
   // forever on a shared office PC; legacy localStorage consent is cleared.
-  try { localStorage.removeItem('tb_gemini_consent'); localStorage.removeItem('tb_openrouter_consent'); } catch (e) {}
-  const geminiConsent = () => {
-    const el = $('geminiConsent');
-    return el ? !!el.checked : sessionStorage.getItem('tb_gemini_consent') === '1';
-  };
-  const openrouterConsent = () => {
-    const el = $('openrouterConsent');
-    return el ? !!el.checked : sessionStorage.getItem('tb_openrouter_consent') === '1';
-  };
+  try { localStorage.removeItem('tb_cloud_consent_a'); localStorage.removeItem('tb_cloud_consent_b'); } catch (e) {}
+  const cloudConsent = () => { const el = $('cloudConsent'); return el ? !!el.checked : sessionStorage.getItem('tb_cloud_consent') === '1'; };
   const newRequestId = () => 'ai-' + Date.now().toString(36) + '-'
     + Math.random().toString(36).slice(2, 10);
   const cancelServer = (rid) => {
@@ -132,7 +125,7 @@
     const cancelBtn = box && box.querySelector('[data-ai-cancel]');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); nlAbort && nlAbort.abort(); });
     try {
-      const j = await post('/api/ai/entry', { text, client: client(), gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent(), request_id: rid }, nlAbort.signal);
+      const j = await post('/api/ai/entry', { text, client: client(), cloud_consent: cloudConsent(), request_id: rid }, nlAbort.signal);
       clearInterval(tick);
       if (box) { box.innerHTML = voucherHtml(j.voucher, j.confidence, j.reasons, j.flags, j.confidence_basis)
         + (j.parser ? `<p class="ai-parser-note">${esc(j.parser.label)}${j.parser.latency_ms != null ? ' · ' + j.parser.latency_ms + ' ms' : ''}</p>` : '');
@@ -189,7 +182,7 @@
     const cancelBtn = box.querySelector('[data-ai-cancel]');
     if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); copilotAbort && copilotAbort.abort(); });
     try {
-      const j = await post('/api/ai/copilot', { query: q, client: client(), gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent(), request_id: rid }, copilotAbort.signal);
+      const j = await post('/api/ai/copilot', { query: q, client: client(), cloud_consent: cloudConsent(), request_id: rid }, copilotAbort.signal);
       clearInterval(tick);
       let html = `<p class="ai-answer ${j.intent === 'cant_answer' ? 'ai-cant' : ''}">${esc(j.answer)}</p>`
         + (j.scope ? `<p class="ai-scope">Scope: ${esc(j.scope)}</p>` : '');
@@ -304,7 +297,7 @@
       + ` <span class="ai-kbd-hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject</span>`
       + (hiConf.length ? ` <button type="button" class="btn-secondary" id="btnBulkApprove">Approve ${hiConf.length} high-confidence (≥85%)</button>` : '')
       + (bulkExcluded ? ` <span class="ai-note">${bulkExcluded} high-confidence item${bulkExcluded === 1 ? '' : 's'} excluded from bulk (chase/large/assumptions) — review individually.</span>` : '')
-      + ' <button type="button" class="btn-secondary" id="btnResetDecisions">Reset demo decisions</button>';
+      + ((TB().state && TB().state.isDemo) ? ' <button type="button" class="btn-secondary" id="btnResetDecisions">Reset demo decisions</button>' : '');
     const bulk = $('btnBulkApprove');
     if (bulk) bulk.addEventListener('click', async () => {
       bulk.disabled = true;
@@ -424,50 +417,43 @@
     const priv = $('aiEnginePrivacy');
     if (priv) priv.textContent = (mode.privacy || '')
       + ' The model only parses language; every figure is computed locally from your data.';
-    const consentEl = $('geminiConsent');
-    if (consentEl && mode.gemini) {
-      const note = document.getElementById('geminiConsentEnvNote');
-      if (note) note.textContent = mode.gemini.consent_env
-        ? ' Server consent (TALLYBRIDGE_GEMINI_CONSENT) is ON — your tick here is still required; unticking always stops sending.'
-        : ' Server consent (TALLYBRIDGE_GEMINI_CONSENT=yes) is OFF — nothing is sent even if you tick this box, until the server opt-in is set.';
-    }
-    const orEl = $('openrouterConsent');
-    if (orEl && mode.openrouter) {
-      const note = document.getElementById('openrouterConsentEnvNote');
-      if (note) note.textContent = mode.openrouter.consent_env
-        ? ' Server consent (TALLYBRIDGE_OPENROUTER_CONSENT) is ON — your tick here is still required; unticking always stops sending.'
-        : ' Server consent (TALLYBRIDGE_OPENROUTER_CONSENT=yes) is OFF — nothing is sent even if you tick this box, until the server opt-in is set.';
-    }
+    const note = document.getElementById('cloudConsentNote');
+    if (note && mode.cloud) note.textContent = mode.cloud.admin_consent
+      ? ' Administrator consent is ON — your tick here is still required; unticking always stops sending.'
+      : ' Administrator consent is OFF — nothing is sent even if you tick this box.';
     const steps = $('aiEngineSteps');
     if (steps && mode.setup) {
-      const fmt = (x) => esc(x).replace(/(ollama pull [\w.:-]+|GEMINI_API_KEY|GEMINI_MODEL|OPENROUTER_API_KEY|OPENROUTER_MODEL)/g, '<code>$1</code>');
-      steps.innerHTML =
-        `<div><h4>Option 1 — Ollama local (recommended, private)</h4><ol>${mode.setup.ollama_steps.map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`
-        + `<div><h4>Option 2 — OpenRouter free API</h4><ol>${(mode.setup.openrouter_steps || []).map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`
-        + `<div><h4>Option 3 — Gemini free API</h4><ol>${mode.setup.gemini_steps.map((x) => `<li>${fmt(x)}</li>`).join('')}</ol></div>`;
+      steps.innerHTML = `<div><h4>How processing works</h4><ol>${(mode.setup.steps||[]).map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
     }
   }
   function initEngineCard() {
-    const consent = $('geminiConsent');
+    const cloud = $('cloudConsent');
+    if (cloud) {
+      cloud.checked = sessionStorage.getItem('tb_cloud_consent') === '1';
+      const sync = () => { ['cloudConsentA','cloudConsentB'].forEach((id) => { const el = $(id); if (el) { el.checked = cloud.checked; el.dispatchEvent(new Event('change')); } }); };
+      cloud.addEventListener('change', () => { if (cloud.checked) sessionStorage.setItem('tb_cloud_consent','1'); else sessionStorage.removeItem('tb_cloud_consent'); sync(); });
+      if (cloud.checked) setTimeout(sync, 0);
+    }
+    const consent = $('cloudConsentA');
     if (consent) {
-      consent.checked = sessionStorage.getItem('tb_gemini_consent') === '1';
+      consent.checked = sessionStorage.getItem('tb_cloud_consent_a') === '1';
       consent.addEventListener('change', () => {
-        if (consent.checked) sessionStorage.setItem('tb_gemini_consent', '1');
-        else sessionStorage.removeItem('tb_gemini_consent');
+        if (consent.checked) sessionStorage.setItem('tb_cloud_consent_a', '1');
+        else sessionStorage.removeItem('tb_cloud_consent_a');
         if (TB().showToast) TB().showToast(consent.checked
-          ? 'Gemini consent on for this browser session — typed sentences may go to Google free tier (server consent must also be on).'
-          : 'Gemini consent off — nothing will be sent to Google, even if server consent is on.', 'info');
+          ? 'Cloud AI consent on for this session — typed sentences may go to a cloud AI provider (administrator consent must also be on).'
+          : 'Cloud AI consent off — nothing will be sent, even if administrator consent is on.', 'info');
       });
     }
-    const orConsent = $('openrouterConsent');
+    const orConsent = $('cloudConsentB');
     if (orConsent) {
-      orConsent.checked = sessionStorage.getItem('tb_openrouter_consent') === '1';
+      orConsent.checked = sessionStorage.getItem('tb_cloud_consent_b') === '1';
       orConsent.addEventListener('change', () => {
-        if (orConsent.checked) sessionStorage.setItem('tb_openrouter_consent', '1');
-        else sessionStorage.removeItem('tb_openrouter_consent');
+        if (orConsent.checked) sessionStorage.setItem('tb_cloud_consent_b', '1');
+        else sessionStorage.removeItem('tb_cloud_consent_b');
         if (TB().showToast) TB().showToast(orConsent.checked
-          ? 'OpenRouter consent on for this browser session — typed sentences may go to OpenRouter and the upstream provider (server consent must also be on).'
-          : 'OpenRouter consent off — nothing will be sent to OpenRouter, even if server consent is on.', 'info');
+          ? 'Cloud AI consent on for this session — typed sentences may go to a cloud AI provider (administrator consent must also be on).'
+          : 'Cloud AI consent off — nothing will be sent, even if administrator consent is on.', 'info');
       });
     }
     const pill = $('aiEnginePill');
@@ -480,7 +466,7 @@
     if (btn) btn.addEventListener('click', async () => {
       btn.disabled = true; btn.textContent = 'Testing…';
       try {
-        const j = await post('/api/ai/engine-test', { gemini_consent: geminiConsent(), openrouter_consent: openrouterConsent() });
+        const j = await post('/api/ai/engine-test', { cloud_consent: cloudConsent() });
         const r = $('aiEngineResult'); if (r) r.textContent = j.message;
         renderEngine(j.engine && { ...j.engine, setup: (j.engine || {}).setup });
       } catch (e) {

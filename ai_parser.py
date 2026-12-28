@@ -198,6 +198,7 @@ class UniversalAIParser:
             or "qwen/qwen3-vl-8b-instruct"
         )
         self._client = None
+        self.last_processing = 'Local'
 
     @staticmethod
     def _is_vision_model(model_name: str) -> bool:
@@ -398,46 +399,25 @@ class UniversalAIParser:
 
         ext = path.suffix.lower()
 
-        # Direct local offline execution (never silently require a Cloud API key when Local mode is chosen)
-        is_local_mode = ocr_engine.lower() in ["baidu", "rapidocr", "offline"]
-        if is_local_mode:
+        # Local processing is fail-closed: local/auto/unknown engines
+        # NEVER fall through to a cloud model, even when local
+        # extraction finds nothing. Only an explicit cloud/llm engine
+        # (gated by the caller on admin enablement + session consent)
+        # may send document content out.
+        _eng = str(ocr_engine or "auto").strip().lower()
+        if _eng not in ("cloud", "llm"):
+            self.last_processing = "Local"
             if ext in IMAGE_EXTENSIONS:
-                if not HAS_RAPIDOCR:
-                    if not self.api_key:
-                        raise RuntimeError(
-                            "Local image extraction engine is not installed in this environment. "
-                            "Install rapidocr-onnxruntime or switch to Cloud mode with an API key."
-                        )
-                else:
-                    print(f"[*] Processing '{path.name}' directly with local offline OCR...")
-                    v = self._fallback_parse_image_baidu_ocr(path)
-                    if v:
-                        return v
-                    if not self.api_key:
-                        raise RuntimeError(
-                            f"Local mode could not extract structured transactions from '{path.name}'. "
-                            "Make sure the image is clear and contains a readable bank statement/table, "
-                            "or switch to Cloud mode with an API key configured."
-                        )
-            elif ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
-                print(f"[*] Processing '{path.name}' with deterministic tabular banking parser...")
-                tab_v = self._fallback_parse_tabular(path, ext)
-                if tab_v:
-                    return tab_v
-                if not self.api_key:
-                    raise RuntimeError(
-                        f"Local mode could not extract structured transactions from '{path.name}'."
-                    )
-            elif ext == ".pdf":
-                print(f"[*] Processing PDF '{path.name}' with deterministic parser...")
-                pdf_v = self._fallback_parse_pdf_text(path, max_pages=max_pdf_pages, password=pdf_password)
-                if pdf_v:
-                    return pdf_v
-                if not self.api_key:
-                    raise RuntimeError(
-                        f"Local mode could not extract structured transactions from PDF '{path.name}'. "
-                        "If it is a scanned PDF or password-protected, provide the password or switch to Cloud mode."
-                    )
+                if HAS_RAPIDOCR:
+                    return self._fallback_parse_image_baidu_ocr(path) or []
+                return []
+            if ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
+                return self._fallback_parse_tabular(path, ext) or []
+            if ext == ".pdf":
+                return self._fallback_parse_pdf_text(
+                    path, max_pages=max_pdf_pages, password=pdf_password) or []
+            return []
+        self.last_processing = "Cloud"
         system_instruction = (
             "You are a Senior Chartered Accountant for TallyPrime and Tally.ERP 9 specializing in Indian accounting standards.\n"
             "Analyze the document and convert every accounting transaction into standard double-entry format.\n"
@@ -496,6 +476,7 @@ class UniversalAIParser:
         content_payload: List[Dict[str, Any]] = []
 
         if ext in [".xlsx", ".xls", ".csv", ".tsv"]:
+            self.last_processing = 'Cloud'
             raw_data = self._extract_from_tabular(path, ext)
             content_payload.append({"type": "text", "text": f"Tabular data to extract:\n{raw_data}"})
         elif ext in [".txt", ".log", ".json"]:

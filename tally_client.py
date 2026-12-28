@@ -277,6 +277,8 @@ class TallyClient:
             return {
                 "status": "SUCCESS",
                 "message": msg,
+                "created": created > 0,
+                "already_existed": created == 0,
             }
 
         line_errors = [e.text.strip() for e in root.findall(".//LINEERROR") if e.text]
@@ -287,43 +289,39 @@ class TallyClient:
         return {"status": "FAILED", "message": err_msg.strip()}
 
     def delete_ledger(self, ledger_name: str) -> Dict[str, str]:
-        """Deletes a ledger from Tally (used to roll back newly created orphan ledgers on voucher failure)."""
+        """Delete a ledger via Tally import ACTION=Delete. Never raises:
+        Tally refuses ledgers with transactions, and callers (push
+        rollback) must report that orphan instead of crashing."""
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
-            if self.company
-            else ""
-        )
-        clean_name = _xml_escape(ledger_name)
-        request_xml = f"""<ENVELOPE>
-    <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
-    <BODY>
-        <IMPORTDATA>
-            <REQUESTDESC>
-                <REPORTNAME>All Masters</REPORTNAME>
-                <STATICVARIABLES>{company_tag}</STATICVARIABLES>
-            </REQUESTDESC>
-            <REQUESTDATA>
-                <TALLYMESSAGE xmlns:UDF="TallyUDF">
-                    <LEDGER NAME="{clean_name}" ACTION="Delete">
-                        <NAME>{clean_name}</NAME>
-                    </LEDGER>
-                </TALLYMESSAGE>
-            </REQUESTDATA>
-        </IMPORTDATA>
-    </BODY>
-</ENVELOPE>"""
+            if self.company else "")
+        clean_name = _xml_escape(str(ledger_name or "").strip())
+        if not clean_name:
+            return {"status": "FAILED", "message": "Ledger name is blank."}
+        request_xml = (
+            "<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>"
+            "<BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>All Masters</REPORTNAME>"
+            f"<STATICVARIABLES>{company_tag}</STATICVARIABLES></REQUESTDESC>"
+            "<REQUESTDATA><TALLYMESSAGE xmlns:UDF=\"TallyUDF\">"
+            f'<LEDGER NAME="{clean_name}" ACTION="Delete">'
+            f"<NAME.LIST><NAME>{clean_name}</NAME></NAME.LIST></LEDGER>"
+            "</TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>")
         try:
-            resp_xml = self.send_request(request_xml, timeout=15)
-            clean_resp = sanitize_tally_xml(resp_xml)
-            root = ET.fromstring(clean_resp)
-            deleted = int(root.findtext(".//DELETED", default="0") or 0)
-            errors = int(root.findtext(".//ERRORS", default="0") or 0)
-            if errors == 0 and deleted > 0:
-                return {"status": "SUCCESS", "message": f"Deleted ledger '{ledger_name}'"}
-            line_err = root.findtext(".//LINEERROR", default="").strip()
-            return {"status": "FAILED", "message": line_err or f"Could not delete ledger '{ledger_name}'"}
+            root = ET.fromstring(sanitize_tally_xml(self.send_request(request_xml)))
         except Exception as e:
-            return {"status": "FAILED", "message": f"Tally delete ledger failed: {e}"}
+            return {"status": "FAILED",
+                    "message": f"Could not delete ledger '{ledger_name}': {e}"}
+        def _count(tag):
+            try:
+                return int(root.findtext(f".//{tag}", default="0") or 0)
+            except Exception:
+                return 0
+        if _count("ERRORS") == 0 and _count("DELETED") > 0:
+            return {"status": "SUCCESS", "message": f"Ledger '{ledger_name}' deleted."}
+        errs = [e.text.strip() for e in root.findall(".//LINEERROR") if e.text]
+        errs += [e.text.strip() for e in root.findall(".//DESCRIPTION") if e.text]
+        return {"status": "FAILED",
+                "message": "; ".join(errs) or f"Tally did not delete ledger '{ledger_name}'."}
 
     def post_voucher(
         self, voucher_data: Dict, is_optional: bool = True

@@ -58,13 +58,13 @@
             <div class="status-headline">
               <span class="status-name" id="statusEndpoint">Tally not connected</span>
             </div>
-            <span class="company-name" id="statusCompany">Click to connect or use demo mode</span>
+            <span class="company-name" id="statusCompany">Click to connect Tally</span>
             <select id="companySelect" class="company-select hidden" title="Switch active Tally company"></select>
           </div>
           <span class="tally-setup-cta" id="tallySetupCta">Set up</span>
         </button>
 
-        <button type="button" class="ai-engine-pill" id="aiEnginePill" title="AI engine — click for setup (Ollama local, OpenRouter, Gemini, or offline rules)">Offline rules</button>
+        <button type="button" class="ai-engine-pill" id="aiEnginePill" title="Processing — Local, Cloud or Offline rules">Offline rules</button>
         <button type="button" class="ai-cmdk-btn" id="btnCopilot" aria-haspopup="dialog" aria-label="Ask AI" title="Ask TallyBridge (Ctrl/⌘ K)"><span aria-hidden="true">✦</span> Ask AI <kbd>⌘K</kbd></button>
         <button class="btn-theme-toggle" id="btnThemeToggle" aria-label="Toggle light or dark mode" title="Toggle Light / Dark mode">
           <svg class="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -210,7 +210,7 @@
             </div>
             <div class="auth-highlight-item">
               <span class="hl-icon" aria-hidden="true">✓</span>
-              <span>Guided Tally connection, or explore safely in demo mode</span>
+              <span>Guided Tally connection for your own books</span>
             </div>
           </div>
 
@@ -322,7 +322,7 @@
         </div>
         <div id="gstEmpty" class="tb-empty hidden">
           <h2>No GST close pack yet</h2>
-          <p>Load the sample close to explore, import a purchase register + GSTR-2B and choose “Build from Imports”, or import a close dataset.</p>
+          <p>Import a purchase register + GSTR-2B and choose “Build from Imports”, or import a close dataset.</p>
           <div class="tb-head-actions">
             <button type="button" class="btn-primary-commit" id="btnGstDemo2">Load sample close</button>
             <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
@@ -398,7 +398,7 @@
         </div>
         <div id="itEmpty" class="tb-empty hidden">
           <h2>No income-tax workspace yet</h2>
-          <p>Load the sample desk to explore, or import TDS books / Form 26AS / AIS in Imports and choose “Build from Imports”.</p>
+          <p>Import TDS books / Form 26AS / AIS in Imports and choose “Build from Imports”.</p>
           <div class="tb-head-actions">
             <button type="button" class="btn-primary-commit" id="btnItDemo2">Load sample desk</button>
             <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
@@ -485,7 +485,7 @@
         </div>
         <div id="caEmpty" class="tb-empty hidden">
           <h2>No balance-sheet close pack yet</h2>
-          <p>Load the sample close to explore the trial balance, schedules, confirmations and PBC list, or import a trial balance / ledger export in Imports first.</p>
+          <p>Import a trial balance / ledger export in Imports to explore the trial balance, schedules, confirmations and PBC list.</p>
           <div class="tb-head-actions">
             <button type="button" class="btn-primary-commit" id="btnCaDemo2">Load sample close</button>
             <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
@@ -565,7 +565,7 @@
         </div>
         <div id="exEmpty" class="tb-empty hidden">
           <h2>No export desk yet</h2>
-          <p>Load the sample desk to explore shipments, stuck incentives, RFD deficiencies, realization ageing and export obligations for an invented exporter.</p>
+          <p>Import shipments to track stuck incentives, RFD deficiencies, realization ageing and export obligations.</p>
           <div class="tb-head-actions">
             <button type="button" class="btn-primary-commit" id="btnExDemo2">Load sample desk</button>
             <button type="button" class="btn-secondary" data-goto="importcentre">Go to Imports</button>
@@ -689,43 +689,36 @@
           <div class="ai-chip-row" id="nlExamples"></div>
           <div id="nlEntryResult" aria-live="polite"></div>
           <div class="ai-engine-card" id="aiEngineCard">
-            <div class="ai-engine-head"><strong>AI engine</strong>
+            <div class="ai-engine-head"><strong>Processing</strong>
               <span class="ai-engine-pill" id="aiEnginePillCard">Offline rules</span>
               <button type="button" class="btn-secondary tb-btn-sm" id="btnEngineTest">Test connection</button></div>
             <p class="ai-engine-privacy" id="aiEnginePrivacy">Nothing leaves this computer. The model only parses language; every figure is computed locally from your data.</p>
             <div class="ai-engine-steps" id="aiEngineSteps"></div>
-            <label class="ai-gemini-consent"><input type="checkbox" id="openrouterConsent">
-              <span><strong>OpenRouter free-model consent (this browser session only).</strong> Consent needs
-              BOTH the server opt-in <code>TALLYBRIDGE_OPENROUTER_CONSENT=yes</code> AND this box ticked;
-              ticking this box alone does nothing until the server opt-in is set (you will see the
-              offline-rules fallback instead). If both are on and an OpenRouter key is configured, send
-              the sentence I type (client names/amounts included) to OpenRouter and the upstream provider
-              serving the free model; free-model data policies vary by provider and some may retain or
-              train on inputs. Figures are still computed locally. Prefer Ollama local for real client data.
-              <span id="openrouterConsentEnvNote"></span></span></label>
-            <label class="ai-gemini-consent"><input type="checkbox" id="geminiConsent">
-              <span><strong>Gemini free-tier consent (this browser session only).</strong> Consent needs
-              BOTH the server opt-in (<code>TALLYBRIDGE_GEMINI_CONSENT=yes</code> set by whoever runs the
-              server) AND this tick — ticking this box alone does nothing, and either one off means
-              nothing is sent (you will see the offline-rules fallback instead). If both are on
-              and a Gemini key is configured, send the sentence I type (client names/amounts included) to
-              Google for parsing. I understand Google may use free-tier content to improve its products
-              and human reviewers may read it. Figures are computed locally. The tick clears when this
-              browser session ends. Leave unticked to stay Ollama-local/offline.
-              <span id="geminiConsentEnvNote"></span></span></label>
+            <label class="ai-cloud-consent"><input type="checkbox" id="cloudConsent">
+              <span><strong>Cloud AI consent (this browser session only).</strong>
+              Cloud AI also needs your administrator to have enabled it; ticking this box alone
+              does nothing until then, and either one off means nothing is sent (Offline rules
+              are used instead). If both are on, the sentence I type (client names and amounts
+              included) is sent to a cloud AI provider for parsing. I understand the provider
+              may retain it, use it to improve its service, and may have human reviewers read it.
+              Figures are computed locally. The tick clears when this browser session ends.
+              Leave unticked to stay Local/Offline.
+              <span id="cloudConsentNote"></span></span></label>
+            <input type="checkbox" id="cloudConsentB" class="hidden" aria-hidden="true" tabindex="-1">
+            <input type="checkbox" id="cloudConsentA" class="hidden" aria-hidden="true" tabindex="-1">
             <p class="ai-engine-result" id="aiEngineResult" aria-live="polite"></p>
           </div>
         </div>
-        <!-- ENGINE SELECTOR -->
+        <!-- PROCESSING MODE -->
         <div class="engine-selector-container">
           <span class="engine-selector-label">Processing Mode:</span>
           <div class="engine-selector-pills">
-            <button type="button" class="engine-pill active" data-engine="baidu" id="engineBtnBaidu" title="100% Offline, instantaneous on CPU, privacy-first">
+            <button type="button" class="engine-pill active" data-engine="local" id="engineBtnLocal" title="Processed on this computer — nothing sent out">
               
               <span class="pill-title">Local</span>
               <span class="pill-badge offline">OFFLINE</span>
             </button>
-            <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud Multimodal AI Processing">
+            <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud AI processing — consent required">
               
               <span class="pill-title">Cloud</span>
               <span class="pill-badge cloud">AI</span>
@@ -1173,7 +1166,7 @@
                   <th>Type</th>
                   <th>Vouchers</th>
                   <th>Total Amount</th>
-                  <th>Engine</th>
+                  <th>Processed</th>
                   <th>Tally Account</th>
                   <th>Time</th>
                 </tr>
@@ -1530,7 +1523,7 @@
                 <th>At stake</th><th>Deadline</th><th>Status</th><th></th>
               </tr></thead>
               <tbody id="stuckTableBody">
-                <tr><td colspan="7" style="text-align:center;padding:20px;">Import client files to build your queue — or load the sample queue to see ranking, evidence and chase drafts.</td></tr>
+                <tr><td colspan="7" style="text-align:center;padding:20px;">Import client files to build your queue with ranking, evidence and chase drafts.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1557,7 +1550,7 @@
             <table class="results-table">
               <thead><tr><th>Severity</th><th>Exception</th><th>Detail</th><th>Action</th></tr></thead>
               <tbody id="intakeTableBody">
-                <tr><td colspan="4" style="text-align:center;padding:20px;">Run a demo check to see exceptions.</td></tr>
+                <tr><td colspan="4" style="text-align:center;padding:20px;">Import a month to see exceptions.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1618,7 +1611,7 @@
           <div class="results-table-wrap fullpage-table-wrap">
             <table class="results-table">
               <thead><tr><th>Priority</th><th>Source</th><th>Client</th><th>Counterparty</th><th>Reference</th><th>At stake</th><th>Deadline</th><th>Contact</th><th>Status</th><th></th></tr></thead>
-              <tbody id="p2QueueBody"><tr><td colspan="10" style="text-align:center;padding:20px;">Import a file or load the synthetic demo.</td></tr></tbody>
+              <tbody id="p2QueueBody"><tr><td colspan="10" style="text-align:center;padding:20px;">Import a file to get started.</td></tr></tbody>
             </table>
           </div>
           <div id="p2ItemDetail" style="margin-top:16px;"></div>
@@ -1696,7 +1689,7 @@
       <ol class="tb-wizard-steps">
         <li><strong>Open TallyPrime</strong> on this computer and open your company.</li>
         <li>In Tally, press <strong>F1 (Help) &rarr; Settings &rarr; Connectivity</strong>.</li>
-        <li>Set <strong>&ldquo;TallyPrime acts as&rdquo;</strong> to <strong>Server</strong> and keep port <strong>9000</strong>. Accept and restart Tally if asked.</li>
+        <li>Set <strong>&ldquo;TallyPrime acts as&rdquo;</strong> to <strong>Server</strong> and keep the default connection setting. Accept and restart Tally if asked.</li>
         <li>Come back here and test the connection.</li>
       </ol>
       <div class="tb-modal-actions">
