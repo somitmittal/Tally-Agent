@@ -934,7 +934,7 @@
         p.price_inr + ' (indicative)<br>' + escapeHtml(p.blurb) + '</span>' +
         '<button type="button" class="btn-secondary" data-account-checkout="' + p.id + '">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>'
       ).join('') +
-      '<div class="tb-pack-row"><span><strong>Firm plan (proposed)</strong> — ~₹7,000/year including <strong>2,000 credits/month (24,000/year)</strong>, parsing included; unused credits roll over and never expire, top-ups at pack rates. Proposed allowance so you can do the maths; confirmed in writing before any charge.</span>' +
+      '<div class="tb-pack-row"><span><strong>Firm plan (proposed)</strong> — ~₹7,000/year including <strong>24,000 credits upfront for the year (~2,000/month average)</strong>, parsing included; unused credits roll over and never expire, top-ups at pack rates. Proposed allowance so you can do the maths; confirmed in writing before any charge.</span>' +
       '<button type="button" class="btn-secondary" data-account-checkout="firm">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>' +
       (plans && plans.operator && !plans.operator.published
         ? '<p class="muted"><strong>Operator placeholder:</strong> ' +

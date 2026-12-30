@@ -311,7 +311,7 @@ class TestStaticContracts(unittest.TestCase):
         privacy = (ROOT / "web/static/privacy.html").read_text()
         self.assertIn("No\nSOC 1, SOC 2 or ISO 27001", privacy)
         terms = (ROOT / "web/static/terms.html").read_text()
-        self.assertIn("2,000 credits/month", terms)
+        self.assertIn("24,000 credits upfront", terms)
         for page in (support, privacy, terms):
             self.assertIn("Payments are not live", page)
             self.assertIn("placeholder", page.lower())

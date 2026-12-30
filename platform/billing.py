@@ -148,7 +148,7 @@ PLANS = (
             "Everything in Starter",
             "24,000 credits upfront/year (~2,000/month average, proposed) "
             "— 1 credit per voucher posted, parsing included",
-            "Unused monthly credits roll over; credits never expire",
+            "Unused credits roll over; credits never expire",
             "Top-ups at pack rates (~₹0.80–1.00 per posted voucher)",
             "Connector for your Tally PC included",
             "Proposed price ~₹7,000/year — checkout is not live yet",
