@@ -8,6 +8,8 @@ services:
     name: tallybridge-demo
     runtime: docker
     plan: free
+    branch: main
+    autoDeploy: true
     healthCheckPath: /api/health
     envVars:
       - key: TALLYBRIDGE_HOSTED
