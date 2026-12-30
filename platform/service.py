@@ -380,6 +380,92 @@ class PlatformService:
                 "verification": delivery,
                 "message": message}
 
+
+    def ensure_workspace_for_email(self, email, display_name="",
+                                   workspace_name="", client_ip="",
+                                   device_fingerprint=""):
+        """Create workspace for an already signed-in user who has none
+        (e.g. Google sign-in). Idempotent: existing workspace returned.
+        Starter credits follow the same one-grant-per-mailbox rules."""
+        email = _require_str(email, "email", 254).lower()
+        if not _EMAIL_RE.match(email):
+            raise bad_request("email is not a valid address.")
+        display_name = str(display_name or "").strip()[:200]
+        workspace_name = (str(workspace_name or "").strip()[:200]
+                          or display_name or email.split("@")[0])
+        now = _iso(self._now())
+        with self.db.transaction() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email=?",
+                               (email,)).fetchone()
+            if row and row["status"] != "active":
+                raise forbidden("This user is suspended.", "user_suspended")
+            if row:
+                user_id = row["id"]
+                existing = conn.execute(
+                    "SELECT w.id FROM workspaces w JOIN workspace_members m"
+                    " ON m.workspace_id=w.id WHERE m.user_id=?"
+                    " ORDER BY w.created_at LIMIT 1",
+                    (user_id,)).fetchone()
+                if existing:
+                    return {"status": "active", "user_id": user_id,
+                            "workspace_id": existing["id"],
+                            "email": email, "created": False,
+                            "credit_balance": self._balance_in(
+                                conn, existing["id"]),
+                            "message": "Workspace already exists."}
+                granted, withheld = self._starter_grant_decision(
+                    conn, email, client_ip, device_fingerprint,
+                    exclude_user_id=user_id)
+            else:
+                if email.rpartition("@")[2] in DISPOSABLE_EMAIL_DOMAINS:
+                    raise bad_request(
+                        "Please use a permanent work email.",
+                        "disposable_email")
+                granted, withheld = self._starter_grant_decision(
+                    conn, email, client_ip, device_fingerprint)
+                user_id = new_id("usr")
+                conn.execute(
+                    "INSERT INTO users (id,email,display_name,status,"
+                    "created_at,updated_at) VALUES (?,?,?,'active',?,?)",
+                    (user_id, email, display_name, now, now))
+            workspace_id = new_id("ws")
+            conn.execute(
+                "INSERT INTO workspaces (id,name,owner_user_id,status,"
+                "created_at,updated_at) VALUES (?,?,?,'active',?,?)",
+                (workspace_id, workspace_name, user_id, now, now))
+            conn.execute(
+                "INSERT INTO workspace_members (workspace_id,user_id,"
+                "role,created_at) VALUES (?,?, 'owner', ?)",
+                (workspace_id, user_id, now))
+            if granted > 0:
+                self._post_ledger(conn, workspace_id, "grant", granted,
+                                  "starter-credits",
+                                  "Starter credits on signup",
+                                  "system", "system:starter")
+                conn.execute(
+                    "INSERT OR IGNORE INTO starter_grants"
+                    " (canonical_email,workspace_id,ip_hash,device_hash,"
+                    "credits,created_at) VALUES (?,?,?,?,?,?)",
+                    (canonical_email(email), workspace_id,
+                     self._starter_hash("ip", client_ip),
+                     self._starter_hash("device", device_fingerprint),
+                     granted, now))
+            self._audit(conn, "user", user_id, "workspace.created_for_signin",
+                        workspace_id=workspace_id,
+                        target_type="workspace", target_id=workspace_id,
+                        details={"email": email,
+                                 "starter_credits": granted,
+                                 "starter_withheld": withheld})
+            balance = self._balance_in(conn, workspace_id)
+        return {"status": "active", "user_id": user_id,
+                "workspace_id": workspace_id, "email": email,
+                "created": True, "starter_credits": granted,
+                "starter_credits_withheld_reason": withheld,
+                "credit_balance": balance,
+                "message": "Workspace created — parsing and review are "
+                           "included; credits are spent only when a "
+                           "voucher posts."}
+
     @staticmethod
     def _starter_hash(kind: str, value: str) -> str:
         value = str(value or "").strip()
@@ -388,7 +474,7 @@ class PlatformService:
         return hashlib.sha256(f"{kind}:{value}".encode()).hexdigest()
 
     def _starter_grant_decision(self, conn, email, client_ip,
-                                device_fingerprint):
+                                device_fingerprint, exclude_user_id=""):
         """(credits, withheld_reason). Caps bound farming; a first
         legitimate workspace is never withheld."""
         if self.starter_credits <= 0:
@@ -400,7 +486,8 @@ class PlatformService:
             return 0, ("this mailbox already received its one starter "
                        "grant (aliases of the same mailbox share it).")
         # Pre-existing accounts (before starter_grants existed) count too.
-        for row in conn.execute("SELECT email FROM users").fetchall():
+        for row in conn.execute("SELECT email FROM users WHERE id<>?",
+                                (exclude_user_id or "",)).fetchall():
             if canonical_email(row["email"]) == canon:
                 return 0, ("this mailbox already received its one "
                            "starter grant (aliases of the same mailbox "

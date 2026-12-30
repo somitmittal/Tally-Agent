@@ -184,6 +184,21 @@ ROUTES = (
      "description": "Remove saved LLM key."},
     {"method": "POST", "path": "/api/platform/llm/test", "auth": "admin",
      "description": "Test LLM key {live: bool}; stub unless live and key present."},
+    {"method": "GET", "path": "/api/platform/workspaces/{workspace_id}/providers",
+     "auth": "member",
+     "description": "Provider catalog + saved (masked) connections. "
+                    "Live-capable: Odoo/Zoho/QuickBooks/Xero; "
+                    "Busy/Marg/Vyapar are file-import only."},
+    {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/providers/{provider}",
+     "auth": "member",
+     "description": "Save provider credentials {credentials} encrypted, "
+                    "write-only; saved is not connected until test passes."},
+    {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/providers/{provider}/test",
+     "auth": "member",
+     "description": "Test saved provider connection against the real API; "
+                    "file-import providers return honest file_import status."},
+    {"method": "DELETE", "path": "/api/platform/workspaces/{workspace_id}/providers/{provider}",
+     "auth": "member", "description": "Disconnect/delete saved provider credentials."},
 )
 
 
@@ -481,6 +496,29 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data, 
                                _require_user(headers))
         return service.get_masters_cache(
             params["workspace_id"], unquote(params["company_id"]))
+    params = match(
+        "/api/platform/workspaces/{workspace_id}/providers/{provider}/test")
+    if method == "POST" and params:
+        from . import providers as providers_mod
+        return providers_mod.test_connection(
+            service, params["workspace_id"], _require_user(headers),
+            params["provider"])
+    params = match(
+        "/api/platform/workspaces/{workspace_id}/providers/{provider}")
+    if params and method in ("POST", "DELETE"):
+        from . import providers as providers_mod
+        if method == "POST":
+            return providers_mod.save_connection(
+                service, params["workspace_id"], _require_user(headers),
+                params["provider"], data.get("credentials"))
+        return providers_mod.delete_connection(
+            service, params["workspace_id"], _require_user(headers),
+            params["provider"])
+    params = match("/api/platform/workspaces/{workspace_id}/providers")
+    if method == "GET" and params:
+        from . import providers as providers_mod
+        return providers_mod.list_connections(
+            service, params["workspace_id"], _require_user(headers))
     params = match(
         "/api/platform/workspaces/{workspace_id}/checkout/verify")
     if method == "POST" and params:

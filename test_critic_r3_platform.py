@@ -296,8 +296,10 @@ class TestStaticContracts(unittest.TestCase):
         self.assertNotIn("'Not started'", self.js)
 
     def test_pricing_and_pages(self):
-        self.assertIn("24,000 credits upfront for the year",
-                      self.html)
+        # Pricing removed from front page; terms/internal plans unchanged.
+        self.assertNotIn("Pricing — credits only", self.html)
+        self.assertNotIn("24,000 credits upfront for the year",
+                         self.html)
         self.assertNotIn("TBC", self.html)
         connector = (ROOT / "web/static/connector.html").read_text()
         self.assertIn('name="viewport"', connector)

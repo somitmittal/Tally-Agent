@@ -226,6 +226,19 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     used_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens (user_id, kind);
+-- Workspace provider connections (Odoo/Zoho/QuickBooks/Xero):
+-- credentials encrypted at rest, masked fields only for display.
+CREATE TABLE IF NOT EXISTS provider_connections (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    provider TEXT NOT NULL,
+    encrypted_json TEXT NOT NULL,
+    masked_json TEXT NOT NULL DEFAULT '{}',
+    last_test_status TEXT,
+    last_test_message TEXT NOT NULL DEFAULT '',
+    last_test_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, provider)
+);
 -- Append-only enforcement: history can be added, never rewritten.
 CREATE TRIGGER IF NOT EXISTS trg_ledger_txn_no_update
 BEFORE UPDATE ON ledger_transactions

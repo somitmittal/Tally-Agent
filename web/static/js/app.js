@@ -890,6 +890,83 @@
     } catch (err) { if (status) status.textContent = err.message; }
   }
 
+
+  async function loadProviders(account) {
+    const panel = document.getElementById('providersPanel');
+    if (!panel || !account.workspace_id) return;
+    const base = '/api/platform/workspaces/' + account.workspace_id + '/providers';
+    let data;
+    try {
+      const res = await fetch(base);
+      data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data.error && data.error.message) || 'Could not load providers');
+    } catch (err) { panel.innerHTML = '<p>' + escapeHtml(err.message) + '</p>'; return; }
+    panel.innerHTML = (data.providers || []).map(pr => {
+      const live = pr.status === 'live_capable';
+      const stateLine = pr.saved
+        ? (pr.last_test_status === 'ok'
+            ? '<strong>Connected</strong> — ' + escapeHtml(pr.last_test_message || '')
+            : '<strong>Saved, not connected yet</strong>' +
+              (pr.last_test_message ? ' — last test: ' + escapeHtml(pr.last_test_message) : ' — run Test connection.'))
+        : (live ? 'Not connected. Paste your own API credentials; they are encrypted and never shown again.'
+                : 'File import/export only — no public API. Export from ' + escapeHtml(pr.display_name) +
+                  ' and upload in Create entries / Import Centre.');
+      const fields = live ? pr.credentials.map(c =>
+        '<label>' + escapeHtml(c.name) + (c.required ? ' *' : '') +
+        (pr.fields && pr.fields[c.name] ? ' (saved: ' + escapeHtml(pr.fields[c.name]) + ')' : '') +
+        '<input data-provider-field="' + escapeHtml(c.name) + '" type="' +
+        (c.secret ? 'password' : 'text') + '" autocomplete="off" placeholder="' +
+        escapeHtml(c.help || c.name) + '"></label>').join('') : '';
+      return '<div class="tb-pack-row" style="display:block" data-provider="' + escapeHtml(pr.provider) + '">' +
+        '<p><strong>' + escapeHtml(pr.display_name) + '</strong> · ' +
+        (live ? 'API connect' : 'File import') + '<br>' + stateLine + '</p>' + fields +
+        (live
+          ? '<button type="button" class="btn-secondary" data-provider-save>Save credentials</button> ' +
+            '<button type="button" class="btn-secondary" data-provider-test>Test connection</button> ' +
+            (pr.saved ? '<button type="button" class="btn-secondary" data-provider-delete>Disconnect</button>' : '')
+          : '<button type="button" class="btn-secondary" data-provider-file>Upload export file</button>') +
+        '<p class="muted" data-provider-status role="status" aria-live="polite"></p></div>';
+    }).join('');
+    panel.querySelectorAll('[data-provider]').forEach(card => {
+      const name = card.getAttribute('data-provider');
+      const status = card.querySelector('[data-provider-status]');
+      const save = card.querySelector('[data-provider-save]');
+      if (save) save.addEventListener('click', async () => {
+        const credentials = {};
+        card.querySelectorAll('[data-provider-field]').forEach(inp => {
+          if (inp.value.trim()) credentials[inp.getAttribute('data-provider-field')] = inp.value.trim();
+        });
+        status.textContent = 'Saving…';
+        try {
+          const r = await apiJson(base + '/' + name, { credentials });
+          status.textContent = r.message || 'Saved.';
+          loadProviders(account);
+        } catch (err) { status.textContent = err.message; }
+      });
+      const test = card.querySelector('[data-provider-test]');
+      if (test) test.addEventListener('click', async () => {
+        status.textContent = 'Testing against the provider…';
+        try {
+          const r = await apiJson(base + '/' + name + '/test', {});
+          status.textContent = r.message || (r.ok ? 'Connected.' : 'Not connected.');
+          if (r.ok) loadProviders(account);
+        } catch (err) { status.textContent = err.message; }
+      });
+      const del = card.querySelector('[data-provider-delete]');
+      if (del) del.addEventListener('click', async () => {
+        try {
+          await fetch(base + '/' + name, { method: 'DELETE' });
+          loadProviders(account);
+        } catch (err) { status.textContent = err.message; }
+      });
+      const file = card.querySelector('[data-provider-file]');
+      if (file) file.addEventListener('click', () => {
+        closeAccountPanel();
+        if (typeof setStep === 'function') setStep(1);
+      });
+    });
+  }
+
   async function openAccountPanel(section) {
     closeUserMenu();
     const backdrop = document.getElementById('accountBackdrop');
@@ -899,11 +976,28 @@
     body.innerHTML = '<p>Loading your account…</p>';
     const account = await refreshAccount();
     if (!account || !account.registered) {
-      body.innerHTML = '<p>This sign-in has no workspace yet. ' +
-        '<a href="#signup" id="accountSignupLink">Create one with this email</a> ' +
-        '— 100 starter credits on signup (one grant per mailbox), no approval wait. Parsing is included.</p>';
-      const link = document.getElementById('accountSignupLink');
-      if (link) link.addEventListener('click', closeAccountPanel);
+      body.innerHTML = '<p>This sign-in (' + escapeHtml((account && account.email) || (state.user && state.user.email) || '') +
+        ') has no workspace yet. Create one here — 100 starter credits ' +
+        '(one grant per mailbox), no approval wait. Parsing is included.</p>' +
+        '<label>Firm / workspace name<input id="createWorkspaceName" ' +
+        'placeholder="Sharma &amp; Co" autocomplete="organization"></label>' +
+        '<button type="button" class="btn-primary-commit" id="btnCreateWorkspace">Create workspace + 100 free credits</button>' +
+        '<p id="createWorkspaceStatus" role="status" aria-live="polite"></p>';
+      const btn = document.getElementById('btnCreateWorkspace');
+      if (btn) btn.addEventListener('click', async () => {
+        const status = document.getElementById('createWorkspaceStatus');
+        btn.disabled = true; status.textContent = 'Creating workspace…';
+        try {
+          const r = await apiJson('/api/account/create-workspace', {
+            workspace_name: document.getElementById('createWorkspaceName').value.trim(),
+          });
+          if (r.account) state.account = r.account;
+          showToast(r.message || 'Workspace created.', 'success');
+          openAccountPanel(section);
+        } catch (err) {
+          btn.disabled = false; status.textContent = err.message;
+        }
+      });
       return;
     }
     const plans = await fetch('/api/platform/plans').then(r => r.json()).catch(() => null);
@@ -958,6 +1052,9 @@
       escapeHtml((account.companies || [])[0] || '') + '"></label>' +
       '<button type="button" class="btn-primary-commit" id="btnMintPairing">Register company + get pairing code</button>' +
       '<div id="pairingWizard"></div>' +
+      '<h3 id="accountProviders">Tally Cloud &amp; other providers</h3>' +
+      '<p><strong>Tally Cloud:</strong> install the connector above on the cloud VM / machine where TallyPrime runs and pair it with a code from here — same connector, no separate Tally Cloud API login.</p>' +
+      '<div id="providersPanel"><p>Loading providers…</p></div>' +
       '<h3 id="accountSecurity">Account security</h3>' +
       '<p>Email: ' + escapeHtml(account.email || '') + ' — ' + verified + '</p>' +
       (account.email_verified ? '' :
@@ -981,7 +1078,7 @@
     }).catch(() => {});
     const mintBtn = document.getElementById('btnMintPairing');
     if (mintBtn) mintBtn.addEventListener('click', mintPairingCode);
-    loadCreditLedger(account); loadQueueJobs(account); loadMastersStatus(account);
+    loadCreditLedger(account); loadQueueJobs(account); loadMastersStatus(account); loadProviders(account);
     startAccountPanelLiveRefresh();
     const syncBtn = document.getElementById('btnSyncMasters');
     if (syncBtn) syncBtn.addEventListener('click', () => syncMasters(account));

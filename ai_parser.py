@@ -95,8 +95,10 @@ class InvalidFilePasswordError(PermissionError):
 try:
     from rapidocr_onnxruntime import RapidOCR
     HAS_RAPIDOCR = True
-except ImportError:
+    RAPIDOCR_IMPORT_ERROR = ""
+except Exception as _ocr_exc:  # ImportError or missing system libs (libGL)
     HAS_RAPIDOCR = False
+    RAPIDOCR_IMPORT_ERROR = f"{type(_ocr_exc).__name__}: {_ocr_exc}" 
 
 
 class LedgerEntry(BaseModel):
@@ -491,9 +493,13 @@ class UniversalAIParser:
         if _eng not in ("cloud", "llm"):
             self.last_processing = "Local"
             if ext in IMAGE_EXTENSIONS:
-                if HAS_RAPIDOCR:
-                    return self._fallback_parse_image_baidu_ocr(path) or []
-                return []
+                if not HAS_RAPIDOCR:
+                    raise RuntimeError(
+                        "Local OCR is unavailable on this server "
+                        f"({RAPIDOCR_IMPORT_ERROR or 'engine not installed'}). "
+                        "Upload a CSV/Excel/text PDF, or ask the operator "
+                        "to fix the OCR install.")
+                return self._fallback_parse_image_baidu_ocr(path) or []
             if ext in [".xlsx", ".xls", ".csv", ".tsv", ".txt"]:
                 return self._fallback_parse_tabular(path, ext, password=pdf_password) or []
             if ext == ".pdf":
@@ -1128,14 +1134,14 @@ class UniversalAIParser:
                 default_bank = candidate_bank.title()
                 break
 
-        date_pattern = re.compile(r"^\s*(\d{2}[/-]\d{2}[/-]\d{2,4})\s+(.+)$")
+        date_pattern = re.compile(r"^\s*(\d{2}[/-]\d{2}[/-]\d{2,4})(?:\s+(.+))?$")
         amount_pattern = re.compile(r"(\d{1,3}(?:,\d{2,3})*\.\d{2})")
 
         all_txs: List[Dict[str, Any]] = []
         for page_str in pages_text:
             lines = page_str.split("\n")
             in_table = True
-            for line in lines:
+            for _li, line in enumerate(lines):
                 line_str = line.strip()
                 if not line_str:
                     continue
@@ -1151,8 +1157,18 @@ class UniversalAIParser:
                     continue
 
                 m = date_pattern.match(line_str)
-                if m:
-                    all_txs.append({"date": m.group(1), "raw": m.group(2)})
+                # Column-wise extraction (HDFC): transaction date alone,
+                # narration/ref lines, then VALUE date alone followed by
+                # amount lines. A date-only line whose next line is an
+                # amount is the value date — continuation, not a new tx.
+                _next = next((x.strip() for x in lines[_li + 1:]
+                              if x.strip()), "")
+                _is_value_date = bool(
+                    m and not m.group(2) and all_txs
+                    and re.fullmatch(r"[\d,]+\.\d{2}", _next))
+                if m and not _is_value_date:
+                    all_txs.append({"date": m.group(1),
+                                    "raw": m.group(2) or ""})
                 elif all_txs and in_table:
                     # Ignore banking metadata continuation lines in footers
                     if not any(h in line_str for h in [
@@ -1263,16 +1279,52 @@ class UniversalAIParser:
         parsed_result = ExtractionResult.model_validate({"vouchers": vouchers})
         return [self._auto_balance_voucher(v.model_dump()) for v in parsed_result.vouchers]
 
-    def _fallback_parse_image_baidu_ocr(self, path: Path) -> List[Dict[str, Any]]:
+    def _fallback_parse_pdf_ocr(self, path: Path, max_pages: int = 20,
+                                password: Optional[str] = None) -> List[Dict[str, Any]]:
+        """OCR a scanned PDF: render pages (PyMuPDF) and run image OCR."""
+        if not HAS_RAPIDOCR:
+            raise RuntimeError(
+                "This PDF has no text layer (scanned) and local OCR is "
+                "unavailable on this server "
+                f"({RAPIDOCR_IMPORT_ERROR or 'engine not installed'}). "
+                "Upload CSV/Excel or ask the operator to fix OCR.")
+        if not HAS_FITZ:
+            raise RuntimeError(
+                "This PDF has no text layer (scanned) and the PDF "
+                "renderer is unavailable on this server.")
+        import tempfile
+        doc = self._open_pdf_fitz(path, password=password)
+        engine = RapidOCR()
+        vouchers: List[Dict[str, Any]] = []
+        try:
+            for i in range(min(len(doc), max_pages)):
+                pix = doc[i].get_pixmap(dpi=170)
+                with tempfile.NamedTemporaryFile(
+                        suffix=".png", delete=False) as tmp:
+                    tmp.write(pix.tobytes("png"))
+                    tmp_path = Path(tmp.name)
+                try:
+                    vouchers.extend(
+                        self._fallback_parse_image_baidu_ocr(
+                            tmp_path, engine=engine) or [])
+                finally:
+                    tmp_path.unlink(missing_ok=True)
+        finally:
+            doc.close()
+        return vouchers
+
+    def _fallback_parse_image_baidu_ocr(self, path: Path, engine=None) -> List[Dict[str, Any]]:
         """
         100% offline, high-precision bank statement & invoice parser powered by Baidu PP-OCRv4.
         Extracts bounding boxes, clusters text into horizontal table rows, parses double-entry
         accounting transactions, and generates auto-balanced vouchers.
         """
         if not HAS_RAPIDOCR:
-            return []
+            raise RuntimeError(
+                "Local OCR is unavailable on this server "
+                f"({RAPIDOCR_IMPORT_ERROR or 'engine not installed'}).")
 
-        engine = RapidOCR()
+        engine = engine or RapidOCR()
         result, _ = engine(str(path))
         if not result:
             return []

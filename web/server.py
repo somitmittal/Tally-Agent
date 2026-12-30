@@ -1792,6 +1792,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return {"registered": False,
                         "email": user.get("email", "")}
             service, _ = _platform()
+            if not workspace:
+                return {"registered": False, "user_id": puser["id"],
+                        "email": puser["email"]}
             out = {"registered": True, "user_id": puser["id"],
                    "email": puser["email"],
                    "email_verified": bool(puser.get("email_verified")),
@@ -2470,7 +2473,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     "admin_configured": bool(_platform_admin_token()),
                     "signing_secret_ephemeral": bool(
                         getattr(service, "signing_secret_is_ephemeral", False)),
-                }})
+                },
+                "ocr_available": bool(
+                    __import__("ai_parser").HAS_RAPIDOCR)})
 
         # Static assets
         if path == "/" or path == "/index.html":
@@ -2814,6 +2819,29 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 {"success": True, "authenticated": True, "user": user},
                 extra_headers=[self._session_cookie_header(token)],
             )
+
+
+        if path == "/api/account/create-workspace":
+            from platform.errors import PlatformError
+            user = self._require_auth()
+            if not user:
+                return
+            if user.get("provider") == "demo":
+                return self._send_error(
+                    "Demo already has its own workspace.", status=403)
+            service, _ = _platform()
+            try:
+                result = service.ensure_workspace_for_email(
+                    user.get("email") or "", user.get("name") or "",
+                    body.get("workspace_name") or "",
+                    client_ip=str(self.client_address[0]),
+                    device_fingerprint=str(body.get("device_id") or "")[:200])
+            except PlatformError as exc:
+                return self._send_error(exc.message, status=exc.status)
+            refreshed = {**user, "workspace_id": result["workspace_id"]}
+            return self._send_json(
+                {"success": True, **result,
+                 "account": self._account_summary(refreshed)})
 
         if path == "/api/auth/email/login":
             from platform.errors import PlatformError

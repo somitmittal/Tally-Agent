@@ -65,7 +65,6 @@
         </button>
 
         <button type="button" class="ai-engine-pill hidden" id="creditsPill" title="Credits balance — parsing and review included; 1 credit per voucher posted to Tally">Credits: —</button>
-        <a href="#pricing" class="tb-front-link" id="frontPricingLink">Pricing</a>
         <a href="/connector" class="tb-front-link" id="frontConnectorLink">Connect Tally</a>
         <a href="#signin" class="tb-front-link tb-front-signin" id="frontSignInLink">Sign in</a>
         <button type="button" class="ai-engine-pill" id="aiEnginePill" title="Processing — Local, Cloud or Offline rules">Offline rules</button>
@@ -146,8 +145,8 @@
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuConnector" role="menuitem">
             <span class="dropdown-item-text">
-              <span class="dropdown-item-title">Connect Tally</span>
-              <span class="dropdown-item-sub">Download connector + pairing wizard</span>
+              <span class="dropdown-item-title">Connect Tally &amp; providers</span>
+              <span class="dropdown-item-sub">Download connector, pairing, Odoo/Zoho/QuickBooks/Xero/Busy/Marg/Vyapar</span>
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuSecurity" role="menuitem">
@@ -312,62 +311,37 @@
             </form>
           </section>
 
-          <section class="tb-pricing" id="pricing" aria-labelledby="pricingTitle">
-            <h2 id="pricingTitle">Pricing — credits only</h2>
-            <p class="tb-pricing-note" id="pricingLiveNote"><strong>Payments are not live yet — checkout cannot take money today.</strong>
-               Starter credits are free; further credits are granted by
-               your administrator until checkout launches. Indicative
-               anchors from comparable tools: TaxOne at about &#8377;7,000/year and
-               Ira at about &#8377;1/page. The Firm allowance below is
-               concrete (24,000 credits/year proposed) so you can do
-               the maths today.</p>
-            <div class="tb-price-grid" id="priceGrid">
-              <article class="tb-price-card">
-                <h3>Starter</h3><p class="tb-price">&#8377;0</p>
-                <ul><li>100 starter credits on signup (one grant per mailbox)</li>
-                <li>Parsing, review and AI drafting included</li>
-                <li>1 credit per voucher posted to Tally</li>
-                <li>Full entry creation, optional vouchers</li>
-                <li>Connector for your Tally PC included</li>
-                <li>Credits never expire</li></ul>
-                <a class="btn-secondary tb-buy-btn" href="#signup">Start free</a>
-              </article>
-              <article class="tb-price-card tb-price-featured">
-                <h3>Firm (proposed)</h3><p class="tb-price">~&#8377;7,000 <span>/ year</span></p>
-                <ul><li><strong>24,000 credits upfront for the year (~2,000/month average)</strong> — ~2,000 posted vouchers a month, parsing included</li>
-                <li>Unused monthly credits roll over; credits never expire</li>
-                <li>Top-ups at pack rates (~&#8377;0.80&ndash;1.00 per posted voucher)</li>
-                <li>Connector for your Tally PC included</li>
-                <li>Proposed allowance — confirmed in writing before any charge; checkout is not live yet</li></ul>
-                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="firm">Buy Firm — payments not live</button>
-              </article>
-              <article class="tb-price-card">
-                <h3>Credit packs (indicative)</h3><p class="tb-price">~&#8377;1 <span>/ posted voucher</span></p>
-                <ul><li>500 credits ~&#8377;500 · 2,000 ~&#8377;1,800 · 5,000 ~&#8377;4,000</li>
-                <li>Parsing included — 1 credit per voucher posted to Tally</li>
-                <li>Balance always visible; retries never double-charge</li>
-                <li>Top-ups via checkout once payments launch</li></ul>
-                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-500">Buy 500 credits — payments not live</button>
-                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-2000">Buy 2,000 credits — payments not live</button>
-                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-5000">Buy 5,000 credits — payments not live</button>
-              </article>
-            </div>
-            <p id="checkoutStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
-            <p class="tb-pricing-note"><strong>How credits work:</strong>
-               parsing, review and AI drafting are included. The only
-               charge is 1 credit per voucher posted to Tally, held when
-               queued and auto-refunded if it fails, is cancelled while
-               queued, or expires after 72 hours queued. An empty
-               balance blocks posting only — never parsing or review.
-               Retries never double-charge. The demo and a local install
-               are never billed.</p>
-            <p class="tb-pricing-note"><strong>Connect your Tally PC:</strong>
-               download the connector bundle, double-click the one-click
-               Windows install script (creates a venv, shortcuts and
-               auto-start) and pair it with a one-time code — see the
-               <a href="/connector">connector download page</a>.
-               Honest status: unsigned developer bundle today, signed
-               installer not shipped yet.</p>
+          <section class="tb-pricing" id="connect" aria-label="Download the Tally connector and connect providers">
+            <h2>Download the Tally connector — test it on your PC</h2>
+            <p class="tb-pricing-note">Runs on the Windows PC (or cloud VM)
+               where TallyPrime runs, outbound-only — no port forwarding.
+               Sign up, open <strong>Connect Tally &amp; providers</strong>,
+               register your company, get a one-time pairing code, then
+               double-click <strong>install-connector.bat</strong> in the
+               unzipped bundle and enter the code. Masters sync
+               automatically on pairing.</p>
+            <p><a class="btn-primary-commit" href="/api/connector/download"
+                  style="display:inline-block;text-decoration:none;padding:14px 22px;border-radius:12px">
+               Download Tally connector (.zip)</a>
+               <a class="btn-secondary" href="/connector"
+                  style="display:inline-block;text-decoration:none;padding:14px 18px;border-radius:12px;margin-left:8px">
+               Install &amp; pairing guide</a></p>
+            <p class="tb-pricing-note"><strong>Tally on cloud?</strong>
+               If TallyPrime runs on a cloud VM / Tally Cloud Access
+               machine, install this same connector on that machine
+               (inside the same Windows session/VM as Tally) and pair it
+               the same way — there is no separate Tally Cloud API login.
+               Honest status: unsigned developer bundle today, Windows
+               may warn; signed installer not shipped yet. Verify the
+               SHA-256 on the <a href="/connector">download page</a>.</p>
+            <p class="tb-pricing-note"><strong>Other providers:</strong>
+               after sign-up, connect <strong>Odoo, Zoho Books,
+               QuickBooks Online or Xero</strong> with your own API
+               credentials (encrypted, write-only, test-connection
+               before anything is called connected), or use
+               <strong>Busy / Marg / Vyapar</strong> by file
+               import/export — they have no public API we can call, and
+               we won't pretend otherwise.</p>
             <p class="tb-pricing-note"><a href="/privacy">Privacy</a> ·
                <a href="/terms">Terms</a> · <a href="/support">Support</a>
                <span id="frontSupportNote"></span></p>

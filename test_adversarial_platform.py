@@ -384,11 +384,14 @@ class AdversarialTest(unittest.TestCase):
                        "pairing wizard", "Grant credits", "type=\"password\""):
             self.assertIn(needle, admin)
         index = (ROOT / "web/static/index.html").read_text()
-        for needle in ("frontSignInLink", "tb-pricing", "signupForm",
+        for needle in ("frontSignInLink", "signupForm",
                        "signinForm", "100 free starter credits",
-                       "Payments are not live yet",
-                       "TaxOne", "Why TallyBridge", "demo-storyboard.gif"):
+                       "Why TallyBridge", "demo-storyboard.gif"):
             self.assertIn(needle, index)
+        # Pricing info removed from the front page (internal credits stay).
+        for needle in ("Pricing — credits only", "TaxOne", "frontPricingLink",
+                       "24,000 credits upfront for the year"):
+            self.assertNotIn(needle, index)
         for name in ("bridge_connector.spec", "install.ps1", "uninstall.ps1",
                      "tray_service_notes.md", "auto_update_stub.py", "README.md"):
             self.assertTrue((ROOT / "connector_agent/installer" / name).is_file(),

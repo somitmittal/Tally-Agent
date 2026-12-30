@@ -13,6 +13,12 @@ ENV PYTHONUNBUFFERED=1 \
     TALLYBRIDGE_WORKSPACES_DIR=/data/workspaces
 
 WORKDIR /app
+# opencv-python (via rapidocr-onnxruntime) needs libGL/glib at import
+# time; python:*-slim ships neither, which silently disabled OCR.
+RUN apt-get update \
+    && (apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64 \
+        || apt-get install -y --no-install-recommends libgl1 libglib2.0-0) \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
