@@ -33,9 +33,9 @@ class ProviderConnectionTests(unittest.TestCase):
         self.assertEqual(len(body["providers"]), 7)
     def test_front_page_download_and_no_pricing(self):
         html = open("web/static/index.html").read()
-        self.assertIn("Download Tally connector (.zip)", html)
-        self.assertIn("Tally on cloud?", html)
+        self.assertIn("Download Tally connector (.exe)", html)
+        self.assertIn("Tally on cloud?", open("web/static/connector.html").read())
         self.assertNotIn("Pricing — credits only", html)
-        self.assertIn("100 starter credits", html)
+        self.assertIn("100 free starter credits", html)
 if __name__ == "__main__":
     unittest.main()

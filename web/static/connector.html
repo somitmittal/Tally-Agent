@@ -54,13 +54,14 @@
 
   <h1>Connect your TallyPrime PC</h1>
   <p class="lead">Works with your local TallyPrime or our cloud web app — no static IP, no router changes, and no IT setup required.</p>
+  <p class="lead"><strong>Tally on cloud?</strong> If TallyPrime runs on a cloud VM (Tally Cloud / AWS / Azure), download the same .exe inside that VM and pair it there — there is no separate Tally Cloud login.</p>
 
   <section class="card hero-cta">
     <span class="badge" id="bundleBadge">Checking installer…</span>
     <h2 style="margin:2px 0">TallyBridge Connector for Windows</h2>
     <p class="muted" id="bundleSummary">Install once on the computer where TallyPrime runs. It connects outbound securely and keeps Tally completely local to your office PC.</p>
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:6px">
-      <a class="btn" href="/api/connector/download" id="downloadBtn">Download TallyBridge Connector</a>
+      <a class="btn" href="/api/connector/download" id="downloadBtn">Download TallyBridge Connector (.exe)</a>
       <a class="btn-ghost" href="/">Open Web App</a>
     </div>
     <p class="note" id="bundleNote"></p>
@@ -80,7 +81,7 @@
         <span class="step-num">2</span>
         <div>
           <strong>Download &amp; open the Connector on your Tally PC</strong>
-          <span class="muted">Click the download button above. On Windows, open the downloaded file and follow the simple screen — no administrator rights or firewall changes needed.</span>
+          <span class="muted">Click the download button above. On Windows, double-click <strong>TallyBridge-Connector.exe</strong> — one file, nothing to install, no Python, no administrator rights. It asks for the pairing code, then starts automatically when you sign in to Windows. Windows may warn because the exe is not code-signed yet: choose <strong>More info &rarr; Run anyway</strong>.</span>
         </div>
       </li>
       <li class="step">

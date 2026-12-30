@@ -5917,3 +5917,112 @@ label:has(> input[type="checkbox"]),label:has(> input[type="radio"]){
   background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);font-size:.92em;line-height:1.55}
 .tb-hero-amount-empty{font-size:clamp(1.6rem,4vw,2.4rem)}
 #homeRings.hidden,#homeKpis.hidden{display:none}
+
+/* Minimal professional home + compact commit bar (Somit 30 Dec) */
+.auth-gate-panel{min-height:auto;padding:28px 16px 40px;align-items:flex-start}
+.auth-card.tb-minimal-home{max-width:440px;width:100%;padding:32px 28px 24px;text-align:left;margin:0 auto}
+.tb-home-eyebrow{margin:0 0 14px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.65}
+.tb-minimal-home .auth-title{font-size:1.9rem;line-height:1.15;margin:0 0 10px}
+.tb-minimal-home .auth-desc{margin:0 0 22px;font-size:.95rem}
+.tb-minimal-home .btn-google-signin{width:100%;max-width:none;height:50px;border-radius:12px;font-size:.95rem;box-sizing:border-box}
+.tb-minimal-home .btn-google-signin.tb-google-unconfigured{opacity:.75}
+.tb-home-note{margin:8px 0 0;font-size:12.5px;line-height:1.45;opacity:.75}
+.tb-home-divider{display:flex;align-items:center;gap:12px;margin:20px 0 4px;font-size:12px;opacity:.65}
+.tb-home-divider::before,.tb-home-divider::after{content:"";flex:1;height:1px;background:var(--border-color,#334155)}
+.tb-minimal-home .tb-auth-form{margin-top:14px;max-width:none;gap:10px}
+.tb-minimal-home .tb-auth-form input{padding:11px 12px;border-radius:10px}
+.tb-minimal-home .tb-auth-form button[type=submit]{min-height:46px;width:100%;justify-content:center}
+.tb-minimal-home .tb-signup{margin:14px 0 0;max-width:none}
+.tb-minimal-home .tb-signup h2{font-size:18px;margin:0 0 2px}
+.tb-minimal-home #signupForm{grid-template-columns:1fr;gap:10px;margin-top:12px}
+.tb-minimal-home #signupForm input{padding:11px 12px}
+.tb-minimal-home #signupForm button{min-height:46px;justify-content:center}
+.tb-home-switch{margin:16px 0 0;font-size:13.5px;text-align:center}
+.tb-home-switch .tb-link-btn{font-size:13.5px;font-weight:700}
+.tb-home-links{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--border-subtle,#1e293b);font-size:13px;text-align:center;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center}
+.tb-home-links a{color:inherit}
+.tb-home-legal{border-top:0;padding-top:0;margin-top:10px;opacity:.7;font-size:12.5px}
+.tb-minimal-home .auth-demo-note{text-align:center}
+@media(max-width:480px){
+  .auth-gate-panel{padding:16px 10px 28px}
+  .auth-card.tb-minimal-home{padding:24px 18px 20px}
+  .tb-minimal-home .auth-title{font-size:1.6rem}
+}
+/* Compact commit bar: one slim row, readable toggles */
+.commit-footer-bar{padding:8px 16px;gap:14px}
+.commit-options-left{gap:18px}
+.commit-footer-bar .toggle-control{gap:8px;min-height:40px}
+.commit-footer-bar .toggle-slider{width:34px;height:20px}
+.commit-footer-bar .toggle-slider::after{width:14px;height:14px}
+.commit-footer-bar .toggle-control input:checked + .toggle-slider::after{transform:translateX(14px)}
+.commit-footer-bar .toggle-title{font-size:.8rem;white-space:nowrap}
+.commit-footer-bar .toggle-caption{font-size:.68rem;white-space:nowrap}
+.commit-footer-bar .btn-primary-commit{padding:9px 18px;font-size:.88rem;min-height:42px;white-space:nowrap}
+@media(max-width:900px){
+  .commit-footer-bar{flex-wrap:wrap;padding:8px 12px;gap:6px 14px}
+  .commit-footer-bar .toggle-caption{display:none}
+  .commit-actions-right{margin-left:auto}
+}
+@media(max-width:640px){
+  .commit-footer-bar .toggle-title{font-size:.78rem}
+  .commit-footer-bar .btn-primary-commit{padding:8px 14px;font-size:.84rem}
+}
+
+/* Profile menu: solid, compact, consistent (Somit 30 Dec) */
+.user-dropdown{background:#0f172a;background:var(--bg-card,#0f172a);backdrop-filter:none;-webkit-backdrop-filter:none;width:min(280px,calc(100vw - 20px));padding:6px;border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+:root[data-theme="light"] .user-dropdown{background:#ffffff}
+.user-dropdown-header{padding:8px 10px;gap:10px}
+.user-dropdown-avatar,.user-dropdown-avatar-fallback{width:32px;height:32px}
+.user-dropdown-item{gap:10px;padding:7px 10px;min-height:44px;box-sizing:border-box}
+.dropdown-item-icon{width:28px;height:28px;border-radius:8px}
+.dropdown-item-text{min-width:0;flex:1}
+.dropdown-item-title{white-space:normal;overflow-wrap:anywhere}
+.dropdown-item-sub{white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+.user-dropdown-divider{margin:4px 6px}
+
+/* Critic R1 fixes: above-fold home, one-screen signup, mobile commit */
+.front-auth-wrap{padding-top:18px}
+.front-auth-card{padding:22px 28px 18px}
+.front-auth-headline{font-size:1.65rem;margin:6px 0 8px}
+.front-auth-desc{margin-bottom:14px}
+.tb-google-btn{min-height:48px}
+.tb-google-note{margin:6px 0 0;font-size:.74rem}
+.tb-auth-divider{margin:12px 0 10px}
+.front-auth-card .form-group{margin-bottom:10px}
+.front-auth-switch{margin-top:10px}
+.front-auth-links{margin-top:10px;padding-top:10px}
+body.tb-signup-mode .front-auth-eyebrow,
+body.tb-signup-mode .front-auth-headline,
+body.tb-signup-mode .front-auth-desc,
+body.tb-signup-mode #btnGoogleSignIn,
+body.tb-signup-mode #googleSignInNote,
+body.tb-signup-mode .tb-auth-divider{display:none}
+@media (max-width:640px){
+  .front-auth-wrap{padding:10px 12px 24px}
+  .front-auth-card{padding:18px 18px 14px}
+  .front-auth-headline{font-size:1.45rem}
+  .commit-footer-bar{flex-direction:row;align-items:center;gap:8px;padding:8px 10px}
+  .commit-toggles{flex-direction:row;gap:6px;flex:1;min-width:0}
+  .commit-toggle{flex:1;min-width:0}
+  .commit-toggle-copy .commit-toggle-title{font-size:.68rem;white-space:normal;line-height:1.15}
+  .commit-toggle .recommended-badge{display:none}
+  .commit-actions{flex:0 0 auto}
+  .btn-primary-commit{padding:10px 14px;min-height:44px;font-size:.82rem;white-space:nowrap}
+}
+
+/* Above-fold tightening with real selectors */
+.auth-gate-panel{padding-top:16px}
+.auth-card.tb-minimal-home{padding:20px 26px 16px}
+.tb-home-eyebrow{margin-bottom:8px}
+.tb-minimal-home .auth-title{font-size:1.6rem;margin-bottom:6px}
+.tb-minimal-home .auth-desc{margin-bottom:14px}
+.tb-home-divider{margin:12px 0 2px}
+.tb-minimal-home .tb-auth-form{margin-top:10px;gap:8px}
+.tb-auth-links{margin:2px 0 0}
+.tb-home-switch{margin-top:10px}
+.tb-home-links{margin-top:10px;padding-top:10px}
+body.tb-signup-mode .tb-home-eyebrow,body.tb-signup-mode .tb-minimal-home .auth-title,
+body.tb-signup-mode .tb-minimal-home .auth-desc,body.tb-signup-mode #btnGoogleSignIn,
+body.tb-signup-mode #googleSignInNote,body.tb-signup-mode .tb-home-divider{display:none}
+@media (max-width:640px){.auth-card.tb-minimal-home{padding:16px 18px 12px}.tb-minimal-home .auth-title{font-size:1.4rem}}
+.tb-minimal-home .tb-signup-status:empty{display:none}

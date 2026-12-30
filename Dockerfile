@@ -1,6 +1,13 @@
 # TallyBridge AI / Bridge AI — hosted server image.
-# The connector agent is NOT in this image: it runs on the customer's
-# Tally machine (python -m connector_agent run --executor tally).
+# Stage 1 builds the single-file Windows connector exe (Go, cross-
+# compiled) so the site serves a real .exe download; it runs on the
+# customer's Tally machine, never in this image.
+FROM golang:1.22-bookworm AS connector-build
+WORKDIR /src
+COPY connector_agent/go/ ./
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+      -ldflags="-s -w" -o /TallyBridge-Connector.exe .
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -23,6 +30,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+COPY --from=connector-build /TallyBridge-Connector.exe web/static/downloads/TallyBridge-Connector.exe
 RUN useradd --create-home --uid 10001 bridge \
     && mkdir -p /data/workspaces \
     && chown -R bridge:bridge /app /data

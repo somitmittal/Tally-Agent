@@ -372,6 +372,14 @@
     }
     if (el.btnGoogleSignIn) {
       el.btnGoogleSignIn.addEventListener('click', (e) => {
+        if (state.oauthConfigured === false) {
+          e.preventDefault();
+          const gNote = document.getElementById('googleSignInNote');
+          if (gNote) gNote.classList.remove('hidden');
+          const email = document.getElementById('signinEmail');
+          if (email) email.focus();
+          return;
+        }
         const isTauri = Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
         if (!isTauri) {
           return; // Normal browser: follow /api/auth/google/login redirect
@@ -387,6 +395,22 @@
     if (demoBtn) demoBtn.addEventListener('click', enterDemo);
     const signupDemoBtn = document.getElementById('btnSignupTryDemo');
     if (signupDemoBtn) signupDemoBtn.addEventListener('click', enterDemo);
+    const showSignup = (show) => {
+      document.body.classList.toggle('tb-signup-mode', !!show);
+      const su = document.getElementById('signup');
+      const si = document.getElementById('signinForm');
+      const toSu = document.getElementById('homeSwitchToSignup');
+      const toSi = document.getElementById('homeSwitchToSignin');
+      if (su) su.classList.toggle('hidden', !show);
+      if (si) si.classList.toggle('hidden', show);
+      if (toSu) toSu.classList.toggle('hidden', show);
+      if (toSi) toSi.classList.toggle('hidden', !show);
+    };
+    const btnShowSignup = document.getElementById('btnShowSignup');
+    if (btnShowSignup) btnShowSignup.addEventListener('click', () => showSignup(true));
+    const btnShowSignin = document.getElementById('btnShowSignin');
+    if (btnShowSignin) btnShowSignin.addEventListener('click', () => showSignup(false));
+    if (window.location.hash === '#signup') showSignup(true);
     const signupForm = document.getElementById('signupForm');
     if (signupForm) signupForm.addEventListener('submit', submitSignup);
     const signinForm = document.getElementById('signinForm');
@@ -1148,9 +1172,9 @@
       const origin = window.location.origin;
       wizard.innerHTML =
         '<ol>' +
-        '<li>Download and unzip the connector bundle on the Tally PC somewhere permanent (Python 3.11+ required). Honest status: unsigned bundle — Windows may warn; verify the SHA-256 above.</li>' +
+        '<li>Download <strong>TallyBridge-Connector.exe</strong> on the Tally PC — one file, nothing to install, no Python. Unsigned for now: Windows may warn, choose More info &rarr; Run anyway.</li>' +
         '<li>Open <strong>' + escapeHtml(company) + '</strong> in TallyPrime and enable its connectivity server.</li>' +
-        '<li>Double-click <strong>install-connector.bat</strong> in the unzipped folder. It creates a venv, installs its runtime packages, makes Desktop/Start Menu + auto-start shortcuts, and asks for the server address and this one-time code (expires ' + escapeHtml(fmtDDMMYYYYTime(minted.expires_at)) + '):<br>' +
+        '<li>Double-click the exe and paste this one-time code when asked (expires ' + escapeHtml(fmtDDMMYYYYTime(minted.expires_at)) + '). It then starts automatically when you sign in to Windows:<br>' +
         '<span class="tb-pair-code">' + escapeHtml(minted.pairing_code) + '</span><br>' +
         'Server address: <span class="tb-pair-code">' + escapeHtml(origin) + '</span></li>' +
         '<li>Manual alternative, from the unzipped folder:</li></ol>' +
@@ -1209,11 +1233,13 @@
       if (demoBtn) demoBtn.classList.toggle('hidden', !state.demoAvailable);
       const demoNote = document.querySelector('.auth-demo-note');
       if (demoNote && !state.demoAvailable) demoNote.textContent = 'Demo is not enabled on this deployment. Sign in, or create a workspace below.';
-      if (!data.oauth_configured && el.btnGoogleSignIn) {
-        el.btnGoogleSignIn.classList.add('hidden');
-        const note = document.querySelector('.auth-demo-note');
-        if (note && state.demoAvailable) note.textContent = 'Demo uses invented clients and amounts. Nothing is filed, sent or posted.';
+      state.oauthConfigured = Boolean(data.oauth_configured);
+      if (el.btnGoogleSignIn) {
+        el.btnGoogleSignIn.classList.toggle('tb-google-unconfigured', !state.oauthConfigured);
+        el.btnGoogleSignIn.setAttribute('aria-disabled', state.oauthConfigured ? 'false' : 'true');
       }
+      const gNote = document.getElementById('googleSignInNote');
+      if (gNote) gNote.classList.toggle('hidden', state.oauthConfigured);
     } catch (err) {
       state.authenticated = false;
       state.user = null;
@@ -2206,6 +2232,7 @@
     state.expandedIndex = null;
     state.compactLimit = 100;
     markDuplicatesAndSource();
+    state.vouchers.forEach(v => { if (isReadyVoucher(v)) v._selected = true; });
     const dupCount = state.vouchers.filter(v => v._duplicateOfCompleted).length;
     if (dupCount) setTimeout(() => showToast(`${dupCount} ${voucherWord(dupCount)} look like duplicates of already-posted entries — held in Pending for your review.`, 'error'), 600);
     if (json.known_masters) {

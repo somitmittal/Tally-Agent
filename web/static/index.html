@@ -139,18 +139,21 @@
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuCredits" role="menuitem">
+            <span class="dropdown-item-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.1 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3.2-1.7"/></svg></span>
             <span class="dropdown-item-text">
               <span class="dropdown-item-title">Credits &amp; plans</span>
-              <span class="dropdown-item-sub" id="menuCreditsSub">Balance and credit packs</span>
+              <span class="dropdown-item-sub" id="menuCreditsSub">Balance and top-ups</span>
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuConnector" role="menuitem">
+            <span class="dropdown-item-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg></span>
             <span class="dropdown-item-text">
               <span class="dropdown-item-title">Connect Tally &amp; providers</span>
-              <span class="dropdown-item-sub">Download connector, pairing, Odoo/Zoho/QuickBooks/Xero/Busy/Marg/Vyapar</span>
+              <span class="dropdown-item-sub">Connector download, pairing, providers</span>
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuSecurity" role="menuitem">
+            <span class="dropdown-item-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
             <span class="dropdown-item-text">
               <span class="dropdown-item-title">Account security</span>
               <span class="dropdown-item-sub">Verify email, change password</span>
@@ -211,96 +214,51 @@
            STEP 0: GOOGLE SIGN-IN GATE
            ============================================== -->
       <section class="view-panel auth-gate-panel" id="viewAuth">
-        <div class="auth-card">
-          <div class="auth-card-badge">
-            See it working in under a minute
-          </div>
-          <h1 class="auth-title">Any entries. Review-ready vouchers. Money recovered.</h1>
-          <p class="auth-desc">
-            TallyBridge turns <strong>any accounting entries</strong> — bank, sales, purchase, journal, payment or receipt documents —
-            into review-ready Tally vouchers, and ranks blocked money across clients by rupees &times; deadline.
-          </p>
+        <div class="auth-card tb-minimal-home">
+          <p class="tb-home-eyebrow">TallyBridge AI</p>
+          <h1 class="auth-title">Any entries.<br>Review-ready Tally vouchers.</h1>
+          <p class="auth-desc">Upload a bank statement, invoice or journal. Approve the drafts. They land in Tally as optional vouchers.</p>
 
-          <div class="auth-highlights">
-            <div class="auth-highlight-item">
-              <span class="hl-icon" aria-hidden="true">✓</span>
-              <span id="localityHighlight">Hosted workspace — documents you upload are processed in your workspace; Tally stays on your PC via the paired connector</span>
-            </div>
-            <div class="auth-highlight-item">
-              <span class="hl-icon" aria-hidden="true">✓</span>
-              <span>Optional vouchers by default — accountant approves in Tally</span>
-            </div>
-            <div class="auth-highlight-item">
-              <span class="hl-icon" aria-hidden="true">✓</span>
-              <span>Guided Tally connection for your own books</span>
-            </div>
-          </div>
+          <div id="authErrorBanner" class="auth-error-banner hidden"></div>
 
-          <div class="auth-actions-box">
-            <div id="authErrorBanner" class="auth-error-banner hidden"></div>
+          <a href="/api/auth/google/login" id="btnGoogleSignIn" class="btn-google-signin" style="text-decoration: none;">
+            <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </a>
+          <p id="googleSignInNote" class="tb-home-note hidden">Google sign-in isn't enabled on this deployment yet — use email below.</p>
 
-            <button type="button" id="btnDemoEntry" class="btn-primary-commit btn-demo-entry">Explore the demo — no sign-in</button>
-            <p class="auth-demo-note">Invented clients and amounts. Nothing is filed, sent or posted.</p>
-            <details class="tb-demo-story" id="demoStory">
-              <summary>Watch the short demo (real screens, sample data)</summary>
-              <img src="/static/demo/demo-storyboard.gif" alt="Storyboard of the TallyBridge demo: front door, home dashboard with sample clients, and money-to-recover queue" loading="lazy">
-              <p>Recorded from the real demo workspace with invented data. <a href="/static/demo/storyboard.html">Open the storyboard</a> for stills and captions.</p>
-            </details>
-            <form id="signinForm" class="tb-auth-form" novalidate>
-              <h2 id="signin">Sign in with email</h2>
-              <label>Email
-                <input id="signinEmail" name="email" type="email" autocomplete="email" placeholder="you@firm.in" required></label>
-              <label>Password
-                <input id="signinPassword" name="password" type="password" autocomplete="current-password" required></label>
-              <button type="submit" class="btn-primary-commit" id="btnEmailSignIn">Sign in</button>
-              <p class="tb-auth-links"><button type="button" class="tb-link-btn" id="btnForgot">Forgot password?</button>
-              <span aria-hidden="true">·</span>
-              <button type="button" class="tb-link-btn" id="btnResendVerify">Resend verification email</button></p>
-              <p id="signinStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
-            </form>
-            <form id="resetForm" class="tb-auth-form hidden" novalidate>
-              <h2>Set a new password</h2>
-              <p>Your reset link was recognised. Choose a new password (10+ characters); other sessions will be signed out.</p>
-              <label>New password
-                <input id="resetPassword" type="password" autocomplete="new-password" minlength="10" required></label>
-              <button type="submit" class="btn-primary-commit" id="btnResetPassword">Update password</button>
-              <p id="resetStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
-            </form>
-            <p id="verifyStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
-            <a href="/api/auth/google/login" id="btnGoogleSignIn" class="btn-google-signin" style="text-decoration: none;">
-              <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20">
-                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
-                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
-                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
-              </svg>
-              <span>Sign in with Google</span>
-            </a>
-            <p class="auth-signup-note">New here? <a href="#signup">Create a workspace</a> — active instantly with <strong>100 free starter credits</strong>. No approval wait, no card.</p>
-          </div>
+          <div class="tb-home-divider" aria-hidden="true"><span>or with email</span></div>
 
-          <div class="tb-wedge" role="note">
-            <strong>Why TallyBridge:</strong> other tools stop at bank entries or
-            one document type. TallyBridge takes <em>any</em> accounting entry —
-            bank, sales, purchase, journal, payment, receipt — stages it as an
-            optional voucher your accountant approves in Tally, and ranks the
-            money blocked across clients by rupees &times; deadline.
-            <span id="localityWedge">Hosted: documents you upload go to your workspace for processing with the Local engine — no cloud AI unless you explicitly consent — and posting reaches Tally only through the paired connector on your PC.</span>
-          </div>
+          <form id="signinForm" class="tb-auth-form" novalidate>
+            <label>Email
+              <input id="signinEmail" name="email" type="email" autocomplete="email" placeholder="you@firm.in" required></label>
+            <label>Password
+              <input id="signinPassword" name="password" type="password" autocomplete="current-password" required></label>
+            <button type="submit" class="btn-primary-commit" id="btnEmailSignIn">Sign in</button>
+            <p class="tb-auth-links"><button type="button" class="tb-link-btn" id="btnForgot">Forgot password?</button>
+            <span aria-hidden="true">·</span>
+            <button type="button" class="tb-link-btn" id="btnResendVerify">Resend verification email</button></p>
+            <p id="signinStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+          </form>
 
-          <section class="tb-signup" id="signup" aria-labelledby="signupTitle">
+          <form id="resetForm" class="tb-auth-form hidden" novalidate>
+            <h2>Set a new password</h2>
+            <p>Your reset link was recognised. Choose a new password (10+ characters); other sessions will be signed out.</p>
+            <label>New password
+              <input id="resetPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+            <button type="submit" class="btn-primary-commit" id="btnResetPassword">Update password</button>
+            <p id="resetStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+          </form>
+          <p id="verifyStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+
+          <section class="tb-signup hidden" id="signup" aria-labelledby="signupTitle">
             <h2 id="signupTitle">Create your workspace</h2>
-            <p style="margin:0 0 12px;padding:10px 14px;border-radius:10px;background:rgba(13,148,136,0.12);border:1px solid rgba(13,148,136,0.35);font-size:14px;">
-              <strong>Just exploring?</strong> Try the full workspace with sample clients first —
-              <button type="button" id="btnSignupTryDemo" style="background:none;border:none;color:var(--accent,#0d9488);font-weight:700;text-decoration:underline;cursor:pointer;padding:0;font-size:14px;">Explore the demo (no sign-in)</button>.
-            </p>
-            <p>Sign up with email and password and start immediately —
-               <strong>100 starter credits</strong> on signup (one grant
-               per mailbox; disposable addresses are refused). No
-               approval wait, no trial clock, no card.
-               <strong>Parsing and review are included</strong> — credits
-               are spent only when a voucher posts to Tally
-               (1 credit per posted voucher).</p>
+            <p class="tb-home-note">100 free starter credits. No card.</p>
             <form id="signupForm" novalidate>
               <label>Firm / workspace name
                 <input id="signupWorkspace" name="workspace_name" autocomplete="organization" placeholder="Sharma &amp; Co" required></label>
@@ -311,49 +269,26 @@
               <label>Password (10+ characters)
                 <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="10" required></label>
               <input id="signupWebsite" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-              <button type="submit" class="btn-primary-commit" id="btnSignup">Create workspace + 100 free credits</button>
+              <button type="submit" class="btn-primary-commit" id="btnSignup">Create workspace</button>
               <p id="signupStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
             </form>
           </section>
 
-          <section class="tb-pricing" id="connect" aria-label="Download the Tally connector and connect providers">
-            <h2>Download the Tally connector — test it on your PC</h2>
-            <p class="tb-pricing-note">Runs on the Windows PC (or cloud VM)
-               where TallyPrime runs, outbound-only — no port forwarding.
-               Sign up, open <strong>Connect Tally &amp; providers</strong>,
-               register your company, get a one-time pairing code, then
-               double-click <strong>install-connector.bat</strong> in the
-               unzipped bundle and enter the code. Masters sync
-               automatically on pairing.</p>
-            <p><a class="btn-primary-commit" href="/api/connector/download"
-                  style="display:inline-block;text-decoration:none;padding:14px 22px;border-radius:12px">
-               Download Tally connector (.zip)</a>
-               <a class="btn-secondary" href="/connector"
-                  style="display:inline-block;text-decoration:none;padding:14px 18px;border-radius:12px;margin-left:8px">
-               Install &amp; pairing guide</a></p>
-            <p class="tb-pricing-note"><strong>Tally on cloud?</strong>
-               If TallyPrime runs on a cloud VM / Tally Cloud Access
-               machine, install this same connector on that machine
-               (inside the same Windows session/VM as Tally) and pair it
-               the same way — there is no separate Tally Cloud API login.
-               Honest status: unsigned developer bundle today, Windows
-               may warn; signed installer not shipped yet. Verify the
-               SHA-256 on the <a href="/connector">download page</a>.</p>
-            <p class="tb-pricing-note"><strong>Other providers:</strong>
-               after sign-up, connect <strong>Odoo, Zoho Books,
-               QuickBooks Online or Xero</strong> with your own API
-               credentials (encrypted, write-only, test-connection
-               before anything is called connected), or use
-               <strong>Busy / Marg / Vyapar</strong> by file
-               import/export — they have no public API we can call, and
-               we won't pretend otherwise.</p>
-            <p class="tb-pricing-note"><a href="/privacy">Privacy</a> ·
-               <a href="/terms">Terms</a> · <a href="/support">Support</a>
-               <span id="frontSupportNote"></span></p>
-          </section>
+          <p class="tb-home-switch" id="homeSwitchToSignup">New here? <button type="button" class="tb-link-btn" id="btnShowSignup">Create a workspace</button></p>
+          <p class="tb-home-switch hidden" id="homeSwitchToSignin">Already have a workspace? <button type="button" class="tb-link-btn" id="btnShowSignin">Sign in</button></p>
+
+          <p class="tb-home-links">
+            <button type="button" class="tb-link-btn" id="btnDemoEntry">Explore the demo</button>
+            <span aria-hidden="true">·</span>
+            <a href="/api/connector/download">Download Tally connector (.exe)</a>
+            <span aria-hidden="true">·</span>
+            <a href="/connector">Connector guide</a>
+          </p>
+          <p class="auth-demo-note tb-home-note">Demo uses invented data. Nothing is filed, sent or posted.</p>
+          <p class="tb-home-links tb-home-legal"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a><span id="frontSupportNote"></span></p>
         </div>
       </section>
-      
+
       <!-- ==============================================
            HOME DASHBOARD
            ============================================== -->
@@ -1135,7 +1070,7 @@
                   <span class="toggle-title">Create as Optional Vouchers</span>
                   <span class="recommend-pill">RECOMMENDED</span>
                 </div>
-                <span class="toggle-caption">Staged safely into Tally's Optional Register for accountant review & approval</span>
+                <span class="toggle-caption">Staged in Tally's Optional Register for approval</span>
               </div>
             </label>
 
@@ -1144,8 +1079,8 @@
               <input type="checkbox" id="checkAutoCreateMasters">
               <div class="toggle-slider"></div>
               <div class="toggle-text-block">
-                <span class="toggle-title">Auto-create Missing Ledgers (off by default)</span>
-                <span class="toggle-caption">Off is safer: a near-duplicate of an existing ledger pollutes your books. Sync masters first; turn this on only for genuinely new parties.</span>
+                <span class="toggle-title">Auto-create missing ledgers</span>
+                <span class="toggle-caption">Off is safer. On only for genuinely new parties.</span>
               </div>
             </label>
           </div>
