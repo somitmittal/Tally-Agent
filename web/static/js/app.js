@@ -2125,7 +2125,20 @@
           }),
         });
 
-        const json = await res.json();
+        let json = await res.json();
+        // Slow OCR: server returns 202 + poll URL instead of holding
+        // the request open past proxy timeouts. Poll until done.
+        const _pollStart = Date.now();
+        while (json && json.status === 'processing' && json.poll_url) {
+          if (Date.now() - _pollStart > 15 * 60 * 1000) {
+            json = { success: false, error: 'Still processing after 15 minutes. Please retry, or upload CSV/Excel for instant parsing.' };
+            break;
+          }
+          await new Promise(r => setTimeout(r, 3000));
+          const _pollUrl = json.poll_url;
+          const pres = await fetch(_pollUrl);
+          json = await pres.json();
+        }
         hideParsingOverlay();
 
         if (json.success) {

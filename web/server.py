@@ -345,6 +345,11 @@ def _demo_auth_allowed(handler=None) -> bool:
 # Set per-request by the handler (context-local via workspace binding is
 # overkill; a thread-local is exact for ThreadingHTTPServer).
 _REQ = threading.local()
+# Async document-parse jobs: OCR on a small hosted instance can take
+# minutes, longer than proxy/browser request timeouts. /api/parse waits
+# briefly, then returns 202 + job id and the client polls for the result.
+_PARSE_JOBS = {}
+_PARSE_JOBS_LOCK = threading.Lock()
 _PUSH_LOCKS = {}
 _PUSH_LOCKS_GUARD = threading.Lock()
 
@@ -2441,6 +2446,30 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._serve_file(
                 WORKSPACE_ROOT / "web" / "static" / "connector.html",
                 "text/html; charset=utf-8")
+        if path.startswith("/api/parse/jobs/"):
+            user = self._require_auth()
+            if not user:
+                return
+            job_id = path.rsplit("/", 1)[-1]
+            with _PARSE_JOBS_LOCK:
+                job = _PARSE_JOBS.get(job_id)
+                # prune finished jobs older than an hour
+                _cutoff = time.time() - 3600
+                for _k in [k for k, v in _PARSE_JOBS.items()
+                           if v.get("done") and v.get("created", 0) < _cutoff]:
+                    _PARSE_JOBS.pop(_k, None)
+            if not job or job.get("workspace_id") != current_workspace_id():
+                return self._send_error("Parse job not found.", status=404)
+            if not job.get("done"):
+                return self._send_json(
+                    {"success": True, "status": "processing",
+                     "job_id": job_id,
+                     "poll_url": f"/api/parse/jobs/{job_id}"}, status=202)
+            return self._send_json(job.get("payload") or
+                                   {"success": False,
+                                    "error": "Parsing failed."},
+                                   status=job.get("status_code") or 200)
+
         if path == "/api/connector/info":
             for exe_candidate in (
                 WORKSPACE_ROOT / "web" / "static" / "downloads" / "TallyBridge-Connector.exe",
@@ -3492,7 +3521,61 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         with open(saved_path, "wb") as f:
             f.write(file_bytes)
 
-        return self._process_file_path(saved_path, pdf_password=pdf_password, ocr_engine=ocr_engine, source="upload", cloud_consent=_consent_true(body.get("cloud_consent")))
+        # Run the parse in a worker thread. Fast files (CSV/text PDF)
+        # answer inline; slow OCR returns 202 + a poll URL instead of
+        # holding the request open past proxy timeouts.
+        user = self._current_user()
+        _local_mode = getattr(_REQ, "local_mode", False)
+        job_id = secrets.token_hex(12)
+        job = {"done": False, "payload": None, "status_code": 200,
+               "workspace_id": current_workspace_id(),
+               "created": time.time(), "event": threading.Event()}
+        with _PARSE_JOBS_LOCK:
+            _PARSE_JOBS[job_id] = job
+
+        def _capture(data, status=200, extra_headers=None):
+            job["payload"] = data
+            job["status_code"] = status
+
+        self._send_json = _capture
+
+        def _worker():
+            tokens = bind_request_workspace(user)
+            _REQ.local_mode = _local_mode
+            _REQ.user = user
+            _REQ.user_key = _user_key(user) if user else "anon"
+            try:
+                self._process_file_path(
+                    saved_path, pdf_password=pdf_password,
+                    ocr_engine=ocr_engine,
+                    cloud_consent=_consent_true(body.get("cloud_consent")))
+            except Exception as exc:
+                traceback.print_exc()
+                _capture({"success": False,
+                          "error": "Document parsing failed — no credit "
+                                   f"was charged. ({exc})"}, status=500)
+            finally:
+                reset_workspace(tokens)
+                job["done"] = True
+                job["event"].set()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        try:
+            wait_sec = float(os.environ.get(
+                "TALLYBRIDGE_PARSE_SYNC_WAIT_SEC", "20"))
+        except ValueError:
+            wait_sec = 20.0
+        if job["event"].wait(timeout=max(0.0, wait_sec)):
+            return TallyApiHandler._send_json(
+                self, job["payload"] or {"success": False,
+                                          "error": "Parsing failed."},
+                status=job["status_code"])
+        return TallyApiHandler._send_json(self, {
+            "success": True, "status": "processing", "job_id": job_id,
+            "poll_url": f"/api/parse/jobs/{job_id}",
+            "message": "Still reading your document — this can take a "
+                       "few minutes for scanned files. Keep this tab open.",
+        }, status=202)
 
     def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto", source: str = "upload", cloud_consent: bool = False):
         ext = file_path.suffix.lower()

@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -98,7 +99,21 @@ try:
     RAPIDOCR_IMPORT_ERROR = ""
 except Exception as _ocr_exc:  # ImportError or missing system libs (libGL)
     HAS_RAPIDOCR = False
-    RAPIDOCR_IMPORT_ERROR = f"{type(_ocr_exc).__name__}: {_ocr_exc}" 
+    RAPIDOCR_IMPORT_ERROR = f"{type(_ocr_exc).__name__}: {_ocr_exc}"
+
+_OCR_ENGINE = None
+_OCR_ENGINE_LOCK = threading.Lock()
+
+
+def _get_ocr_engine():
+    """Shared OCR engine: model load is expensive on small hosts, and
+    angle classification (use_cls) is wasted work for upright statements.
+    rec_batch_num=3 keeps peak memory down on 512MB instances."""
+    global _OCR_ENGINE
+    with _OCR_ENGINE_LOCK:
+        if _OCR_ENGINE is None:
+            _OCR_ENGINE = RapidOCR(use_cls=False, rec_batch_num=3)
+        return _OCR_ENGINE
 
 
 class LedgerEntry(BaseModel):
@@ -1294,7 +1309,7 @@ class UniversalAIParser:
                 "renderer is unavailable on this server.")
         import tempfile
         doc = self._open_pdf_fitz(path, password=password)
-        engine = RapidOCR()
+        engine = _get_ocr_engine()
         vouchers: List[Dict[str, Any]] = []
         try:
             for i in range(min(len(doc), max_pages)):
@@ -1324,7 +1339,7 @@ class UniversalAIParser:
                 "Local OCR is unavailable on this server "
                 f"({RAPIDOCR_IMPORT_ERROR or 'engine not installed'}).")
 
-        engine = engine or RapidOCR()
+        engine = engine or _get_ocr_engine()
         result, _ = engine(str(path))
         if not result:
             return []
