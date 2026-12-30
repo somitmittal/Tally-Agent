@@ -109,9 +109,21 @@ class SecurityTest(unittest.TestCase):
                 self.assertEqual(body["data"]["masters"], [])
 
     def test_local_mode_still_works(self):
-        code, _, _ = self.call("POST", "/api/company/select", USER,
-                               {"company": "Local Co"})
-        self.assertEqual(code, 200)
+        # Explicit local opt-in only (fail-closed default otherwise).
+        with mock.patch.dict(os.environ, {"TALLYBRIDGE_LOCAL": "1"}):
+            os.environ.pop("TALLYBRIDGE_HOSTED", None)
+            code, _, _ = self.call("POST", "/api/company/select", USER,
+                                   {"company": "Local Co"})
+            self.assertEqual(code, 200)
+        # Without the opt-in the same call is hosted/fail-closed.
+        # (Explicitly clear local flags: sibling suites set them at import.)
+        with mock.patch.dict(os.environ, {}):
+            for k in ("TALLYBRIDGE_LOCAL", "TALLYBRIDGE_LOCAL_MODE",
+                      "TALLYBRIDGE_HOSTED"):
+                os.environ.pop(k, None)
+            code, _, _ = self.call("POST", "/api/company/select", OTHER,
+                                   {"company": "Unbound Co"})
+            self.assertEqual(code, 403)
 
     # 2. Auth config admin only (hosted).
     def test_auth_config_admin_only(self):

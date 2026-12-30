@@ -5797,3 +5797,123 @@ body.tb-toast-open .tb-shell{padding-top:0}
   .line-items-table thead,.line-items-table tbody{min-width:430px}
   .line-items-table{box-shadow:inset -18px 0 14px -14px rgba(34,211,238,.55)}
 }
+
+/* Front door (critic round 1): sign-in link, wedge, signup, pricing */
+.tb-front-link{align-self:center;font-weight:700;font-size:14px;color:inherit;text-decoration:none;padding:9px 12px;border-radius:10px;white-space:nowrap}
+.auth-card{max-width:min(920px,94vw)}
+.tb-price span{white-space:nowrap}
+.tb-front-link:hover{text-decoration:underline}
+.tb-front-signin{border:1px solid var(--border-color,#334155)}
+.auth-signup-note{font-size:13px;opacity:.85;margin:10px 0 0}
+.tb-wedge{margin:22px auto 0;max-width:760px;text-align:left;line-height:1.6;font-size:14.5px;border:1px solid var(--border-color,#334155);border-radius:14px;padding:16px 18px}
+.tb-signup,.tb-pricing{margin:26px auto 0;max-width:860px;text-align:left}
+.tb-signup h2,.tb-pricing h2{font-size:22px;margin:0 0 8px}
+.tb-signup p,.tb-pricing-note{line-height:1.6;font-size:14px;opacity:.92}
+#signupForm{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;position:relative}
+#signupForm label{display:grid;gap:6px;font-size:13px;font-weight:600}
+#signupForm input{padding:12px;border-radius:10px;border:1px solid var(--border-color,#334155);background:transparent;color:inherit;font-size:15px;min-width:0;width:100%;box-sizing:border-box}
+#signupForm button{grid-column:1/-1;min-height:48px}
+.tb-signup-status{grid-column:1/-1;margin:0;min-height:20px}
+.tb-price-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:16px 0}
+.tb-price-card{border:1px solid var(--border-color,#334155);border-radius:16px;padding:18px}
+.tb-price-featured{border-color:#10B981;box-shadow:0 0 0 1px #10B981 inset}
+.tb-price-card h3{margin:0 0 6px;font-size:15px;text-transform:uppercase;letter-spacing:.05em}
+.tb-price{font-size:28px;font-weight:800;margin:0 0 10px}.tb-price span{font-size:13px;font-weight:600;opacity:.75}
+.tb-price-card ul{margin:0;padding-left:18px;line-height:1.65;font-size:13.5px}
+@media(max-width:760px){
+  .tb-price-grid{grid-template-columns:1fr}
+  #signupForm{grid-template-columns:1fr}
+  .tb-front-link{padding:8px 7px;font-size:13px}
+  #frontPricingLink{display:none}
+}
+
+/* Email auth, demo storyboard, checkout placeholder, account panel */
+.tb-auth-form{display:grid;gap:12px;margin:18px auto 0;max-width:460px;text-align:left}
+.tb-auth-form h2{font-size:18px;margin:0}
+.tb-auth-form label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.tb-auth-form input{padding:12px;border-radius:10px;border:1px solid var(--border-color,#334155);background:transparent;color:inherit;font-size:15px;min-width:0;width:100%;box-sizing:border-box}
+.tb-auth-form button[type=submit]{min-height:48px}
+.tb-auth-links{margin:0;font-size:13px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tb-link-btn{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:13px;padding:4px 2px}
+.tb-demo-story{margin:14px auto 0;max-width:760px;text-align:left;border:1px solid var(--border-color,#334155);border-radius:14px;padding:12px 16px}
+.tb-demo-story summary{cursor:pointer;font-weight:700}
+.tb-demo-story img{width:100%;height:auto;border-radius:10px;margin-top:12px;display:block}
+.tb-demo-story p{font-size:13px;line-height:1.55}
+.tb-buy-btn{display:block;width:100%;margin-top:12px;min-height:44px;text-align:center;text-decoration:none;box-sizing:border-box}
+.tb-account-backdrop{position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:1200;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px}
+.tb-account-backdrop.hidden{display:none}
+.tb-account-panel{background:var(--bg-card,#0f172a);color:inherit;border:1px solid var(--border-color,#334155);border-radius:18px;max-width:760px;width:100%;padding:22px;box-sizing:border-box}
+.tb-account-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tb-account-head h2{margin:0;font-size:22px}
+.tb-account-panel h3{margin:22px 0 8px;font-size:16px}
+.tb-account-panel p,.tb-account-panel li{line-height:1.6;font-size:14px}
+.tb-account-panel label{display:grid;gap:6px;font-size:13px;font-weight:600;margin:10px 0}
+.tb-account-panel input{padding:11px;border-radius:10px;border:1px solid var(--border-color,#334155);background:transparent;color:inherit;font-size:15px;width:100%;box-sizing:border-box}
+.tb-balance-big{font-size:34px;font-weight:800}
+.tb-pair-code{font-size:28px;letter-spacing:.12em;font-weight:800;word-break:break-all}
+.tb-code-block{font-family:ui-monospace,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-all;border:1px solid var(--border-color,#334155);border-radius:10px;padding:12px}
+.tb-pack-row{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--border-color,#334155);border-radius:12px;padding:12px 14px;margin:10px 0;flex-wrap:wrap}
+@media(max-width:760px){.tb-account-panel{padding:16px}.tb-pair-code{font-size:22px}}
+
+/* Critic R2: 44px targets, toast clear of summary/commit bar, zero
+   banner, credit ledger. Final overrides win over compact styles. */
+button,.btn-secondary,.btn-primary,.btn-primary-commit,.btn-back,
+.btn-toggle-mode,.btn-use-match,.btn-fix-balance,.btn-delete-voucher,
+.btn-remove-line,.btn-add-line,.btn-retry-voucher,.btn-save-rule-mini,
+.btn-clear-selection,.filter-tab,.voucher-status-tab,.tb-tab,
+.tb-link-btn,.tb-front-link,.ai-chip,.toast-close,.tb-banner-close,
+.btn-close-modal,.btn-toggle-mock,.btn-theme-toggle,.tally-status-card,
+.ai-engine-pill,.ai-cmdk-btn,.user-profile-pill,.tb-nav-item,
+select,input[type="text"],input[type="email"],input[type="password"],
+input[type="search"],input[type="number"],input[type="date"]{
+  min-height:44px}
+button,.toast-close,.tb-banner-close,.btn-close-modal,
+.btn-delete-voucher,.btn-remove-line{min-width:44px}
+.tb-front-link,.tb-link-btn{display:inline-flex;align-items:center}
+.toggle-control,.select-all-label,.tb-checklist li a,
+.tb-checklist li button{min-height:44px}
+input[type="checkbox"],input[type="radio"]{width:22px;height:22px;flex:0 0 auto}
+.toast-container{bottom:118px;right:16px;max-width:min(400px,calc(100vw - 24px));pointer-events:none}
+.toast{pointer-events:none;max-width:100%}
+.toast-close{pointer-events:auto}
+@media(max-width:760px){
+  .toast-container{left:12px;right:12px;bottom:132px}
+  .tb-front-link{min-height:44px;padding:8px 7px}
+}
+.tb-zero-banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  border:1px solid #b45309;background:rgba(180,83,9,.14);
+  border-radius:14px;padding:14px 16px;margin:14px 0;line-height:1.55}
+.tb-zero-banner.hidden{display:none}
+.tb-zero-actions{display:inline-flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.tb-zero-support{display:inline-flex;align-items:center;text-decoration:none}
+.tb-zero-inline{border:1px solid #b45309;border-radius:10px;padding:10px 12px}
+.tb-ledger-wrap{overflow-x:auto}
+.tb-ledger{width:100%;border-collapse:collapse;font-size:13.5px}
+.tb-ledger th,.tb-ledger td{padding:9px 8px;border-bottom:1px solid var(--border-color,#334155);text-align:left;vertical-align:top}
+.tb-ledger .tb-num{text-align:right;white-space:nowrap}
+.tb-account-panel h4{margin:18px 0 6px;font-size:14.5px}
+
+/* Critic R3: 16px inputs (no iOS focus-zoom), 44px checkbox targets,
+   missing-ledger badge/banner, in-modal auto-create, home empty hero. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+select,textarea,
+.tb-field input,.tb-field select,.tb-toolbar select,.tb-toolbar input,
+.tb-client-switch select,#signupForm input,.tb-auth-form input,
+.tb-account-panel input,.voucher-card input,.voucher-card select,
+.tb-textarea,.tb-chase textarea{font-size:16px}
+input[type="checkbox"],input[type="radio"]{width:26px;height:26px;flex:0 0 auto;accent-color:#0F766E;cursor:pointer}
+.toggle-control input[type="checkbox"]{display:none}
+label:has(> input[type="checkbox"]),label:has(> input[type="radio"]){
+  min-height:44px;min-width:44px}
+.voucher-select,.select-all-label{min-width:44px;min-height:44px}
+.confirm-auto-create{display:flex;gap:12px;align-items:flex-start;
+  min-height:44px;padding:12px;border:1px solid var(--border-subtle,#334155);
+  border-radius:12px;cursor:pointer;line-height:1.55}
+.confirm-auto-create input{margin-top:2px}
+.confirm-ledger-box{border:1px solid rgba(251,191,36,.55);
+  background:rgba(251,191,36,.08);border-radius:14px;padding:14px 16px;margin:12px 0}
+.vcard-ledger-badge{color:#fbbf24;font-weight:800;font-size:.82em}
+.vcard-ledger-banner{margin:8px 0;padding:10px 12px;border-radius:10px;
+  background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);font-size:.92em;line-height:1.55}
+.tb-hero-amount-empty{font-size:clamp(1.6rem,4vw,2.4rem)}
+#homeRings.hidden,#homeKpis.hidden{display:none}

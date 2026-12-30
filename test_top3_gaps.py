@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "web"))
 _TMP = tempfile.mkdtemp(prefix="tb-top3-")
 os.environ["TALLYBRIDGE_WORKSPACES_DIR"] = str(Path(_TMP) / "workspaces")
 os.environ["ALLOW_DEMO_AUTH"] = "1"
+os.environ["TALLYBRIDGE_LOCAL"] = "1"  # local/demo harness (fail-closed default otherwise)
 os.environ["TALLYBRIDGE_ADMIN_EMAILS"] = "admin@example.com"
 for k in ("TALLYBRIDGE_CLOUD_CONSENT", "TALLYBRIDGE_GEMINI_CONSENT",
           "TALLYBRIDGE_OPENROUTER_CONSENT"):
@@ -173,7 +174,8 @@ class Top3Test(unittest.TestCase):
 
     def _push_demo(self, demo, vouchers):
         return self.call("POST", "/api/push", demo,
-                         {"vouchers": vouchers, "is_optional": True})
+                         {"vouchers": vouchers, "is_optional": True,
+                          "auto_create_masters": True})
 
     def test_push_rollback_and_idempotent_retry(self):
         demo = self.demo_user()
@@ -307,11 +309,13 @@ class CriticRound1Test(Top3Test):
                  entries=[{"ledger": "Fp Party", "amount": -100},
                           {"ledger": "Cash", "amount": 100}])
         code, body = self.call("POST", "/api/push", demo,
-            {"vouchers": [v], "company_name": "Victim Co", "is_optional": True})
+            {"vouchers": [v], "company_name": "Victim Co", "is_optional": True,
+             "auto_create_masters": True})
         self.assertEqual(body["success_count"], 1, body)
         v2 = dict(v, date="20260401")
         code, body = self.call("POST", "/api/push", demo,
-            {"vouchers": [v2], "company_name": "Demo company", "is_optional": True})
+            {"vouchers": [v2], "company_name": "Demo company", "is_optional": True,
+             "auto_create_masters": True})
         self.assertEqual(body["success_count"], 0, body)
         self.assertEqual(body["skipped_count"], 1)
 

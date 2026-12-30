@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge AI — Admin Console</title>
+<style>
+  :root{--bg:#0b1120;--panel:#111827;--panel2:#0f172a;--line:#1f2a44;--text:#e2e8f0;--muted:#94a3b8;--accent:#34d399;--accent2:#38bdf8;--warn:#fbbf24;--bad:#f87171;--radius:14px}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;gap:14px;padding:16px 22px;border-bottom:1px solid var(--line);background:var(--panel2);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#065f46,#0ea5e9);display:grid;place-items:center;font-weight:800;color:#fff}
+  header h1{font-size:18px;margin:0} header p{margin:0;color:var(--muted);font-size:12px}
+  main{max-width:1280px;margin:0 auto;padding:20px 18px 60px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:18px}
+  .card h2{margin:0 0 4px;font-size:16px} .card .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .stat b{font-size:26px;display:block} .stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  table{width:100%;border-collapse:collapse;font-size:13px} th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid var(--line)}
+  .pill.ok{color:var(--accent);border-color:#065f46}.pill.warn{color:var(--warn);border-color:#92400e}.pill.bad{color:var(--bad);border-color:#7f1d1d}.pill.info{color:var(--accent2)}
+  button{background:#1e293b;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:7px 12px;font-size:13px;cursor:pointer}
+  button:hover{border-color:var(--accent2)} button.primary{background:#065f46;border-color:#065f46;color:#fff;font-weight:700}
+  button.danger:hover{border-color:var(--bad);color:var(--bad)} button:disabled{opacity:.5;cursor:wait}
+  input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:13px;min-width:0}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .row>*{flex:0 1 auto} .grow{flex:1 1 180px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px} @media(max-width:900px){.grid2{grid-template-columns:1fr}}
+  .scroll{overflow-x:auto} .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#020617;border:1px solid var(--line);color:var(--text);padding:12px 18px;border-radius:12px;display:none;max-width:92vw;z-index:20;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+  #loginBox{max-width:460px;margin:8vh auto}
+  .code{font-size:20px;letter-spacing:.12em;font-weight:800;color:var(--accent)}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px}
+  .hidden{display:none!important}
+  /* Modal (replaces browser prompts: masked fields + explicit confirmation) */
+  #modalBackdrop{position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:30;display:grid;place-items:center;padding:16px}
+  #modalBackdrop[hidden]{display:none}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:480px;width:100%;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.55);max-height:92vh;overflow:auto}
+  .modal h2{margin:0 0 6px;font-size:17px}.modal .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .field{display:block;margin-bottom:12px}.field span{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;text-transform:uppercase;letter-spacing:.05em}
+  .field input,.field select{width:100%;padding:11px}
+  .confirm-box{background:var(--panel2);border:1px solid var(--warn);border-radius:12px;padding:14px;font-size:14px;line-height:1.55}
+  .checkrow{display:flex;gap:16px;flex-wrap:wrap}.checkrow label{display:flex;gap:7px;align-items:center;font-size:13px}
+  .wizard-steps{counter-reset:step;margin:0;padding:0;list-style:none}
+  .wizard-steps li{counter-increment:step;position:relative;padding:0 0 16px 44px;line-height:1.5;font-size:14px}
+  .wizard-steps li::before{content:counter(step);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#065f46;color:#fff;display:grid;place-items:center;font-weight:800}
+  .pair-code{font-size:30px;letter-spacing:.14em;font-weight:800;color:var(--accent);word-break:break-all}
+  /* Mobile card layout: every table row becomes a card, actions reachable */
+  @media(max-width:760px){
+    header{padding:12px 14px} main{padding:14px 10px 48px}
+    .card{padding:14px} .stats{grid-template-columns:1fr 1fr;gap:9px}
+    .stat b{font-size:21px}
+    .row>*{flex:1 1 100%} .row button{flex:1 1 44%;min-height:44px}
+    input,select{width:100%;min-height:44px} button{min-height:40px}
+    .scroll{overflow:visible}
+    table,tbody,tr,td{display:block;width:100%}
+    thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    tbody tr{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:12px}
+    td{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:8px 0;border-bottom:1px solid var(--line);text-align:right;overflow-wrap:anywhere}
+    td:last-child{border-bottom:none}
+    td::before{content:attr(data-label);color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;padding-top:3px;flex:0 0 34%}
+    td.actions{display:block;text-align:left} td.actions::before{display:block;margin-bottom:8px}
+    td:first-child{display:block;text-align:left}
+    td:first-child::before{display:block;margin-bottom:5px}
+    td.actions .row button{flex:1 1 46%}
+    #modalBackdrop{place-items:end center;padding:0}
+    .modal{border-radius:18px 18px 0 0;max-width:none}
+    .pair-code{font-size:24px}
+  }
+  pre{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-size:12px;max-height:320px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">₹</div>
+  <div><h1>Bridge AI — Admin Console</h1><p>Users · workspaces · credits · connectors · Cloud AI key — signup is self-serve; admins grant, suspend and view</p></div>
+  <div style="margin-left:auto" class="row">
+    <span id="health" class="pill info">checking…</span>
+    <button id="refreshBtn" class="hidden">Refresh</button>
+    <button id="logoutBtn" class="hidden">Lock</button>
+  </div>
+</header>
+
+<main>
+  <section id="loginBox" class="card">
+    <h2>Admin sign-in</h2>
+    <p class="sub">Paste the <span class="mono">PLATFORM_ADMIN_TOKEN</span> from the server environment. It stays in this tab's session storage only and is sent as a header — never in the URL. If the server has no token configured, admin routes fail closed.</p>
+    <form id="loginForm" class="row">
+      <input id="tokenInput" type="password" class="grow" placeholder="Admin token" autocomplete="current-password" required>
+      <button class="primary" type="submit">Unlock console</button>
+    </form>
+    <p id="loginError" class="small" style="color:var(--bad)"></p>
+  </section>
+
+  <div id="app" hidden>
+    <div class="stats">
+      <div class="stat"><b id="statUsers">–</b><span>Users</span></div>
+      <div class="stat"><b id="statWorkspaces">–</b><span>Workspaces</span></div>
+      <div class="stat"><b id="statActive">–</b><span>Active workspaces</span></div>
+      <div class="stat"><b id="statCredits">–</b><span>Credits outstanding</span></div>
+      <div class="stat"><b id="statAgents">–</b><span>Connector agents</span></div>
+      <div class="stat"><b id="statPending">–</b><span>Suspended</span></div>
+    </div>
+
+    <section class="card">
+      <h2>Workspaces</h2>
+      <p class="sub">Workspaces are created by self-serve signup and are active immediately with starter credits — there is no approval step and no trial. Grant credits, suspend/reactivate, register companies, add members and mint connector pairing codes here.</p>
+      <div class="scroll"><table><thead><tr>
+        <th>Workspace</th><th>Status</th><th>Created</th><th>Credits</th><th>Members / companies</th><th>Actions</th>
+      </tr></thead><tbody id="wsRows"></tbody></table></div>
+      <div id="wsDetail"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <h2>Users</h2>
+        <p class="sub">Users sign themselves up and can sign in immediately. Admins view, suspend and reactivate here; password resets go through the email reset flow.</p>
+        <div class="scroll"><table><thead><tr><th>User</th><th>Status</th><th>Email verified</th><th>Actions</th></tr></thead>
+        <tbody id="userRows"></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <h2>Cloud AI key slot</h2>
+        <p class="sub">Admin only. The key is write-only here — only a masked form is ever shown. Users only ever see “Local / Cloud”.</p>
+        <div id="llmStatus" class="small muted">Loading…</div>
+        <form id="llmForm" class="row" style="margin-top:12px">
+          <select id="llmProvider">
+            <option value="openrouter">OpenRouter</option>
+            <option value="gemini">Gemini</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="generic">Generic</option>
+          </select>
+          <input id="llmKey" type="password" class="grow" placeholder="API key (saved encrypted, never shown again)" autocomplete="off">
+          <input id="llmModel" placeholder="Model (optional)">
+          <button class="primary" type="submit">Save key</button>
+        </form>
+        <div class="row" style="margin-top:10px">
+          <button id="llmTestStub">Test (no spend)</button>
+          <button id="llmTestLive">Test live (models list)</button>
+          <button id="llmClear" class="danger">Clear saved key</button>
+        </div>
+        <pre id="llmResult" hidden></pre>
+      </section>
+    </div>
+
+    <section class="card" id="consentCard">
+      <h2>Cloud AI consent</h2>
+      <p class="sub">Consent is bound to the exact provider and destination below — consent for one provider never authorises another, and demo data never goes to the cloud. Cloud egress still also needs the server consent setting and the user's Cloud tick. Revoking takes effect on the next request.</p>
+      <div class="row">
+        <select id="consentWs" class="grow" aria-label="Workspace"></select>
+        <select id="consentProvider" aria-label="Provider">
+          <option value="openrouter">OpenRouter — openrouter.ai</option>
+          <option value="gemini">Gemini — generativelanguage.googleapis.com</option>
+          <option value="openai">OpenAI — api.openai.com</option>
+          <option value="anthropic">Anthropic — api.anthropic.com</option>
+        </select>
+      </div>
+      <div class="checkrow" style="margin:12px 0">
+        <span class="muted small">Purposes:</span>
+        <label><input type="checkbox" class="consentPurpose" value="document_parse" checked> Document parse</label>
+        <label><input type="checkbox" class="consentPurpose" value="ai_entry" checked> AI entry / copilot</label>
+      </div>
+      <div class="row"><button class="primary" id="consentGrantBtn">Grant consent for this provider</button>
+      <button id="consentRefreshBtn">Refresh grants</button></div>
+      <div id="consentList" style="margin-top:14px"></div>
+    </section>
+
+    <section class="card" id="pairingCard">
+      <h2>Connect Tally — pairing wizard</h2>
+      <p class="sub">Mint a one-time code here; the customer downloads the connector bundle on the Tally PC and pairs with the code (command line today — signed tray installer not shipped yet). Customers can also self-serve this from their account menu.</p>
+      <div class="row">
+        <select id="pairWs" class="grow" aria-label="Workspace to pair"></select>
+        <button class="primary" id="pairMintBtn">Start pairing — get code</button>
+      </div>
+      <div id="pairWizard" style="margin-top:16px"></div>
+    </section>
+
+    <section class="card">
+      <h2>Connectors</h2>
+      <p class="sub">Honest status: live-capable adapters need the customer's own credentials and a first real-account smoke test; file-import connectors have no public API and export/import files instead. Tally runs through the outbound connector agent next to TallyPrime.</p>
+      <div class="scroll"><table><thead><tr><th>Connector</th><th>Status</th><th>How it connects</th><th>Credential slots</th></tr></thead>
+      <tbody id="connectorRows"></tbody></table></div>
+      <h3 style="margin:18px 0 8px;font-size:14px">Paired Tally agents</h3>
+      <div class="scroll"><table><thead><tr><th>Agent</th><th>Workspace</th><th>Companies</th><th>Status</th><th>Last heartbeat</th><th>Actions</th></tr></thead>
+      <tbody id="agentRows"></tbody></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Audit log</h2>
+      <p class="sub">Append-only. Latest 100 events across all workspaces.</p>
+      <div class="scroll"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Workspace</th><th>Details</th></tr></thead>
+      <tbody id="auditRows"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<div id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h2 id="modalTitle"></h2><p class="sub" id="modalBody"></p>
+    <form id="modalForm">
+      <div id="modalFields"></div>
+      <p id="modalError" class="small" style="color:var(--bad)"></p>
+      <div class="row" style="margin-top:14px">
+        <button type="button" id="modalCancel">Cancel</button>
+        <button type="submit" class="primary grow" id="modalSubmit">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let token = sessionStorage.getItem("bridge_admin_token") || "";
+let users = [], workspaces = [], agents = [];
+
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.style.display="block"; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",4200); }
+async function api(method, path, body){
+  const res = await fetch(path, {method, headers:{"Content-Type":"application/json","X-Admin-Token":token},
+    body: body===undefined?undefined:JSON.stringify(body)});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error((data.error&&data.error.message)||data.error||("HTTP "+res.status));
+  return data;
+}
+const pill = s => `<span class="pill ${s==="active"?"ok":s==="suspended"||s==="revoked"?"bad":"warn"}">${esc(s)}</span>`;
+const when = s => s ? esc(String(s).slice(0,16).replace("T"," ")) : "—";
+
+async function refresh(){
+  const [u,w,c,a,llm] = await Promise.all([
+    api("GET","/api/platform/users"), api("GET","/api/platform/workspaces"),
+    api("GET","/api/platform/connectors"), api("GET","/api/platform/audit"),
+    api("GET","/api/platform/llm/status").catch(e=>({error:e.message}))]);
+  users=u.users||[]; workspaces=w.workspaces||[]; agents=c.agents||[];
+  $("statUsers").textContent=users.length;
+  $("statWorkspaces").textContent=workspaces.length;
+  $("statActive").textContent=workspaces.filter(x=>x.status==="active").length;
+  $("statCredits").textContent=workspaces.reduce((n,x)=>n+(x.credit_balance||0),0);
+  $("statAgents").textContent=agents.length;
+  $("statPending").textContent=users.filter(x=>x.status==="suspended").length+workspaces.filter(x=>x.status==="suspended").length;
+  const wsOpts=workspaces.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.status)})</option>`).join("")||'<option value="">No workspaces yet</option>';
+  const keepC=$("consentWs").value, keepP=$("pairWs").value;
+  $("consentWs").innerHTML=wsOpts; $("pairWs").innerHTML=wsOpts;
+  if(keepC) $("consentWs").value=keepC; if(keepP) $("pairWs").value=keepP;
+  renderUsers(); renderWorkspaces(); renderConnectors(c.connectors||[]); renderAgents(); renderAudit(a.audit||[]); renderLlm(llm); loadConsent().catch(()=>{});
+}
+function renderUsers(){
+  $("userRows").innerHTML=users.map(u=>`<tr>
+    <td data-label="User"><b>${esc(u.display_name||"—")}</b><br><span class="muted">${esc(u.email)}</span><br><span class="mono muted">${esc(u.id)}</span></td>
+    <td data-label="Status">${pill(u.status)}</td><td data-label="Email verified">${u.email_verified?'<span class="pill ok">verified</span>':'<span class="pill warn">not verified</span>'}</td>
+    <td class="actions" data-label="Actions"><div class="row">
+      ${u.status==="suspended"?`<button class="primary" onclick="userAction('${u.id}','reactivate')">Reactivate</button>`:""}
+      ${u.status!=="suspended"?`<button class="danger" onclick="userAction('${u.id}','suspend')">Suspend</button>`:""}
+    </div></td></tr>`).join("")||'<tr><td colspan="4" class="muted">No users yet — they appear here after self-serve signup.</td></tr>';
+}
+function renderWorkspaces(){
+  $("wsRows").innerHTML=workspaces.map(w=>`<tr>
+    <td data-label="Workspace"><b>${esc(w.name)}</b><br><span class="mono muted">${esc(w.id)}</span></td>
+    <td data-label="Status">${pill(w.status)}</td><td data-label="Created">${when(w.created_at)}</td><td data-label="Credits"><b>${w.credit_balance??0}</b></td>
+    <td class="small" data-label="Members / companies">${(w.members||[]).length} member(s)<br>${(w.companies||[]).map(c=>esc(c.company_id)).join(", ")||'<span class="muted">no company registered</span>'}</td>
+    <td class="actions" data-label="Actions"><div class="row">
+      ${w.status==="suspended"?`<button class="primary" onclick="wsAction('${w.id}','reactivate')">Reactivate</button>`:""}
+      ${w.status!=="suspended"?`<button class="danger" onclick="wsAction('${w.id}','suspend')">Suspend</button>`:""}
+      <button onclick="grantCredits('${w.id}')">Grant credits</button>
+      <button onclick="mintPairing('${w.id}')">Pairing code</button>
+      <button onclick="wsDetail('${w.id}')">Usage / audit / setup</button>
+    </div></td></tr>`).join("")||'<tr><td colspan="6" class="muted">No workspaces yet — they appear here after self-serve signup.</td></tr>';
+}
+function renderConnectors(list){
+  $("connectorRows").innerHTML=list.map(c=>`<tr>
+    <td data-label="Connector"><b>${esc(c.display_name)}</b><br><span class="mono muted">${esc(c.name)}</span></td>
+    <td data-label="Status"><span class="pill ${c.status==="live_capable"?"info":"warn"}">${esc(c.status.replace("_"," "))}</span></td>
+    <td class="small" data-label="How it connects">${esc(c.notes||"")}</td>
+    <td class="small mono" data-label="Credential slots">${(c.credentials||[]).map(s=>esc(s.name)).join(", ")||"—"}</td></tr>`).join("");
+}
+function renderAgents(){
+  $("agentRows").innerHTML=agents.map(a=>`<tr>
+    <td data-label="Agent"><b>${esc(a.name||"Tally connector")}</b><br><span class="mono muted">${esc(a.id)}</span></td>
+    <td data-label="Workspace">${esc(a.workspace_name||a.workspace_id)}</td>
+    <td class="small" data-label="Companies">${(a.allowed_companies||[]).map(esc).join(", ")}</td>
+    <td data-label="Status">${pill(a.status)}</td><td data-label="Last heartbeat">${when(a.last_heartbeat_at)}</td>
+    <td class="actions" data-label="Actions"><div class="row">
+      ${a.status!=="active"?`<button onclick="agentStatus('${a.id}','active')">Activate</button>`:""}
+      ${a.status==="active"?`<button class="danger" onclick="agentStatus('${a.id}','suspended')">Suspend</button>`:""}
+      <button class="danger" onclick="agentStatus('${a.id}','revoked')">Revoke</button>
+    </div></td></tr>`).join("")||'<tr><td colspan="6" class="muted">No paired agents yet. Mint a pairing code for a workspace, then run the connector on the Tally machine.</td></tr>';
+}
+function renderAudit(rows){
+  $("auditRows").innerHTML=rows.slice(0,100).map(r=>`<tr>
+    <td class="small" data-label="When">${when(r.created_at)}</td><td class="small" data-label="Actor">${esc(r.actor_type)}<br><span class="mono muted">${esc(r.actor_id)}</span></td>
+    <td class="mono" data-label="Action">${esc(r.action)}</td><td class="mono small" data-label="Workspace">${esc(r.workspace_id||"—")}</td>
+    <td class="mono small" data-label="Details">${esc(JSON.stringify(r.details||{}))}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">No audit events yet.</td></tr>';
+}
+function renderLlm(s){
+  if(s.error){ $("llmStatus").textContent=s.error; return; }
+  $("llmStatus").innerHTML=`Provider: <b>${esc(s.provider)}</b> · Model: <b>${esc(s.model||"default")}</b> · `+
+    (s.configured?`Key configured (${esc(s.source)}): <span class="mono">${esc(s.masked_key||"••••")}</span>`:'<span style="color:var(--warn)">No key configured</span>');
+  if(s.provider) $("llmProvider").value=s.provider;
+}
+async function act(fn,msg){ try{ await fn(); toast(msg); await refresh(); }catch(e){ toast("Error: "+e.message); } }
+/* ---- Modal helper: masked fields, validation, two-step confirmation ---- */
+let modalState=null;
+function openModal({title,body,fields="",submitLabel="Confirm",confirmSummary=null,onSubmit}){
+  modalState={stage:1,confirmSummary,onSubmit,submitLabel};
+  $("modalTitle").textContent=title; $("modalBody").textContent=body;
+  $("modalFields").innerHTML=fields; $("modalError").textContent="";
+  $("modalSubmit").textContent=confirmSummary?"Review":submitLabel;
+  $("modalBackdrop").hidden=false;
+  const first=$("modalFields").querySelector("input,select"); if(first) first.focus();
+}
+function closeModal(){ $("modalBackdrop").hidden=true; modalState=null; }
+$("modalCancel").onclick=closeModal;
+$("modalBackdrop").addEventListener("click",e=>{ if(e.target.id==="modalBackdrop") closeModal(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&!$("modalBackdrop").hidden) closeModal(); });
+$("modalForm").onsubmit=async e=>{
+  e.preventDefault(); if(!modalState) return;
+  const data={}; new FormData(e.target).forEach((v,k)=>data[k]=v);
+  try{
+    if(modalState.stage===1&&modalState.confirmSummary){
+      const summary=modalState.confirmSummary(data);  // throws on invalid
+      modalState.data=data; modalState.stage=2;
+      $("modalFields").innerHTML=`<div class="confirm-box">${summary}</div>`;
+      $("modalSubmit").textContent=modalState.submitLabel; $("modalError").textContent="";
+      return;
+    }
+    const payload=modalState.stage===2?modalState.data:data;
+    $("modalSubmit").disabled=true;
+    await modalState.onSubmit(payload);
+    closeModal();
+  }catch(err){ $("modalError").textContent=err.message; }
+  finally{ $("modalSubmit").disabled=false; }
+};
+function confirmModal(title,body,submitLabel,onSubmit){
+  openModal({title,body,submitLabel,confirmSummary:()=>esc(body),onSubmit});
+}
+window.userAction=(id,a)=>{
+  const u=users.find(x=>x.id===id)||{};
+  if(a==="suspend") return confirmModal("Suspend user?",
+    `Suspend ${u.email||id}? They will be blocked from workspaces and sign-in until reactivated.`,
+    "Suspend user",()=>act(()=>api("POST",`/api/platform/users/${id}/suspend`,{reason:"Suspended from admin console"}),"User suspended."));
+  return act(()=>api("POST",`/api/platform/users/${id}/${a}`,{}),`User ${a}d.`);
+};
+window.wsAction=(id,a)=>{
+  const w=workspaces.find(x=>x.id===id)||{};
+  if(a==="suspend") return confirmModal("Suspend workspace?",
+    `Suspend ${w.name||id}? Members, credits and connector jobs stop until reactivated. Credit balance is kept.`,
+    "Suspend workspace",()=>act(()=>api("POST",`/api/platform/workspaces/${id}/suspend`,{reason:"Suspended from admin console"}),"Workspace suspended."));
+  return act(()=>api("POST",`/api/platform/workspaces/${id}/${a}`,{}),a==="reactivate"?"Workspace reactivated.":"Workspace suspended.");
+};
+window.agentStatus=(id,status)=>{
+  if(status==="revoked"||status==="suspended") return confirmModal(`${status==="revoked"?"Revoke":"Suspend"} connector agent?`,
+    `This agent will stop claiming Tally jobs immediately${status==="revoked"?" and must be re-paired with a new code":""}.`,
+    status==="revoked"?"Revoke agent":"Suspend agent",
+    ()=>act(()=>api("POST",`/api/platform/agents/${id}/status`,{status}),`Agent ${status}.`));
+  return act(()=>api("POST",`/api/platform/agents/${id}/status`,{status}),`Agent ${status}.`);
+};
+document.addEventListener("change",e=>{
+  if(e.target.id==="showPw") document.querySelectorAll('#modalFields input[type="password"],#modalFields input[data-pw]')
+    .forEach(i=>{ i.dataset.pw="1"; i.type=e.target.checked?"text":"password"; });
+});
+window.grantCredits=id=>{
+  const w=workspaces.find(x=>x.id===id)||{};
+  openModal({title:"Grant credits",
+    body:`Recipient: ${w.name||id} — current balance ${w.credit_balance??0} credits.`,
+    fields:`<label class="field"><span>Credits to grant</span><input name="amount" type="number" min="1" step="1" value="100" required></label>
+            <label class="field"><span>Memo (optional)</span><input name="memo" placeholder="e.g. Launch pack"></label>`,
+    submitLabel:"Grant credits",
+    confirmSummary:d=>{
+      const n=parseInt(d.amount,10);
+      if(!Number.isInteger(n)||n<1) throw new Error("Enter a whole number of credits (1 or more).");
+      return `Grant <b>${n} credits</b> to <b>${esc(w.name||id)}</b>?<br>Balance ${w.credit_balance??0} → <b>${(w.credit_balance??0)+n}</b>. This is recorded in the append-only ledger and audit log.`;
+    },
+    onSubmit:d=>act(()=>api("POST",`/api/platform/workspaces/${id}/credits/grant`,
+      {amount:parseInt(d.amount,10),idempotency_key:"admin-"+Date.now(),memo:d.memo||"Admin grant",kind:"grant"}),"Credits granted.")});
+};
+const CONSENT_DEST={openrouter:"openrouter.ai",gemini:"generativelanguage.googleapis.com",openai:"api.openai.com",anthropic:"api.anthropic.com"};
+async function loadConsent(){
+  const id=$("consentWs").value; const box=$("consentList");
+  if(!id){ box.innerHTML='<p class="muted small">No workspace yet — one appears after self-serve signup.</p>'; return; }
+  const r=await api("GET",`/api/platform/workspaces/${id}/consent`);
+  const rows=r.consent||[];
+  box.innerHTML=rows.length?rows.map(g=>`<div class="row" style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px">
+      <div class="grow"><b>${esc(g.provider)}</b> → <span class="mono">${esc(g.destination)}</span><br>
+      <span class="small muted">Purposes: ${esc((g.purposes||[]).join(", "))} · granted by ${esc(g.granted_by)} · ${when(g.granted_at)}${g.expires_at?" · expires "+when(g.expires_at):""}</span></div>
+      ${g.revoked_at?'<span class="pill bad">revoked</span>':`<span class="pill ok">active</span><button class="danger" onclick="revokeConsent('${esc(g.id)}')">Revoke</button>`}
+    </div>`).join("")
+    :'<p class="muted small">No consent grants for this workspace — cloud egress is blocked until one is granted.</p>';
+}
+window.revokeConsent=grantId=>{
+  const id=$("consentWs").value;
+  confirmModal("Revoke cloud consent?",
+    "Data will stop going to this provider/destination from the next request. Local processing is unaffected.",
+    "Revoke consent",
+    async()=>{ await act(()=>api("POST",`/api/platform/workspaces/${id}/consent/${grantId}/revoke`,{}),"Consent revoked."); await loadConsent(); });
+};
+$("consentWs").onchange=()=>loadConsent().catch(e=>toast("Error: "+e.message));
+$("consentRefreshBtn").onclick=()=>loadConsent().catch(e=>toast("Error: "+e.message));
+$("consentGrantBtn").onclick=()=>{
+  const id=$("consentWs").value, provider=$("consentProvider").value;
+  const w=workspaces.find(x=>x.id===id)||{};
+  const purposes=[...document.querySelectorAll(".consentPurpose:checked")].map(x=>x.value);
+  if(!id) return toast("Choose a workspace first.");
+  if(!purposes.length) return toast("Tick at least one purpose.");
+  confirmModal("Grant cloud consent?",
+    `Allow ${w.name||id} data for ${purposes.join(", ")} to go to ${provider} (${CONSENT_DEST[provider]})? This does not authorise any other provider or destination, and demo data still never goes to the cloud.`,
+    "Grant consent",
+    async()=>{ await act(()=>api("POST",`/api/platform/workspaces/${id}/consent`,
+      {provider,destination:CONSENT_DEST[provider],purposes}),"Consent granted."); await loadConsent(); });
+};
+window.mintPairing=async id=>{
+  const w=workspaces.find(x=>x.id===id); const companies=(w.companies||[]).map(c=>c.company_id);
+  if(!companies.length){ toast("Register a company first (Usage / audit / setup)."); return; }
+  try{ const r=await api("POST",`/api/platform/workspaces/${id}/pairing-codes`,{allowed_companies:companies,ttl_minutes:15});
+    const html=`<div class="card" style="margin-top:14px"><h2>Pairing wizard — ${esc(w.name)}</h2>
+      <p class="sub">One-time code, valid until ${when(r.expires_at)} for ${companies.map(esc).join(", ")}. Shown once — if it expires, mint a new one.</p>
+      <ol class="wizard-steps">
+        <li><b>Download the Bridge connector bundle</b> on the Windows PC where TallyPrime runs: <a href="/api/connector/download">bridge-connector bundle (.zip)</a> (also on the <a href="/connector">connector page</a> with its SHA-256). Honest status: unsigned developer bundle (Python source), not a signed installer or tray app yet — do not download it from anywhere else.</li>
+        <li><b>Unzip it</b> to a permanent folder (Python 3.11+ required). The agent only makes outbound connections — no port forwarding, no firewall hole.</li>
+        <li><b>Pair with this one-time code</b> using the command in Advanced below (tray UI not shipped yet), with this server's address:<br>
+          <span class="pair-code">${esc(r.pairing_code)}</span>
+          <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(r.pairing_code)}');toast('Code copied.')">Copy code</button></li>
+        <li><b>Open the company in TallyPrime</b> (${companies.map(esc).join(", ")}), enable Tally's connectivity server, then run the agent. It appears under “Paired Tally agents” below with a fresh heartbeat.</li>
+      </ol>
+      <details><summary>Advanced: command-line fallback</summary>
+      <p class="mono small">python -m connector_agent --server ${esc(location.origin)} pair --code ${esc(r.pairing_code)} --name "Office PC"<br>
+      python -m connector_agent --server ${esc(location.origin)} run --executor tally</p></details></div>`;
+    $("pairWizard").innerHTML=html; $("wsDetail").innerHTML=html;
+    $("pairingCard").scrollIntoView({behavior:"smooth"});
+  }catch(e){ toast("Error: "+e.message); }
+};
+$("pairMintBtn").onclick=()=>{ const id=$("pairWs").value; if(id) mintPairing(id); else toast("Choose a workspace first."); };
+window.wsDetail=async id=>{
+  const w=workspaces.find(x=>x.id===id);
+  try{
+    const [usage,audit,wsAgents]=await Promise.all([
+      api("GET",`/api/platform/workspaces/${id}/usage`).catch(e=>({error:e.message})),
+      api("GET",`/api/platform/workspaces/${id}/audit`),
+      api("GET",`/api/platform/workspaces/${id}/agents`)]);
+    $("wsDetail").innerHTML=`<div class="card" style="margin-top:14px">
+      <h2>${esc(w.name)} — setup, usage, audit</h2>
+      <p class="sub">Status ${esc(w.status)} · balance ${w.credit_balance} credits</p>
+      <div class="row">
+        <input id="companyId" class="grow" placeholder="Company name exactly as in Tally (company_id)">
+        <button onclick="addCompany('${id}')">Register company</button>
+        <select id="memberUser">${users.map(u=>`<option value="${esc(u.id)}">${esc(u.email)}</option>`).join("")}</select>
+        <select id="memberRole"><option>member</option><option>admin</option><option>owner</option><option>viewer</option></select>
+        <button onclick="addMember('${id}')">Add member</button>
+      </div>
+      <p class="small muted" style="margin-top:12px">Members: ${(w.members||[]).map(m=>esc(m.user_id)+" ("+esc(m.role)+")").join(", ")||"—"}<br>
+      Companies: ${(w.companies||[]).map(c=>esc(c.company_id)).join(", ")||"none registered"}<br>
+      Agents: ${(wsAgents.agents||[]).length} paired</p>
+      <details open><summary>Usage</summary><pre>${esc(JSON.stringify(usage,null,2))}</pre></details>
+      <details><summary>Audit (workspace)</summary><pre>${esc(JSON.stringify((audit.audit||[]).slice(0,30),null,2))}</pre></details>
+    </div>`;
+    $("wsDetail").scrollIntoView({behavior:"smooth"});
+  }catch(e){ toast("Error: "+e.message); }
+};
+window.addCompany=id=>{ const c=$("companyId").value.trim(); if(c) act(()=>api("POST",`/api/platform/workspaces/${id}/companies`,{company_id:c,display_name:c}),"Company registered."); };
+window.addMember=id=>act(()=>api("POST",`/api/platform/workspaces/${id}/members`,{user_id:$("memberUser").value,role:$("memberRole").value}),"Member added.");
+
+$("llmForm").onsubmit=e=>{e.preventDefault(); act(async()=>{await api("POST","/api/platform/llm/key",{provider:$("llmProvider").value,api_key:$("llmKey").value,model:$("llmModel").value}); $("llmKey").value="";},"Cloud AI key saved (masked).");};
+async function llmTest(live){ try{ const r=await api("POST","/api/platform/llm/test",{live}); $("llmResult").hidden=false; $("llmResult").textContent=JSON.stringify(r,null,2); }catch(e){ toast("Error: "+e.message); } }
+$("llmTestStub").onclick=()=>llmTest(false);
+$("llmTestLive").onclick=()=>llmTest(true);
+$("llmClear").onclick=()=>act(()=>api("POST","/api/platform/llm/clear",{}),"Saved key cleared.");
+$("refreshBtn").onclick=()=>refresh().catch(e=>toast("Error: "+e.message));
+$("logoutBtn").onclick=()=>{ sessionStorage.removeItem("bridge_admin_token"); location.reload(); };
+$("loginForm").onsubmit=async e=>{ e.preventDefault(); token=$("tokenInput").value.trim();
+  try{ await api("GET","/api/platform/users"); sessionStorage.setItem("bridge_admin_token",token); showApp(); }
+  catch(err){ $("loginError").textContent=err.message; } };
+async function showApp(){ $("loginBox").hidden=true; $("app").hidden=false; $("refreshBtn").classList.remove("hidden"); $("logoutBtn").classList.remove("hidden");
+  try{ await refresh(); }catch(e){ toast("Error: "+e.message); } }
+fetch("/api/health").then(r=>r.json()).then(h=>{ $("health").textContent=h.ok?"server ok":"server error";
+  $("health").className="pill "+(h.ok?"ok":"bad"); }).catch(()=>{ $("health").textContent="server unreachable"; $("health").className="pill bad"; });
+if(token) showApp();
+</script>
+</body>
+</html>

@@ -56,18 +56,47 @@ class ServerHelpers(unittest.TestCase):
         self.assertTrue(self.s._validate_body_types("/api/create_ledger",{"name":123}))
         self.assertIsNone(self.s._validate_body_types("/api/push",{"vouchers":[v()]}))
     def test_cloud_consent_provider_coherence(self):
+        # Provider-bound: document cloud posts to the OpenAI/OpenRouter
+        # host, so Gemini consent alone must NOT enable it (inverted
+        # consent bug fixed 2026-12-30).
+        for k in ("LLM_BASE_URL","OPENROUTER_BASE_URL","TALLYBRIDGE_CLOUD_CONSENT",
+                  "TALLYBRIDGE_OPENAI_CONSENT"):
+            os.environ.pop(k,None)
         os.environ["TALLYBRIDGE_GEMINI_CONSENT"]="1"
-        try: self.assertTrue(self.s._cloud_admin_enabled())  # Gemini consent enables document cloud
+        try:
+            self.assertFalse(self.s._cloud_admin_enabled())
+            self.assertTrue(self.s._cloud_admin_enabled("gemini"))
+            self.assertFalse(self.s._cloud_admin_enabled("openrouter"))
         finally: os.environ.pop("TALLYBRIDGE_GEMINI_CONSENT",None)
         os.environ["TALLYBRIDGE_CLOUD_CONSENT"]="1"
         try: self.assertTrue(self.s._cloud_admin_enabled())
         finally: os.environ.pop("TALLYBRIDGE_CLOUD_CONSENT",None)
     def test_proxy_not_local(self):
+        # Fail-closed default: loopback alone is NOT local mode; only an
+        # explicit TALLYBRIDGE_LOCAL=1 opt-in is, and proxy headers or
+        # TALLYBRIDGE_HOSTED=1 always override it.
         class H: headers={"X-Forwarded-For":"1.2.3.4"}
         class Srv: server_address=("127.0.0.1",8080)
         h=H(); h.server=Srv(); h.client_address=("127.0.0.1",1234)
-        self.assertFalse(self.s._is_local_mode(h))
+        for k in ("TALLYBRIDGE_LOCAL","TALLYBRIDGE_LOCAL_MODE","TALLYBRIDGE_HOSTED"):
+            os.environ.pop(k,None)
         h.headers={}
-        self.assertTrue(self.s._is_local_mode(h))
+        self.assertFalse(self.s._is_local_mode(h))  # loopback != local
+        self.assertFalse(self.s._demo_auth_allowed(h))
+        os.environ["TALLYBRIDGE_LOCAL"]="1"
+        try:
+            self.assertTrue(self.s._is_local_mode(h))
+            self.assertTrue(self.s._demo_auth_allowed(h))
+            h.headers={"X-Forwarded-For":"1.2.3.4"}
+            self.assertFalse(self.s._is_local_mode(h))  # proxy kills local
+            h.headers={}
+            os.environ["TALLYBRIDGE_HOSTED"]="1"
+            self.assertFalse(self.s._is_local_mode(h))  # hosted wins
+            self.assertFalse(self.s._demo_auth_allowed(h))
+            os.environ["ALLOW_DEMO_AUTH"]="1"
+            self.assertTrue(self.s._demo_auth_allowed(h))  # explicit opt-in
+        finally:
+            for k in ("TALLYBRIDGE_LOCAL","TALLYBRIDGE_HOSTED","ALLOW_DEMO_AUTH"):
+                os.environ.pop(k,None)
 
 if __name__=="__main__": unittest.main()

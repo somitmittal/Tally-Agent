@@ -217,18 +217,23 @@ def get_tally_client(company: Optional[str] = None) -> TallyClient:
     if ws_id and not _is_demo_workspace(ws_id) and not getattr(_REQ, "local_mode", False):
         if not target_company or target_company not in (_workspace_companies_acl() or []):
             raise PermissionError(
-                "No company is bound to this workspace yet. "
-                "Ask your administrator to bind your company first.")
+                "No company is registered to this workspace yet. "
+                "Register it yourself in Connect Tally, then retry.")
     return TallyClient(host=_tally_host, port=_tally_port, company=target_company)
 
 
 
 # --- Deployment mode, admin role, company ACL ---------------------------
-# Local single-user mode (Somit's PC): server bound to loopback and the
-# request comes from loopback, or TALLYBRIDGE_LOCAL_MODE=1. Hosted mode
-# (TALLYBRIDGE_HOSTED=1, or a non-loopback bind) fails closed: companies
-# must be bound to a workspace by an administrator before anyone can see
-# or post to them.
+# FAIL-CLOSED BY DEFAULT (critic round 1, 2026-12-30): hosted protections
+# (company ACL, platform credits/consent enforcement, demo off, Secure
+# cookies) apply UNLESS local single-user mode is explicitly opted into
+# with TALLYBRIDGE_LOCAL=1 (legacy alias TALLYBRIDGE_LOCAL_MODE=1) — set
+# by the local launchers (app.py on loopback, start.sh/start.bat), never
+# inferred from a loopback bind/peer. A hosted deploy that forgets
+# TALLYBRIDGE_HOSTED=1, or sits behind a same-host reverse proxy, must
+# not silently become a local-admin install. TALLYBRIDGE_HOSTED=1 always
+# wins over the local flags, and forwarded/proxy headers always disable
+# local mode.
 def _env_flag(name):
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
 
@@ -243,10 +248,19 @@ def _is_demo_workspace(ws_id=None) -> bool:
             and sanitise_workspace_id(ws) == ws)
 
 
-def _cloud_admin_enabled() -> bool:
-    """Administrator enablement for cloud document processing. Session
-    consent alone never enables egress."""
-    return _env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")
+def _cloud_admin_enabled(provider=None) -> bool:
+    """Administrator enablement for cloud egress to a SPECIFIC provider.
+
+    Consent is provider-bound: TALLYBRIDGE_GEMINI_CONSENT enables Gemini
+    only and must never authorise document egress to the OpenAI/OpenRouter
+    host ai_parser actually posts to (the previous inverted-consent bug).
+    TALLYBRIDGE_CLOUD_CONSENT is the explicit generic admin enablement.
+    With no provider given, the actual document-cloud target is used.
+    Session consent alone never enables egress."""
+    if provider is None:
+        provider = _cloud_document_target()[0]
+    return (_env_flag(f"TALLYBRIDGE_{str(provider).upper()}_CONSENT")
+            or _env_flag("TALLYBRIDGE_CLOUD_CONSENT"))
 
 
 def _consent_true(value) -> bool:
@@ -300,30 +314,33 @@ def _resolve_processing_engine(requested, cloud_consent, is_demo):
     return None, "Unknown processing option. Choose Local or Cloud."
 
 
+def _local_opt_in() -> bool:
+    return _env_flag("TALLYBRIDGE_LOCAL") or _env_flag("TALLYBRIDGE_LOCAL_MODE")
+
+
 def _is_local_mode(handler=None) -> bool:
+    """Local single-user mode ONLY on explicit opt-in. Loopback bind or
+    peer address alone never grants it (fail-closed default)."""
     if _env_flag("TALLYBRIDGE_HOSTED"):
         return False
-    if _env_flag("TALLYBRIDGE_LOCAL_MODE"):
-        # Explicit local mode never overrides proxy signals: a tunnelled
-        # install must not make every remote user an administrator.
-        if handler is not None and any(handler.headers.get(h) for h in
-                ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded",
-                 "X-Real-IP", "CF-Connecting-IP", "Via")):
-            return False
+    if not _local_opt_in():
+        return False
+    # Explicit local mode never overrides proxy signals: a tunnelled
+    # install must not make every remote user an administrator.
+    if handler is not None and any(handler.headers.get(h) for h in
+            ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded",
+             "X-Real-IP", "CF-Connecting-IP", "Via")):
+        return False
+    return True
+
+
+def _demo_auth_allowed(handler=None) -> bool:
+    """Demo sign-in: explicit local mode, or ALLOW_DEMO_AUTH=1 opt-in.
+    Off by default in every hosted/default deployment (whether or not
+    Google sign-in is configured)."""
+    if _env_flag("ALLOW_DEMO_AUTH"):
         return True
-    if handler is not None:
-        try:
-            bind_host = str(handler.server.server_address[0])
-            peer = str(handler.client_address[0])
-        except Exception:
-            return False
-        loop = ("127.0.0.1", "::1", "localhost")
-        # Behind a same-host proxy/tunnel every request looks loopback;
-        # forwarded headers mean real remote users — never local-admin.
-        forwarded = any(handler.headers.get(h) for h in
-                        ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "Via"))
-        return bind_host in loop and peer in loop and not forwarded
-    return False
+    return _is_local_mode(handler)
 
 # Set per-request by the handler (context-local via workspace binding is
 # overkill; a thread-local is exact for ThreadingHTTPServer).
@@ -393,6 +410,10 @@ def check_tally_status() -> Dict[str, Any]:
                 "endpoint": "demo", "company": "Demo company",
                 "companies": ["Demo company"], "financial_year": "",
                 "masters_count": len(masters), "masters": masters}
+    if not getattr(_REQ, "local_mode", False):
+        hosted = _hosted_connector_status()
+        if hosted is not None:
+            return hosted
     selected = _selected_company()
     probe_client = TallyClient(host=_tally_host, port=_tally_port)
     online = probe_client.is_connected(timeout=1)
@@ -640,6 +661,7 @@ def _sign_session(user: Dict[str, Any]) -> str:
         "email_verified": bool(user.get("email_verified", True)),
         "provider": user.get("provider", "google"),
         "workspace_id": user.get("workspace_id", ""),
+        "pwd_at": user.get("pwd_at", ""),
         "signed_in_at": user.get("signed_in_at") or now,
         "jti": secrets.token_hex(8),
         "exp": now + SESSION_TTL_SECONDS,
@@ -1026,6 +1048,546 @@ def _validate_body_types(path, body):
     return None
 
 
+# --- Platform control plane + mobile API integration ---------------------
+# Wires platform/ (registry, credits, consent, signed job queue),
+# Enforcement model (fail-closed, critic round 1):
+#   * Demo and explicit local single-user mode (TALLYBRIDGE_LOCAL=1) are
+#     exempt from credits/consent grants (nothing hosted or billed).
+#   * Every other (hosted/default) signed-in user must belong to a
+#     REGISTERED platform workspace: parsing/review/AI drafting are
+#     included (access-gated, never charged); only posting a voucher
+#     to Tally charges 1 credit via charge_usage (credits only — no
+#     trial, no admin approval; signup is active immediately), and cloud
+#     egress additionally needs a provider-bound consent grant for the
+#     actual provider/host/purpose. Unregistered or suspended accounts
+#     are BLOCKED — there is no pre-platform free path to fall back to.
+_PLATFORM_CACHE: Dict[str, Any] = {}
+_PLATFORM_LOCK = threading.RLock()
+
+
+def _platform_paths():
+    db_path = os.environ.get("PLATFORM_DB_PATH") or str(
+        WORKSPACE_ROOT / ".platform" / "platform.db")
+    settings_path = os.environ.get("PLATFORM_SETTINGS_PATH") or str(
+        WORKSPACE_ROOT / ".platform" / "settings.json")
+    return db_path, settings_path
+
+
+def _platform():
+    """Lazy (service, llm_slot) singletons, keyed by configured paths so
+    tests can point PLATFORM_DB_PATH at a temp DB."""
+    db_path, settings_path = _platform_paths()
+    key = (db_path, settings_path)
+    with _PLATFORM_LOCK:
+        cached = _PLATFORM_CACHE.get("current")
+        if cached and cached[0] == key:
+            return cached[1], cached[2]
+        from platform.llm_keys import LLMKeySlot
+        from platform.service import PlatformService
+        service = PlatformService(db_path)
+        slot = LLMKeySlot(settings_path)
+        _PLATFORM_CACHE["current"] = (key, service, slot)
+        _register_llm_slot_resolver(slot)
+        return service, slot
+
+
+def _register_llm_slot_resolver(slot) -> None:
+    """Unify the admin Cloud AI key slot with the AI-entry path:
+    llm_intent resolves Gemini/OpenRouter keys (and the saved model)
+    from this slot when the provider env var is unset, so a key saved
+    in the admin console is the key AI entry actually uses. Consent
+    gates (provider env/generic cloud env + session tick + workspace
+    grant) are unchanged — a saved key alone never enables egress."""
+    try:
+        import llm_intent
+
+        def _resolve(provider):
+            try:
+                key, chosen = slot.resolve_key(provider)
+            except Exception:
+                return None, ""
+            if not key or chosen != provider:
+                return None, ""
+            model = ""
+            try:
+                status = slot.status()
+                if status.get("provider") == provider:
+                    model = status.get("model") or ""
+            except Exception:
+                model = ""
+            return key, model
+
+        llm_intent.set_key_resolver(_resolve)
+    except Exception:
+        pass
+
+
+def _platform_admin_token():
+    token = (os.environ.get("PLATFORM_ADMIN_TOKEN") or "").strip()
+    return token or None  # fail closed: dispatch 503s admin routes
+
+
+def _platform_user_for_session(user):
+    if not user or user.get("provider") == "demo":
+        return None
+    email = str(user.get("email") or "").strip().lower()
+    if not email:
+        return None
+    try:
+        service, _ = _platform()
+        return service.find_user_by_email(email)
+    except Exception:
+        return None
+
+
+def _resolve_platform_workspace(user, explicit_id=None):
+    """(platform_user, workspace|None) for a web session user."""
+    puser = _platform_user_for_session(user)
+    if not puser:
+        return None, None
+    service, _ = _platform()
+    try:
+        workspaces = service.user_workspaces(puser["id"])
+    except Exception:
+        return puser, None
+    if not workspaces:
+        return puser, None
+    if explicit_id:
+        for ws in workspaces:
+            if ws["id"] == explicit_id:
+                return puser, ws
+        return puser, None
+    current = current_workspace_id()
+    for ws in workspaces:
+        if ws["id"] == current:
+            return puser, ws
+    selected = _selected_company()
+    if selected:
+        for ws in workspaces:
+            if selected in [c["company_id"] for c in ws.get("companies", [])]:
+                return puser, ws
+    for ws in workspaces:
+        if ws.get("status") == "active":
+            return puser, ws
+    return puser, workspaces[0]
+
+
+def _platform_exempt(user) -> bool:
+    return (not user or user.get("provider") == "demo"
+            or _is_demo_workspace()
+            or bool(getattr(_REQ, "local_mode", False)))
+
+
+def _platform_charge(user, metric, credits, idempotency_key,
+                     company_id=None):
+    """Charge a registered hosted workspace; None = proceed, else
+    (status, message). Only demo/explicit-local are exempt; an
+    unregistered hosted account is blocked, never free (see above)."""
+    if _platform_exempt(user):
+        return None
+    puser, workspace = _resolve_platform_workspace(user)
+    if not workspace:
+        return (403, "This account has no workspace yet, so nothing "
+                     "was processed. Sign up with this email to create "
+                     "one — starter credits are added instantly, no "
+                     "approval wait.")
+    from platform.errors import PlatformError
+    service, _ = _platform()
+    try:
+        service.charge_usage(
+            workspace["id"], metric, quantity=max(1, int(credits)),
+            credits=int(credits),
+            idempotency_key=str(idempotency_key)[:200],
+            user_id=puser["id"], company_id=company_id)
+    except PlatformError as exc:
+        return exc.status, exc.message
+    except Exception:
+        return 500, "Billing check failed, so nothing was processed. Retry."
+    return None
+
+
+def _platform_require_access(user, company_id=None):
+    """Access gate for included work (parse/review/AI drafting):
+    registered active workspace + non-viewer, but NO credit charge and
+    no balance requirement — an empty balance blocks posting only.
+    Returns None to proceed, else (status, message)."""
+    if _platform_exempt(user):
+        return None
+    puser, workspace = _resolve_platform_workspace(user)
+    if not workspace:
+        return (403, "This account has no workspace yet, so nothing "
+                     "was processed. Sign up with this email to create "
+                     "one — starter credits are added on signup, no "
+                     "approval wait.")
+    from platform.errors import PlatformError
+    service, _ = _platform()
+    try:
+        service.require_access(workspace["id"], puser["id"], 0,
+                               company_id, write=True)
+    except PlatformError as exc:
+        return exc.status, exc.message
+    except Exception:
+        return 500, "Access check failed, so nothing was processed. Retry."
+    return None
+
+
+def _support_contact():
+    from platform.billing import support_contact
+    return support_contact()
+
+
+def _cached_masters(user=None, company=None):
+    """Connector-synced masters cache for the user's workspace/company.
+    Returns the cache dict (masters/count/synced_at) or None."""
+    user = user or getattr(_REQ, "user", None)
+    if not user or user.get("provider") == "demo":
+        return None
+    try:
+        _puser, workspace = _resolve_platform_workspace(user)
+        if not workspace:
+            return None
+        companies = [c["company_id"] for c in workspace.get("companies", [])]
+        chosen = company or _selected_company()
+        if chosen not in companies:
+            chosen = companies[0] if companies else None
+        if not chosen:
+            return None
+        service, _ = _platform()
+        return service.get_masters_cache(workspace["id"], chosen)
+    except Exception:
+        return None
+
+
+def _platform_refund(user, idempotency_key, credits, reason=""):
+    """Auto-refund a failed paid action (charge only on success).
+    No-op for demo/local/exempt. Returns refund dict or None."""
+    if _platform_exempt(user) or not credits:
+        return None
+    try:
+        _puser, workspace = _resolve_platform_workspace(user)
+        if not workspace:
+            return None
+        service, _ = _platform()
+        return service.refund_usage(
+            workspace["id"], str(idempotency_key)[:200], int(credits),
+            reason=reason or "work did not complete")
+    except Exception:
+        return None
+
+
+def _sync_platform_companies(user=None, select=None):
+    """Bind platform-registered companies into the web company ACL.
+
+    Self-serve: a workspace owner/admin registering a company (UI
+    wizard or API) must immediately be able to select/post to it —
+    no separate administrator binding step. Merges (never removes
+    an admin-bound company) and selects the company when asked or
+    when nothing valid is selected yet. Returns company names.
+    """
+    user = user or getattr(_REQ, "user", None)
+    if not user or user.get("provider") == "demo":
+        return _workspace_companies_acl() or []
+    try:
+        _puser, workspace = _resolve_platform_workspace(user)
+    except Exception:
+        return _workspace_companies_acl() or []
+    if not workspace:
+        return _workspace_companies_acl() or []
+    registered = [c["company_id"] for c in workspace.get("companies", [])
+                  if c.get("company_id")]
+    if not registered:
+        return _workspace_companies_acl() or []
+    bound = list(_workspace_companies_acl() or [])
+    for name in registered:
+        if name not in bound:
+            bound.append(name)
+    # Bind under both the current web workspace id and the platform
+    # workspace id (identical for email sign-in; harmless if not).
+    for ws_id in {current_workspace_id(), workspace["id"]}:
+        if ws_id:
+            try:
+                _bind_workspace_companies(ws_id, bound)
+            except Exception:
+                pass
+    chosen = select if select in registered else None
+    if not chosen and _selected_company() not in bound:
+        chosen = registered[0]
+    if chosen:
+        try:
+            _save_ws_settings(selected_company=chosen)
+        except Exception:
+            pass
+    return bound
+
+
+def _connector_summary(user=None):
+    """Paired-connector truth for the status pill / account panel."""
+    user = user or getattr(_REQ, "user", None)
+    if not user or user.get("provider") == "demo":
+        return None
+    try:
+        _puser, workspace = _resolve_platform_workspace(user)
+        if not workspace:
+            return None
+        service, _ = _platform()
+        agents = service.list_agents(workspace["id"])
+        jobs = service.list_jobs(workspace["id"], limit=100)
+    except Exception:
+        return None
+    active = [a for a in agents if a.get("status") == "active"]
+    online = [a for a in active if a.get("online")]
+    pick = (online or active or [None])[0]
+    queued = [j for j in jobs if j.get("status") in ("queued", "claimed")]
+    return {
+        "paired": bool(active),
+        "online": bool(online),
+        "agent_id": pick.get("id") if pick else None,
+        "agent_name": (pick.get("name") or "Tally connector") if pick else "",
+        "allowed_companies": (pick.get("allowed_companies") or []) if pick else [],
+        "last_heartbeat_at": pick.get("last_heartbeat_at") if pick else None,
+        "queued_jobs": len(queued),
+        "masters": [
+            {"company_id": m["company_id"], "count": m["count"],
+             "synced_at": m["synced_at"], "stale": m.get("stale"),
+             "pending_sync": m.get("pending_sync")}
+            for m in service.list_masters_cache(workspace["id"])],
+        "workspace_id": workspace["id"],
+        "companies": [c["company_id"] for c in workspace.get("companies", [])],
+        "credit_balance": service.credit_balance(workspace["id"]),
+    }
+
+
+def _hosted_connector_status():
+    """Hosted /api/status: Tally lives on the customer's PC behind
+    the paired connector — never probe the server's localhost:9000
+    and report 'not connected' while the agent is heartbeating."""
+    user = getattr(_REQ, "user", None)
+    if not user or user.get("provider") == "demo":
+        return None
+    summary = _connector_summary(user)
+    if summary is None:
+        return None
+    bound = _sync_platform_companies(user)
+    companies = summary["companies"] or bound
+    selected = _selected_company()
+    company = (selected if selected in companies
+               else (companies[0] if companies else "Not Connected"))
+    online = bool(summary["online"])
+    return {
+        "online": online,
+        "is_demo": False,
+        "hosted": True,
+        "company_open": bool(companies),
+        "endpoint": ("connector online" if online else
+                     "connector paired, offline" if summary["paired"]
+                     else "connector not paired"),
+        "company": company,
+        "companies": companies,
+        "financial_year": "",
+        "masters_count": len((_cached_masters(user, company) or {})
+                             .get("masters") or []),
+        "masters": (_cached_masters(user, company) or {}).get(
+            "masters") or [],
+        "masters_synced_at": (_cached_masters(user, company) or {}).get(
+            "synced_at"),
+        "connector": summary,
+        "credit_balance": summary["credit_balance"],
+    }
+
+
+def _cloud_document_target():
+    """Actual (provider, host) document-cloud egress will use.
+
+    ai_parser posts to LLM_BASE_URL / OPENROUTER_BASE_URL, defaulting to
+    the OpenAI host. Consent must bind to THIS destination — previously
+    the gate checked the Gemini consent env while documents actually went
+    to OpenAI/OpenRouter (provider-inverted consent)."""
+    base = (os.environ.get("LLM_BASE_URL")
+            or os.environ.get("OPENROUTER_BASE_URL") or "").strip()
+    host = (urlparse(base).hostname or "").lower() if base else ""
+    if not host:
+        return "openai", "api.openai.com"
+    if host == "openrouter.ai":
+        return "openrouter", host
+    if host == "generativelanguage.googleapis.com":
+        return "gemini", host
+    if host == "api.openai.com":
+        return "openai", host
+    if host == "api.anthropic.com":
+        return "anthropic", host
+    if host in ("localhost", "127.0.0.1"):
+        return "local", host
+    return "generic", host
+
+
+def _provider_env_enabled(provider) -> bool:
+    return _env_flag(f"TALLYBRIDGE_{str(provider).upper()}_CONSENT")
+
+
+def _platform_consent_allows(user, provider, host, purpose) -> bool:
+    """Provider-bound consent grant check for hosted workspaces.
+    Demo/explicit-local exempt; unregistered hosted: False (no grant
+    can exist, so no egress). Env+tick gates still apply on top."""
+    if _platform_exempt(user):
+        return True
+    puser, workspace = _resolve_platform_workspace(user)
+    if not workspace:
+        return False
+    service, _ = _platform()
+    try:
+        decision = service.evaluate_consent(
+            workspace["id"], provider, host, purpose, mode="cloud",
+            is_demo=False)
+        return bool(decision.get("allowed"))
+    except Exception:
+        return False  # fail closed on egress
+
+
+def _ai_consent_flags(user, body, purpose):
+    """(gemini_consent, openrouter_consent) bound to each provider:
+    per-provider admin env (or explicit generic cloud env) AND session
+    tick AND, for registered hosted workspaces, a consent grant naming
+    that exact provider/host. One provider's consent never enables the
+    other."""
+    tick = _consent_true(body.get("cloud_consent"))
+    generic_env = _env_flag("TALLYBRIDGE_CLOUD_CONSENT")
+    flags = {}
+    for provider, host in (("gemini", "generativelanguage.googleapis.com"),
+                           ("openrouter", "openrouter.ai")):
+        enabled = ((_provider_env_enabled(provider) or generic_env)
+                   and (tick or _consent_true(body.get(f"{provider}_consent"))))
+        if enabled and not _platform_consent_allows(user, provider, host,
+                                                    purpose):
+            enabled = False
+        flags[provider] = bool(enabled)
+    return flags["gemini"], flags["openrouter"]
+
+
+# --- Mobile API (contract: mobile/API_CONTRACT.md) -----------------------
+_MOBILE_MAX_UPLOAD = 25 * 1024 * 1024
+
+
+def _mobile_workspace_obj(workspace, role=None):
+    companies = workspace.get("companies") or []
+    return {"id": workspace["id"], "name": workspace["name"],
+            "role": role or workspace.get("member_role") or "member",
+            "company": companies[0]["company_id"] if companies else None}
+
+
+def _mobile_user_obj(puser):
+    return {"id": puser["id"],
+            "name": puser.get("display_name") or puser["email"],
+            "email": puser["email"]}
+
+
+def _mobile_store_path(platform_workspace_id) -> Path:
+    return (WORKSPACES_BASE / sanitise_workspace_id(platform_workspace_id)
+            / "mobile_vouchers.json")
+
+
+def _mobile_load_vouchers(platform_workspace_id) -> list:
+    path = _mobile_store_path(platform_workspace_id)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _mobile_save_vouchers(platform_workspace_id, vouchers) -> None:
+    path = _mobile_store_path(platform_workspace_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with file_lock(path):
+        tmp = path.with_name(f".mobile_vouchers.{os.getpid()}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(vouchers, fh)
+        os.replace(tmp, path)
+
+
+def _mobile_voucher_view(voucher, platform_workspace_id=None):
+    entries = []
+    for entry in voucher.get("entries") or []:
+        amount = float(entry.get("amount") or 0)
+        entries.append({
+            "ledger": entry.get("ledger") or entry.get("raw_ledger_name") or "",
+            "debit": round(-amount, 2) if amount < 0 else 0,
+            "credit": round(amount, 2) if amount > 0 else 0})
+    status = voucher.get("status") or "pending"
+    # Refresh queued approvals from the signed job queue, and honour the
+    # completed-voucher registry (same duplicate protection as web push).
+    if platform_workspace_id and voucher.get("job_id") and status == "processing":
+        try:
+            service, _ = _platform()
+            job = service.get_job(platform_workspace_id, voucher["job_id"])
+            if job["status"] == "completed":
+                status = "completed"
+            elif job["status"] == "failed":
+                status = "failed"
+                voucher = {**voucher, "error": job.get("error") or
+                           "Posting failed. Check the connector and retry."}
+        except Exception:
+            pass
+    return {
+        "id": voucher["id"], "date": voucher.get("date") or "",
+        "type": voucher.get("voucher_type") or voucher.get("type") or "Journal",
+        "party": voucher.get("party_ledger") or voucher.get("party") or "",
+        "narration": voucher.get("narration") or "",
+        "amount": voucher_amount(voucher), "status": status,
+        "source": voucher.get("source") or "upload",
+        "confidence": voucher.get("confidence"),
+        "entries": entries,
+        "createdAt": voucher.get("created_at") or "",
+        "tallyRef": voucher.get("job_id") or voucher.get("reference"),
+        "error": voucher.get("error"),
+    }
+
+
+def _parse_multipart(body: bytes, content_type: str):
+    """Minimal multipart/form-data file extraction (field 'file')."""
+    match = re.search(r"boundary=([^;]+)", content_type or "")
+    if not match:
+        return None, None, None
+    boundary = match.group(1).strip().strip('"').encode()
+    for part in body.split(b"--" + boundary):
+        if b'name="file"' not in part:
+            continue
+        header, _, data = part.partition(b"\r\n\r\n")
+        if not _:
+            continue
+        name_match = re.search(rb'filename="([^"]*)"', header)
+        filename = (name_match.group(1).decode("utf-8", "ignore")
+                    if name_match else "upload.bin")
+        if data.endswith(b"\r\n"):
+            data = data[:-2]
+        if data.endswith(b"--"):
+            data = data[:-2]
+        return filename, data, header.decode("utf-8", "ignore")
+    return None, None, None
+
+
+def _make_parser(ocr_engine="local"):
+    """UniversalAIParser, with the admin Cloud AI key slot applied when
+    (and only when) this request will actually egress to that provider.
+    The key is resolved server-side and never serialised."""
+    if ocr_engine == "cloud":
+        provider, host = _cloud_document_target()
+        try:
+            _service, slot = _platform()
+            key, slot_provider = slot.resolve_key()
+            status = slot.status()
+            if key and slot_provider == provider:
+                base = {"openrouter": "https://openrouter.ai/api/v1",
+                        "openai": "https://api.openai.com/v1"}.get(provider)
+                if base:
+                    return UniversalAIParser(
+                        base_url=base, api_key=key,
+                        model=status.get("model") or None)
+        except Exception:
+            pass
+    return UniversalAIParser()
+
+
 class TallyApiHandler(BaseHTTPRequestHandler):
     server_version = "TallyAI-Server/1.0"
 
@@ -1043,13 +1605,37 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Content-Type, Authorization, X-Workspace-Id, X-Admin-Token")
+
+    def end_headers(self):
+        # Security headers on every response (HTML, JSON, redirects, 404s).
+        if not getattr(self, "_security_headers_sent", False):
+            self._security_headers_sent = True
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy",
+                             "camera=(), microphone=(), geolocation=()")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src 'self' https://fonts.gstatic.com; "
+                "img-src 'self' data: blob:; connect-src 'self'; "
+                "frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            if proto == "https" or _env_flag("TALLYBRIDGE_HOSTED"):
+                self.send_header("Strict-Transport-Security",
+                                 "max-age=31536000; includeSubDomains")
+        super().end_headers()
 
     def _send_json(self, data: Any, status: int = 200, extra_headers: Optional[List[tuple]] = None):
         body = json.dumps(_clean_user_text(data), default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         if extra_headers:
             for k, v in extra_headers:
                 self.send_header(k, v)
@@ -1069,7 +1655,20 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         morsel = c.get(SESSION_COOKIE_NAME)
         if not morsel or not morsel.value or _is_revoked(morsel.value):
             return None
-        return _verify_session(morsel.value)
+        user = _verify_session(morsel.value)
+        if user and user.get("provider") == "email":
+            # Password reset/change and suspension invalidate existing
+            # web sessions immediately (credential timestamp check).
+            try:
+                service, _ = _platform()
+                puser = service.find_user_by_email(user.get("email") or "")
+                if (not puser or puser["status"] != "active"
+                        or service.credential_updated_at(puser["id"])
+                        != user.get("pwd_at")):
+                    return None
+            except Exception:
+                return None  # fail closed for email sessions
+        return user
 
     def _require_auth(self) -> Optional[Dict[str, Any]]:
         user = self._current_user()
@@ -1137,7 +1736,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         expires = "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" if max_age <= 0 else ""
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         secure = "; Secure" if (proto == "https" or _env_flag("TALLYBRIDGE_COOKIE_SECURE")
-                                or _env_flag("TALLYBRIDGE_HOSTED")) else ""
+                                or not _local_opt_in()) else ""
         return (
             "Set-Cookie",
             f"{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax{secure}; Max-Age={max_age}{expires}",
@@ -1161,20 +1760,633 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
     def _send_error(self, message: str, status: int = 400):
         self._send_json({"success": False, "error": message}, status=status)
+    # -- platform + mobile dispatch --------------------------------------
+    def _send_json_raw(self, data, status=200):
+        body = json.dumps(data, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._send_cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_body(self, cap):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if length < 0 or length > cap:
+            self.close_connection = True
+            return None
+        return self.rfile.read(length) if length else b""
+
+    def _account_summary(self, user):
+        """Signed-in account panel data: workspace, credits, verified.
+        Demo/local users have no platform account (never billed)."""
+        if not user or user.get("provider") == "demo":
+            return None
+        try:
+            puser, workspace = _resolve_platform_workspace(user)
+            if not puser:
+                return {"registered": False,
+                        "email": user.get("email", "")}
+            service, _ = _platform()
+            out = {"registered": True, "user_id": puser["id"],
+                   "email": puser["email"],
+                   "email_verified": bool(puser.get("email_verified")),
+                   "status": puser["status"]}
+            if workspace:
+                _sync_platform_companies(user)
+                out.update({
+                    "workspace_id": workspace["id"],
+                    "workspace_name": workspace["name"],
+                    "workspace_status": workspace["status"],
+                    "member_role": workspace.get("member_role"),
+                    "credit_balance": service.credit_balance(
+                        workspace["id"]),
+                    "companies": [c["company_id"] for c in
+                                  workspace.get("companies", [])],
+                    "connector": _connector_summary(user),
+                    "selected_company": _selected_company(),
+                    "support": _support_contact(),
+                    "payments_live": False,
+                })
+            return out
+        except Exception:
+            return None
+
+    def _connector_origin(self):
+        proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+        host = (self.headers.get("X-Forwarded-Host")
+                or self.headers.get("Host") or "localhost:8080").split(",")[0].strip()
+        return f"{proto}://{host}"
+
+    def _handle_platform(self, method):
+        """ /api/platform/* — X-User-Id is set ONLY from the authenticated
+        session (resolved to the platform user id by email, else session
+        sub/email); any client-supplied copy is stripped. Admin routes
+        need PLATFORM_ADMIN_TOKEN and fail closed (503) without it."""
+        parsed = urlparse(self.path)
+        service, slot = _platform()
+        if method == "POST" and parsed.path.rstrip("/") in (
+                "/api/platform/signup",
+                "/api/platform/auth/forgot-password",
+                "/api/platform/auth/request-verification"):
+            if not _rate_ok("auth:" + str(self.client_address[0]),
+                            limit=20, window=3600):
+                return self._send_json_raw(
+                    {"error": {"code": "rate_limited",
+                               "message": "Too many attempts from here. "
+                                          "Wait and retry."}},
+                    status=429)
+        if method == "GET" and parsed.path.rstrip("/") == "/api/platform/connectors":
+            token = _platform_admin_token()
+            supplied = (self.headers.get("X-Admin-Token") or "").strip()
+            if not token:
+                return self._send_json_raw(
+                    {"error": {"code": "admin_not_configured",
+                               "message": "Admin routes are disabled until "
+                                          "PLATFORM_ADMIN_TOKEN is set."}},
+                    status=503)
+            if not supplied or not hmac.compare_digest(supplied, token):
+                return self._send_json_raw(
+                    {"error": {"code": "unauthorized",
+                               "message": "Admin token required."}}, status=401)
+            from connectors import list_connectors
+            agents = []
+            for ws in service.list_workspaces():
+                for agent in service.list_agents(ws["id"]):
+                    agents.append({**agent, "workspace_name": ws["name"]})
+            return self._send_json_raw(
+                {"connectors": list_connectors(), "agents": agents})
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in ("x-user-id", "x-client-ip")}
+        # Trusted client IP for starter-grant caps: from the socket,
+        # never a client-supplied header. Behind a same-host reverse
+        # proxy the socket is loopback and the proxy appends the real
+        # client as the last X-Forwarded-For hop — use that. Direct
+        # loopback (local dev/preview) carries no IP cap; the mailbox,
+        # disposable-domain and device caps still apply.
+        _sock_ip = str(self.client_address[0])
+        if _sock_ip in ("127.0.0.1", "::1"):
+            _xff = [h.strip() for h in
+                    (self.headers.get("X-Forwarded-For") or "").split(",")
+                    if h.strip()]
+            headers["X-Client-IP"] = _xff[-1] if _xff else ""
+        else:
+            headers["X-Client-IP"] = _sock_ip
+        user = self._current_user()
+        if user and user.get("provider") != "demo":
+            puser = _platform_user_for_session(user)
+            headers["X-User-Id"] = (puser["id"] if puser else
+                                    str(user.get("sub") or user.get("email")
+                                        or ""))
+        body = (self._read_body(1024 * 1024)
+                if method in ("POST", "DELETE") else b"")
+        if body is None:
+            return self._send_json_raw(
+                {"error": {"code": "body_too_large",
+                           "message": "Request body is too large."}}, status=413)
+        from platform.http_api import dispatch
+        status, payload = dispatch(service, slot, _platform_admin_token(),
+                                   method, self.path, headers, body)
+        if status == 200 and method == "POST" and re.search(
+                r"/api/platform/workspaces/[^/]+/companies/?$",
+                parsed.path):
+            # Self-serve registration binds the web ACL immediately,
+            # so company/select + web post work without an admin step.
+            try:
+                company_id = str(json.loads(body or b"{}").get(
+                    "company_id") or "").strip()
+            except Exception:
+                company_id = ""
+            bound = _sync_platform_companies(user, select=company_id or None)
+            if isinstance(payload, dict):
+                payload = {**payload, "web_acl_companies": bound,
+                           "selected_company": _selected_company()}
+        elif status == 200 and user:
+            _sync_platform_companies(user)
+        return self._send_json_raw(payload, status=status)
+
+    def _mobile_error(self, message, status=400):
+        return self._send_json_raw({"error": message}, status=status)
+
+    def _mobile_auth(self):
+        """(puser, workspace, role) or sends error and returns None."""
+        from platform.errors import PlatformError
+        auth = (self.headers.get("Authorization") or "").strip()
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        service, _ = _platform()
+        try:
+            session = service.authenticate_mobile_token(token)
+            puser = session["user"]
+            workspaces = service.user_workspaces(puser["id"])
+            if not workspaces:
+                self._mobile_error(
+                    "No workspace is assigned to this account yet. "
+                    "Ask your administrator.", status=403)
+                return None
+            wanted = (self.headers.get("X-Workspace-Id") or "").strip() \
+                or session.get("workspace_id") or workspaces[0]["id"]
+            workspace = next((w for w in workspaces if w["id"] == wanted),
+                             None)
+            if workspace is None:
+                self._mobile_error("You are not a member of that workspace.",
+                                   status=403)
+                return None
+            return puser, workspace, workspace.get("member_role") or "member"
+        except PlatformError as exc:
+            self._mobile_error(exc.message, status=exc.status)
+            return None
+
+    def _handle_mobile(self, method):
+        from platform.errors import PlatformError
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        service, _ = _platform()
+
+        if path == "/api/mobile/v1/health":
+            return self._send_json_raw(
+                {"ok": True, "service": "TallyBridge AI"})
+
+        if method == "POST" and path in ("/api/mobile/v1/auth/login",
+                                         "/api/mobile/v1/auth/refresh",
+                                         "/api/mobile/v1/auth/session-token"):
+            raw = self._read_body(64 * 1024)
+            if raw is None:
+                return self._mobile_error("Request body is too large.", 413)
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except Exception:
+                return self._mobile_error("Request body must be JSON.")
+            try:
+                if path.endswith("/login"):
+                    email = str(body.get("email") or "").strip().lower()
+                    if not _rate_ok(f"mobile-login:{self.client_address[0]}:{email}",
+                                    limit=10, window=300):
+                        return self._mobile_error(
+                            "Too many sign-in attempts. Wait and retry.", 429)
+                    puser = service.verify_user_password(
+                        email, body.get("password") or "")
+                elif path.endswith("/refresh"):
+                    tokens = service.refresh_mobile_tokens(
+                        body.get("refreshToken") or "")
+                    session = service.authenticate_mobile_token(
+                        tokens["accessToken"])
+                    puser = session["user"]
+                    workspaces = service.user_workspaces(puser["id"])
+                    return self._send_json_raw({
+                        **tokens, "user": _mobile_user_obj(puser),
+                        "workspaces": [_mobile_workspace_obj(w)
+                                       for w in workspaces]})
+                else:  # session-token: exchange web (Google) session
+                    user = self._current_user()
+                    if not user or user.get("provider") == "demo":
+                        return self._mobile_error(
+                            "Sign in on the web first, then retry.", 401)
+                    puser = _platform_user_for_session(user)
+                    if not puser:
+                        return self._mobile_error(
+                            "This account has no workspace yet. Sign up "
+                            "with this email on the web first.", 403)
+                    if puser["status"] != "active":
+                        return self._mobile_error(
+                            "This account is suspended.", 403)
+                workspaces = service.user_workspaces(puser["id"])
+                if not workspaces:
+                    return self._mobile_error(
+                        "No workspace is assigned to this account yet. "
+                        "Ask your administrator.", 403)
+                tokens = service.issue_mobile_tokens(
+                    puser["id"], workspaces[0]["id"])
+                return self._send_json_raw({
+                    **tokens, "user": _mobile_user_obj(puser),
+                    "workspaces": [_mobile_workspace_obj(w)
+                                   for w in workspaces]})
+            except PlatformError as exc:
+                return self._mobile_error(exc.message, exc.status)
+
+        auth = self._mobile_auth()
+        if not auth:
+            return
+        puser, workspace, role = auth
+        ws_id = workspace["id"]
+
+        try:
+            if method == "GET" and path == "/api/mobile/v1/me":
+                workspaces = service.user_workspaces(puser["id"])
+                return self._send_json_raw({
+                    "user": _mobile_user_obj(puser),
+                    "workspaces": [_mobile_workspace_obj(w) for w in workspaces],
+                    "workspaceId": ws_id})
+            if method == "POST" and path == "/api/mobile/v1/auth/logout":
+                self._read_body(64 * 1024)
+                token = (self.headers.get("Authorization") or "")[7:].strip()
+                service.revoke_mobile_token(token)
+                return self._send_json_raw({"ok": True})
+            match = re.fullmatch(r"/api/mobile/v1/workspaces/([^/]+)/select",
+                                 path)
+            if method == "POST" and match:
+                self._read_body(64 * 1024)
+                member = service.require_member(match.group(1), puser["id"])
+                selected = service.get_workspace(match.group(1))
+                return self._send_json_raw(_mobile_workspace_obj(
+                    selected, member.get("member_role")))
+            if method == "GET" and path == "/api/mobile/v1/billing/credits":
+                usage = service.usage_summary(ws_id)
+                return self._send_json_raw({
+                    "balance": service.credit_balance(ws_id),
+                    "usedThisMonth": usage.get("used_this_month", 0),
+                    "plan": "credits",
+                    "paymentsLive": False})
+            if method == "GET" and path == "/api/mobile/v1/vouchers":
+                status = (query.get("status") or "pending").lower()
+                vouchers = _mobile_load_vouchers(ws_id)
+                views = [_mobile_voucher_view(v, ws_id) for v in vouchers]
+                if status in ("pending", "completed", "rejected",
+                              "processing", "failed"):
+                    views = [v for v in views if v["status"] == status]
+                return self._send_json_raw({"vouchers": views})
+            if method == "POST" and path == "/api/mobile/v1/uploads":
+                return self._mobile_upload(puser, workspace, role)
+            match = re.fullmatch(
+                r"/api/mobile/v1/vouchers/([^/]+)/(approve|reject)", path)
+            if method == "POST" and match:
+                raw = self._read_body(64 * 1024)
+                try:
+                    body = json.loads(raw.decode("utf-8")) if raw else {}
+                except Exception:
+                    body = {}
+                return self._mobile_decide(puser, workspace, role,
+                                           match.group(1), match.group(2),
+                                           body)
+            if method == "GET" and path == "/api/mobile/v1/connectors":
+                return self._send_json_raw(
+                    {"connectors": self._mobile_connectors(workspace)})
+            if method == "POST" and path in (
+                    "/api/mobile/v1/connectors/pair",
+                    "/api/mobile/v1/connectors/pairing-codes"):
+                raw = self._read_body(64 * 1024)
+                try:
+                    body = json.loads(raw.decode("utf-8")) if raw else {}
+                except Exception:
+                    body = {}
+                return self._mobile_pair(puser, workspace, role, body, path)
+            return self._mobile_error("Unknown mobile endpoint.", 404)
+        except PlatformError as exc:
+            return self._mobile_error(exc.message, exc.status)
+
+    def _mobile_connectors(self, workspace):
+        from connectors import list_connectors
+        service, _ = _platform()
+        out = []
+        for agent in service.list_agents(workspace["id"]):
+            last_seen = agent.get("last_heartbeat_at")
+            online = False
+            if last_seen and agent.get("status") == "active":
+                try:
+                    seen = datetime.fromisoformat(
+                        last_seen.replace("Z", "+00:00"))
+                    online = (datetime.now(timezone.utc) - seen
+                              ).total_seconds() < 120
+                except Exception:
+                    online = False
+            out.append({
+                "id": agent["id"],
+                "name": agent.get("name") or "Tally connector",
+                "company": ", ".join(agent.get("allowed_companies") or []),
+                "status": ("online" if online else
+                           "error" if agent.get("status") != "active"
+                           else "offline"),
+                "lastSeenAt": last_seen, "version": None,
+                "detail": "Outbound connector next to TallyPrime"})
+        for connector in list_connectors():
+            out.append({
+                "id": connector["name"], "name": connector["display_name"],
+                "company": "", "status": "offline", "lastSeenAt": None,
+                "version": None,
+                "detail": ("File import/export — no live connection"
+                           if connector["status"] == "file_import" else
+                           "Live-capable — connect with your own credentials "
+                           "in the admin console")})
+        return out
+
+    def _mobile_pair(self, puser, workspace, role, body, path):
+        from platform.errors import PlatformError
+        service, _ = _platform()
+        code = str(body.get("code") or body.get("pairing_code") or "").strip()
+        if path.endswith("/pairing-codes") or not code:
+            # Admin/member minting: owner/admin/member may mint, viewer not.
+            if role == "viewer":
+                return self._mobile_error(
+                    "Viewers cannot pair connectors.", 403)
+            companies = body.get("allowed_companies") or [
+                c["company_id"] for c in workspace.get("companies") or []]
+            if not companies:
+                return self._mobile_error(
+                    "No company is registered to this workspace yet. "
+                    "Register it yourself in Connect Tally first.", 409)
+            try:
+                minted = service.create_pairing_code(
+                    workspace["id"], companies, actor=puser["id"],
+                    ttl_minutes=int(body.get("ttl_minutes") or 15))
+            except (PlatformError, ValueError) as exc:
+                return self._mobile_error(
+                    getattr(exc, "message", "Could not mint a pairing code."),
+                    getattr(exc, "status", 400))
+            return self._send_json_raw({
+                "id": "pairing", "name": "Connector pairing",
+                "company": ", ".join(minted["allowed_companies"]),
+                "status": "pairing", "lastSeenAt": None, "version": None,
+                "detail": "Enter this code in the connector on the Tally "
+                          "machine before it expires.",
+                "pairingCode": minted["pairing_code"],
+                "expiresAt": minted["expires_at"]})
+        # Pair with an existing code: status check only — the connector
+        # agent itself consumes the code and receives the credentials.
+        try:
+            status = service.pairing_code_status(code, workspace["id"])
+        except PlatformError as exc:
+            return self._mobile_error(
+                "That pairing code is not recognised for this workspace.",
+                404)
+        if status["status"] == "expired":
+            return self._mobile_error(
+                "That pairing code has expired. Mint a new one.", 410)
+        return self._send_json_raw({
+            "id": status.get("used_by_agent_id") or "pairing",
+            "name": "Tally connector",
+            "company": ", ".join(status["allowed_companies"]),
+            "status": "online" if status["status"] == "used" else "pairing",
+            "lastSeenAt": None, "version": None,
+            "detail": ("Connector paired." if status["status"] == "used"
+                       else "Code recognised — finish pairing in the "
+                            "connector on the Tally machine.")})
+
+    def _mobile_upload(self, puser, workspace, role):
+        from platform.errors import PlatformError
+        if role == "viewer":
+            self._read_body(_MOBILE_MAX_UPLOAD + 1024 * 1024)
+            return self._mobile_error("Viewers cannot upload documents.", 403)
+        raw = self._read_body(_MOBILE_MAX_UPLOAD + 1024 * 1024)
+        if raw is None:
+            return self._mobile_error(
+                "File is too large (25 MB limit).", 413)
+        content_type = self.headers.get("Content-Type") or ""
+        filename, file_bytes = None, None
+        if "multipart/form-data" in content_type:
+            filename, file_bytes, _ = _parse_multipart(raw, content_type)
+        else:
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                filename = str(body.get("filename") or "upload.bin")
+                data = str(body.get("file_data") or "")
+                if "," in data:
+                    data = data.split(",", 1)[1]
+                file_bytes = base64.b64decode(data) if data else None
+            except Exception:
+                file_bytes = None
+        if not file_bytes:
+            return self._mobile_error("No file was received.")
+        if len(file_bytes) > _MOBILE_MAX_UPLOAD:
+            return self._mobile_error("File is too large (25 MB limit).", 413)
+        safe_name = re.sub(r"[^\w.\-]", "_", filename or "upload.bin")
+        ext = Path(safe_name).suffix.lower()
+        if ext not in SUPPORTED_EXTENSIONS:
+            return self._mobile_error(
+                f"Unsupported file type '{ext}'. Upload a PDF, image, "
+                "Excel or CSV file.")
+        service, _ = _platform()
+        digest = hashlib.sha256(file_bytes).hexdigest()
+        # Parsing is included: access-gated, never charged. The only
+        # charge is 1 credit when a voucher posts (approve below).
+        try:
+            service.require_access(workspace["id"], puser["id"], 0,
+                                   write=True)
+        except PlatformError as exc:
+            return self._mobile_error(exc.message, exc.status)
+        upload_dir = (_mobile_store_path(workspace["id"]).parent / "uploads")
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        saved = upload_dir / f"{int(time.time())}_{safe_name}"
+        saved.write_bytes(file_bytes)
+        # Reuse the real parse pipeline, Local only (mobile never sends
+        # documents to the cloud). If nothing extracts, keep an honest
+        # processing draft instead of inventing a voucher.
+        parsed = []
+        try:
+            parser = _make_parser("local")
+            raw_vouchers = parser.parse_file(str(saved), ocr_engine="local")
+            parsed = UniversalAIParser.match_ledgers(raw_vouchers or [], [])
+        except Exception:
+            traceback.print_exc()  # server log only; client gets honest draft
+            parsed = []
+        now = datetime.now(timezone.utc).isoformat()
+        vouchers = _mobile_load_vouchers(workspace["id"])
+        created = []
+        for item in parsed:
+            entries = [{"ledger": e.get("ledger")
+                        or e.get("raw_ledger_name") or "",
+                        "amount": float(e.get("amount") or 0)}
+                       for e in item.get("entries") or []]
+            if not entries:
+                continue
+            voucher = {
+                "id": "mv_" + secrets.token_hex(8),
+                "date": str(item.get("date") or ""),
+                "voucher_type": item.get("voucher_type") or "Journal",
+                "party_ledger": item.get("party_ledger") or "",
+                "narration": item.get("narration") or "",
+                "reference": item.get("reference") or "",
+                "entries": entries, "status": "pending",
+                "source": f"upload:{safe_name}", "created_at": now,
+                "confidence": item.get("confidence")}
+            created.append(voucher)
+        if not created:
+            created = [{
+                "id": "mv_" + secrets.token_hex(8), "date": "",
+                "voucher_type": "Journal", "party_ledger": "",
+                "narration": f"Uploaded {safe_name} — no transactions could "
+                             "be extracted locally yet. Review on the web "
+                             "or re-upload a clearer file.",
+                "reference": "", "entries": [], "status": "processing",
+                "source": f"upload:{safe_name}", "created_at": now,
+                "confidence": None}]
+        vouchers.extend(created)
+        _mobile_save_vouchers(workspace["id"], vouchers)
+        view = _mobile_voucher_view(created[0], workspace["id"])
+        if len(created) > 1:
+            view["detail"] = (f"{len(created)} vouchers extracted; "
+                              "the rest are in the pending queue.")
+        return self._send_json_raw(view)
+
+    def _mobile_decide(self, puser, workspace, role, voucher_id, action,
+                       body):
+        from platform.errors import PlatformError
+        if role == "viewer":
+            return self._mobile_error("Viewers cannot approve vouchers.", 403)
+        vouchers = _mobile_load_vouchers(workspace["id"])
+        voucher = next((v for v in vouchers if v["id"] == voucher_id), None)
+        if voucher is None:
+            return self._mobile_error("Voucher not found.", 404)
+        if action == "reject":
+            if voucher.get("status") == "completed":
+                return self._mobile_error(
+                    "This voucher is already posted and cannot be rejected.",
+                    409)
+            voucher["status"] = "rejected"
+            voucher["error"] = str(body.get("reason") or "")[:500] or None
+            _mobile_save_vouchers(workspace["id"], vouchers)
+            return self._send_json_raw(
+                _mobile_voucher_view(voucher, workspace["id"]))
+        # approve: idempotent — already queued/posted returns as-is.
+        if voucher.get("status") in ("processing", "completed") \
+                and voucher.get("job_id"):
+            return self._send_json_raw(
+                _mobile_voucher_view(voucher, workspace["id"]))
+        if voucher.get("status") == "rejected":
+            return self._mobile_error(
+                "This voucher was rejected. Re-upload to try again.", 409)
+        entries = voucher.get("entries") or []
+        if len(entries) < 2 or abs(sum(float(e.get("amount") or 0)
+                                       for e in entries)) > 0.01:
+            return self._mobile_error(
+                "This voucher does not balance yet, so it cannot be "
+                "approved. Review it on the web first.", 409)
+        companies = workspace.get("companies") or []
+        if not companies:
+            return self._mobile_error(
+                "No company is registered to this workspace yet, so "
+                "nothing was queued. Register it yourself in "
+                "Connect Tally first.", 409)
+        company_id = companies[0]["company_id"]
+        # Completed-registry duplicate protection, same as web push.
+        try:
+            known = set(load_completed_registry(
+                company_registry_path(company_id)))
+        except RegistryCorrupt:
+            return self._mobile_error(
+                "Duplicate protection data is damaged, so nothing was "
+                "queued. Ask your administrator.", 500)
+        if voucher_fingerprint(voucher, company_id) in known:
+            voucher["status"] = "completed"
+            _mobile_save_vouchers(workspace["id"], vouchers)
+            return self._send_json_raw(
+                _mobile_voucher_view(voucher, workspace["id"]))
+        service, _ = _platform()
+        try:
+            service.charge_usage(
+                workspace["id"], "mobile_approve", quantity=1, credits=1,
+                idempotency_key=f"mobile-approve:{voucher_id}",
+                user_id=puser["id"], company_id=company_id)
+            job = service.enqueue_job(
+                workspace["id"], company_id, "tally.post_voucher",
+                {"voucher": {k: voucher.get(k) for k in (
+                    "date", "voucher_type", "party_ledger", "narration",
+                    "reference", "entries")},
+                 "is_optional": True, "auto_create_masters": False,
+                 "_fingerprint": voucher_fingerprint(voucher, company_id)},
+                idempotency_key=f"mobile-approve:{voucher_id}",
+                user_id=puser["id"],
+                charge_key=f"mobile-approve:{voucher_id}",
+                credits_charged=1)
+        except PlatformError as exc:
+            try:
+                service.refund_usage(
+                    workspace["id"], f"mobile-approve:{voucher_id}", 1,
+                    reason="voucher could not be queued")
+            except Exception:
+                pass
+            return self._mobile_error(exc.message, exc.status)
+        voucher["status"] = "processing"
+        voucher["job_id"] = job["id"]
+        voucher["error"] = None
+        _mobile_save_vouchers(workspace["id"], vouchers)
+        return self._send_json_raw(
+            _mobile_voucher_view(voucher, workspace["id"]))
+
 
     def do_OPTIONS(self):
         self.send_response(200)
         self._send_cors_headers()
         self.end_headers()
 
+    def do_DELETE(self):
+        # Queue cancel (and any platform DELETE) must answer JSON —
+        # never the base class 501 / dropped connection.
+        _user = self._begin_request()
+        _lock = _workspace_lock(workspace_id_for_user(_user)) if _user else threading.RLock()
+        with _lock:
+            tokens = bind_request_workspace(_user)
+            try:
+                path = urlparse(self.path).path
+                if path.startswith("/api/platform/"):
+                    return self._handle_platform("DELETE")
+                return self._send_error(
+                    "Not found.", status=404)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                traceback.print_exc()
+                try:
+                    return self._send_error(
+                        "Something went wrong. Please retry.", status=500)
+                except Exception:
+                    pass
+            finally:
+                reset_workspace(tokens)
+
     _SLOW_PATHS = ("/api/parse", "/api/parse/batch", "/api/push",
                    "/api/create_ledger", "/api/ai/copilot", "/api/ai/entry",
                    "/api/ai/engine-test", "/api/sample/load")
 
     def _begin_request(self):
+        self._security_headers_sent = False
         self.connection.settimeout(120)
         _REQ.local_mode = _is_local_mode(self)
         user = self._current_user()
+        _REQ.user = user
         _REQ.user_key = _user_key(user) if user else "anon"
         return user
 
@@ -1203,6 +2415,53 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if path in ("/admin", "/admin.html"):
+            return self._serve_file(WORKSPACE_ROOT / "web" / "static" / "admin.html",
+                                    "text/html; charset=utf-8")
+        if path in ("/privacy", "/privacy.html", "/terms", "/terms.html",
+                    "/support", "/support.html"):
+            page = path.strip("/").replace(".html", "") + ".html"
+            return self._serve_file(
+                WORKSPACE_ROOT / "web" / "static" / page,
+                "text/html; charset=utf-8")
+        if path in ("/connector", "/connector.html", "/download"):
+            return self._serve_file(
+                WORKSPACE_ROOT / "web" / "static" / "connector.html",
+                "text/html; charset=utf-8")
+        if path == "/api/connector/info":
+            from connector_agent.bundle import bundle_info
+            return self._send_json_raw(
+                bundle_info(self._connector_origin()))
+        if path == "/api/connector/download":
+            from connector_agent.bundle import BUNDLE_NAME, build_bundle
+            data = build_bundle(self._connector_origin())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header(
+                "Content-Disposition",
+                f'attachment; filename="{BUNDLE_NAME}"')
+            self.send_header(
+                "X-Bundle-SHA256",
+                hashlib.sha256(data).hexdigest())
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path.startswith("/api/platform/"):
+            return self._handle_platform("GET")
+        if path.startswith("/api/mobile/"):
+            return self._handle_mobile("GET")
+        if path in ("/health", "/api/health"):
+            service, _slot = _platform()
+            return self._send_json_raw({
+                "status": "ok", "ok": True, "service": "TallyBridge AI",
+                "platform": {
+                    "admin_configured": bool(_platform_admin_token()),
+                    "signing_secret_ephemeral": bool(
+                        getattr(service, "signing_secret_is_ephemeral", False)),
+                }})
+
         # Static assets
         if path == "/" or path == "/index.html":
             return self._serve_file(WORKSPACE_ROOT / "web" / "static" / "index.html", "text/html; charset=utf-8")
@@ -1220,11 +2479,21 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             user = self._current_user()
             web_id, web_sec = _get_google_oauth_creds("web")
             desk_id, desk_sec = _get_google_oauth_creds("desktop")
+            service, _slot = _platform()
             return self._send_json({
                 "success": True,
                 "authenticated": user is not None,
                 "user": user,
+                "account": self._account_summary(user),
                 "oauth_configured": bool((web_id and web_sec) or (desk_id and desk_sec)),
+                "demo_available": _demo_auth_allowed(self),
+                "signup_available": True,
+                "email_login_available": True,
+                "starter_credits": service.starter_credits,
+                "payments_live": False,
+                "support": _support_contact(),
+                "mail_delivery": service.mailer.delivery_label,
+                "local_mode": bool(getattr(_REQ, "local_mode", False)),
             })
 
         if path == "/api/auth/google/login":
@@ -1312,6 +2581,59 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return
             return self._send_json({"success": True, "data": check_tally_status()})
 
+        if path == "/api/push/jobs":
+            # Poll connector jobs queued by web post: queued ->
+            # claimed -> completed/failed, with balance + connector
+            # truth. Completed fingerprints are recorded server-side
+            # so a cleared browser cannot duplicate-post.
+            user = self._require_auth()
+            if not user:
+                return
+            puser, workspace = _resolve_platform_workspace(user)
+            if not workspace:
+                return self._send_error(
+                    "This account has no workspace yet.", status=403)
+            service, _ = _platform()
+            wanted = {x.strip() for x in
+                      (parse_qs(parsed.query).get("ids") or [""])[0]
+                      .split(",") if x.strip()}
+            jobs = service.list_jobs(workspace["id"], limit=500)
+            out = []
+            for job in jobs:
+                if wanted and job["id"] not in wanted:
+                    continue
+                payload = job.get("payload") or {}
+                if job["status"] == "completed" and payload.get(
+                        "_fingerprint"):
+                    try:
+                        record_completed(
+                            [payload["_fingerprint"]],
+                            path=company_registry_path(job["company_id"]))
+                    except Exception:
+                        pass
+                out.append({
+                    "job_id": job["id"], "status": job["status"],
+                    "company": job["company_id"],
+                    "client_index": payload.get("_client_index"),
+                    "reference": (payload.get("voucher") or {}).get(
+                        "reference"),
+                    "error": job.get("error") or "",
+                    "result": job.get("result"),
+                    "completed_at": job.get("completed_at"),
+                    "credits_charged": job.get("credits_charged") or 0,
+                    "job_type": job.get("job_type"),
+                    "company_id": job.get("company_id"),
+                    "created_at": job.get("created_at"),
+                    "queue_expires_at": job.get("queue_expires_at"),
+                })
+            return self._send_json({
+                "success": True, "jobs": out,
+                "workspace_id": workspace["id"],
+                "credit_balance": service.credit_balance(
+                    workspace["id"]),
+                "connector": _connector_summary(user),
+            })
+
         if path == "/api/samples":
             if not self._require_demo():
                 return
@@ -1328,10 +2650,16 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return
             if self._is_demo_user():
                 masters = list(_mock_masters)
-            elif not getattr(_REQ, "local_mode", False) and (
-                    not _selected_company()
-                    or _selected_company() not in (_workspace_companies_acl() or [])):
-                masters = []  # fail closed: no bound company, no masters
+            elif not getattr(_REQ, "local_mode", False):
+                # Hosted: Tally is on the customer's PC — serve the
+                # connector-synced cache, never probe localhost:9000.
+                cache = _cached_masters(self._current_user())
+                masters = (cache or {}).get("masters") or []
+                return self._send_json({
+                    "success": True, "masters": sorted(masters),
+                    "masters_count": len(masters),
+                    "synced_at": (cache or {}).get("synced_at"),
+                    "company_id": (cache or {}).get("company_id")})
             else:
                 try:
                     masters = get_tally_client().fetch_master_ledgers() or []
@@ -1385,6 +2713,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
     def _do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path.startswith("/api/platform/"):
+            return self._handle_platform("POST")
+        if path.startswith("/api/mobile/"):
+            return self._handle_mobile("POST")
 
         _public = path.startswith("/api/auth/") or path in ("/health",)
         if not _public and not self._current_user():
@@ -1472,10 +2805,70 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 extra_headers=[self._session_cookie_header(token)],
             )
 
+        if path == "/api/auth/email/login":
+            from platform.errors import PlatformError
+            email = str(body.get("email") or "").strip().lower()
+            if not _rate_ok(f"email-login:{self.client_address[0]}:{email}",
+                            limit=10, window=300):
+                return self._send_error(
+                    "Too many sign-in attempts. Wait and retry.", status=429)
+            service, _ = _platform()
+            try:
+                puser = service.verify_user_password(
+                    email, body.get("password") or "")
+            except PlatformError as exc:
+                return self._send_error(exc.message, status=exc.status)
+            workspaces = service.user_workspaces(puser["id"])
+            workspace_id = workspaces[0]["id"] if workspaces else ""
+            user = {
+                "sub": puser["id"], "email": puser["email"],
+                "name": puser.get("display_name") or puser["email"],
+                "picture": "", "provider": "email",
+                "email_verified": bool(puser.get("email_verified")),
+                "workspace_id": workspace_id,
+                "pwd_at": service.credential_updated_at(puser["id"]) or "",
+            }
+            token = _sign_session(user)
+            return self._send_json(
+                {"success": True, "authenticated": True, "user": user,
+                 "account": self._account_summary(user)},
+                extra_headers=[self._session_cookie_header(token)],
+            )
+
+        if path == "/api/auth/change-password":
+            from platform.errors import PlatformError
+            user = self._require_auth()
+            if not user:
+                return
+            if user.get("provider") == "demo":
+                return self._send_error(
+                    "Demo has no password to change.", status=403)
+            puser = _platform_user_for_session(user)
+            if not puser:
+                return self._send_error(
+                    "This account has no workspace yet. Sign up first.",
+                    status=403)
+            service, _ = _platform()
+            try:
+                result = service.change_password(
+                    puser["id"], body.get("current_password"),
+                    body.get("new_password"))
+            except PlatformError as exc:
+                return self._send_error(exc.message, status=exc.status)
+            # Reissue this session with the new credential timestamp;
+            # every other email session is now invalid.
+            refreshed = {**user, "provider": "email",
+                         "pwd_at": service.credential_updated_at(
+                             puser["id"]) or ""}
+            token = _sign_session(refreshed)
+            return self._send_json(
+                {"success": True, **result},
+                extra_headers=[self._session_cookie_header(token)],
+            )
+
         if path == "/api/auth/demo":
-            cid = _get_google_client_id()
-            if cid and os.environ.get("ALLOW_DEMO_AUTH", "").lower() not in ["1", "true", "yes"]:
-                return self._send_error("Demo is not available here. Please sign in.", status=403)
+            if not _demo_auth_allowed(self):
+                return self._send_error("Demo is not available here. Please sign in or sign up.", status=403)
             if not _rate_ok("demo-auth:" + str(self.client_address[0]), limit=20, window=3600):
                 return self._send_error("Too many demo sessions from here — please wait and retry.", status=429)
             visitor = "demo-" + secrets.token_hex(6)
@@ -1538,11 +2931,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             if not chosen:
                 return self._send_error("Company name is required.")
             if not getattr(_REQ, "local_mode", False):
+                _sync_platform_companies(user)
                 acl = _workspace_companies_acl() or []
                 if chosen not in acl:
                     return self._send_error(
-                        "That company is not bound to this workspace. "
-                        "Ask your administrator to bind it first.", status=403)
+                        "That company is not registered to this workspace "
+                        "yet. Register it yourself in Connect Tally "
+                        "(company name exactly as in Tally), then select "
+                        "it again.", status=403)
             _save_ws_settings(selected_company=chosen)
             return self._send_json({"success": True, "data": check_tally_status()})
 
@@ -1850,9 +3246,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 if self._is_demo_user():
                     return self._send_error("Cloud AI is not available in the demo. Sign in to use it.", status=403)
                 import llm_intent as _llm
+                _g, _o = _ai_consent_flags(self._current_user(), body, "ai_entry")
                 return self._send_json(_llm.test_connection(
-                    gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
-                    openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent")))))
+                    gemini_consent=_g, openrouter_consent=_o))
             if path == "/api/ai/cancel":
                 rid = str(body.get("request_id") or "")[:80]
                 with _AI_CANCEL_LOCK:
@@ -1865,6 +3261,12 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                                    if ev is not None else
                                                    "No in-flight AI request with that id."})
             if path == "/api/ai/copilot":
+                # Included in parsing/review: access-gated, no credit
+                # charge. Only posting a voucher charges a credit.
+                _charge_err = _platform_require_access(self._current_user())
+                if _charge_err:
+                    return self._send_error(_charge_err[1], status=_charge_err[0])
+                _g, _o = _ai_consent_flags(self._current_user(), body, "ai_entry")
                 q = phase2_queue()
                 rid = str(body.get("request_id") or "")
                 _ev = _ai_cancel_event(rid)
@@ -1872,22 +3274,30 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     ans = copilot_answer(str(body.get("query") or ""), q, self._ai_workspaces(),
                                          client_filter=str(body.get("client") or ""),
                                          learned=load_ai_state().get("learned", []),
-                                         gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
-                                         openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent"))),
+                                         gemini_consent=_g, openrouter_consent=_o,
                                          cancel_event=_ev)
+                except Exception:
+                    raise
                 finally:
                     _ai_cancel_done(rid, _ev)
                 return self._send_json({"success": True, **ans})
             if path == "/api/ai/entry":
+                # AI drafting is included; charge happens only if/when
+                # the resulting voucher posts to Tally.
+                _charge_err = _platform_require_access(self._current_user())
+                if _charge_err:
+                    return self._send_error(_charge_err[1], status=_charge_err[0])
+                _g, _o = _ai_consent_flags(self._current_user(), body, "ai_entry")
                 rid = str(body.get("request_id") or "")
                 _ev = _ai_cancel_event(rid)
                 try:
                     parsed = parse_nl_entry(str(body.get("text") or ""),
                                             client=str(body.get("client") or ""),
                                             learned=load_ai_state().get("learned", []),
-                                            gemini_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_GEMINI_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("gemini_consent"))),
-                                            openrouter_consent=(_env_flag("TALLYBRIDGE_CLOUD_CONSENT") or _env_flag("TALLYBRIDGE_OPENROUTER_CONSENT")) and (_consent_true(body.get("cloud_consent")) or _consent_true(body.get("openrouter_consent"))),
+                                            gemini_consent=_g, openrouter_consent=_o,
                                             cancel_event=_ev)
+                except Exception:
+                    raise
                 finally:
                     _ai_cancel_done(rid, _ev)
                 prop = add_extract_proposal(parsed, str(body.get("text") or ""),
@@ -2024,20 +3434,43 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             ocr_engine, cloud_consent, self._is_demo_user() or _is_demo_workspace())
         if _eng_err:
             return self._send_error(_eng_err, status=403)
+        if ocr_engine == "cloud":
+            _provider, _host = _cloud_document_target()
+            if not _platform_consent_allows(self._current_user(), _provider,
+                                            _host, "document_parse"):
+                return self._send_error(
+                    "Cloud processing needs workspace consent for the "
+                    "configured provider first, so nothing was sent. Ask "
+                    "your workspace owner to approve it, or switch to Local.",
+                    status=403)
+        # Parsing is included — access-gated, never charged, and never
+        # blocked by an empty balance. 1 credit is charged only when a
+        # voucher posts to Tally.
+        _charge_err = _platform_require_access(self._current_user())
+        if _charge_err:
+            return self._send_error(_charge_err[1], status=_charge_err[0])
         is_mock = _is_mock()
         tally_ledgers: List[str] = []
-        try:
-            # 1. Fetch current Tally master ledgers
-            client = get_tally_client()
-            tally_ledgers = client.fetch_master_ledgers() or []
-        except Exception:
-            tally_ledgers = []
-        if is_mock and not tally_ledgers:
-            tally_ledgers = list(_mock_masters)
+        masters_synced_at = None
+        if not _platform_exempt(self._current_user()):
+            # Hosted: match against connector-synced masters cache.
+            # The server must never probe its own localhost:9000 and
+            # report "0 in Tally" for a customer's real books.
+            cache = _cached_masters(self._current_user())
+            tally_ledgers = list((cache or {}).get("masters") or [])
+            masters_synced_at = (cache or {}).get("synced_at")
+        else:
+            try:
+                client = get_tally_client()
+                tally_ledgers = client.fetch_master_ledgers() or []
+            except Exception:
+                tally_ledgers = []
+            if is_mock and not tally_ledgers:
+                tally_ledgers = list(_mock_masters)
 
         # 2. Extract with AI Parser
         try:
-            parser = UniversalAIParser()
+            parser = _make_parser(ocr_engine)
             raw_vouchers = parser.parse_file(
                 str(file_path),
                 pdf_password=pdf_password,
@@ -2056,10 +3489,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             )
         except Exception as e:
             traceback.print_exc()
-            return self._send_error(f"Document parsing failed: {e}")
+            return self._send_error(
+                "Document parsing failed — no credit was charged "
+                f"(parsing is included). Check the file and retry. ({e})")
 
         if not raw_vouchers:
-            return self._send_error("No financial transactions or vouchers could be extracted from this document.")
+            return self._send_error(
+                "No financial transactions or vouchers could be "
+                "extracted from this document. No credit was charged "
+                "— parsing is included.")
 
         # 3. Match against Tally Masters (resolving 1 primary Tally account for the whole file)
         file_account = UniversalAIParser.resolve_file_account(raw_vouchers, tally_ledgers)
@@ -2163,6 +3601,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "vouchers": matched_vouchers,
             "file_account": file_account,
             "known_masters": sorted(tally_ledgers),
+            "masters_count": len(tally_ledgers),
+            "masters_synced_at": masters_synced_at,
+            "credits_charged": 0,
+            "credit_balance": (_connector_summary(
+                self._current_user()) or {}).get("credit_balance"),
         })
 
     def _handle_validate(self, body: Dict):
@@ -2293,6 +3736,201 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(xlsx_bytes)
 
+    def _handle_push_via_connector(self, body, attempt_vouchers,
+                                   skipped_results, company):
+        """Hosted web post: enqueue one signed job per voucher to the
+        paired connector. UI polls queued -> completed/failed.
+        Credits: 1 per newly queued voucher (hold), auto-refunded
+        by the platform if the job dead-letters — charge only on
+        success, net. Already-completed/queued vouchers never
+        re-charge or duplicate-post."""
+        from platform.errors import PlatformError
+        user = self._current_user()
+        puser, workspace = _resolve_platform_workspace(user)
+        if not workspace:
+            return self._send_error(
+                "This account has no workspace yet, so nothing was "
+                "queued. Sign up with this email to create one — "
+                "starter credits are added instantly.", status=403)
+        service, _ = _platform()
+        registered = [c["company_id"]
+                      for c in workspace.get("companies", [])]
+        if not registered:
+            return self._send_error(
+                "No company is registered to this workspace yet, so "
+                "nothing was queued and no credits were charged. "
+                "Register your Tally company yourself in Connect "
+                "Tally, pair the connector, then post again.",
+                status=403)
+        if company not in registered:
+            company = (_selected_company()
+                       if _selected_company() in registered
+                       else registered[0])
+        _sync_platform_companies(user, select=company)
+        agents = [a for a in service.list_agents(workspace["id"])
+                  if a.get("status") == "active"
+                  and company in (a.get("allowed_companies") or [])]
+        if not agents:
+            return self._send_error(
+                f"No connector is paired for {company} yet, so "
+                "nothing was queued and no credits were charged. "
+                "Open Connect Tally, download the connector on the "
+                "Tally PC and pair it, then post again.", status=409)
+        target = next((a for a in agents if a.get("online")), agents[0])
+        push_as_optional = _strict_bool(body.get("is_optional", True),
+                                        default=True)
+        # Default OFF: auto-creating a near-duplicate of an existing
+        # ledger pollutes real books. Only an explicit opt-in creates.
+        auto_create = _strict_bool(body.get("auto_create_masters", False),
+                                   default=False)
+        existing = service.list_jobs(workspace["id"], limit=500)
+        by_fp = {}
+        for job in existing:
+            fp = (job.get("payload") or {}).get("_fingerprint")
+            if fp:
+                by_fp.setdefault(fp, []).append(job)
+        # Balance pre-check for genuinely new jobs: all-or-nothing
+        # queueing, never a partial charge-then-fail batch.
+        plan = []
+        new_count = 0
+        for pos, v in attempt_vouchers:
+            fp = voucher_fingerprint(v, company)
+            prior = by_fp.get(fp, [])
+            done = next((j for j in prior
+                         if j["status"] == "completed"), None)
+            live = next((j for j in prior
+                         if j["status"] in ("queued", "claimed")), None)
+            failed = [j for j in prior if j["status"] in
+                      ("failed", "cancelled", "expired")]
+            plan.append((pos, v, fp, done, live, failed))
+            if not done and not live:
+                new_count += 1
+        balance = service.credit_balance(workspace["id"])
+        if new_count > balance:
+            word = "credit" if new_count == 1 else "credits"
+            return self._send_error(
+                f"Posting {new_count} voucher(s) needs {new_count} "
+                f"{word}; balance is {balance}. Nothing was queued "
+                "and no credits were charged. Parsing and review are "
+                "included — add credits to post. Payments are not "
+                "live yet; ask your administrator to grant credits.",
+                status=402)
+        results = []
+        jobs_out = []
+        queued_count = success_count = failure_count = 0
+        for pos, v, fp, done, live, failed in plan:
+            base = {
+                "index": pos + 1,
+                "client_index": v.get("_client_index", pos),
+                "reference": v.get("reference") or f"TXN-{pos + 1:04d}",
+                "voucher_type": v.get("voucher_type", "Journal"),
+                "party_ledger": (v.get("matched_party_ledger")
+                                 or v.get("party_ledger", "")),
+                "date": normalize_date(v.get("date", "")),
+                "amount": voucher_amount(v),
+                "is_optional": push_as_optional,
+                "company": company,
+            }
+            if done:
+                success_count += 1
+                try:
+                    record_completed([fp],
+                                     path=company_registry_path(company))
+                except Exception:
+                    pass
+                results.append({**base, "status": "SUCCESS",
+                                "job_id": done["id"],
+                                "job_status": "completed",
+                                "message": "Already posted via connector.",
+                                "posted_at": done.get("completed_at") or ""})
+                jobs_out.append({"job_id": done["id"],
+                                 "client_index": base["client_index"],
+                                 "status": "completed"})
+                continue
+            if live:
+                queued_count += 1
+                results.append({**base, "status": "QUEUED",
+                                "job_id": live["id"],
+                                "job_status": live["status"],
+                                "message": "Already queued for the "
+                                           "connector — waiting for it "
+                                           "to post to Tally."})
+                jobs_out.append({"job_id": live["id"],
+                                 "client_index": base["client_index"],
+                                 "status": live["status"]})
+                continue
+            entries = [{
+                "ledger": (e.get("ledger") or "").strip(),
+                "amount": float(e.get("amount", 0.0)),
+                "parent_group": e.get("parent_group") or "",
+            } for e in (v.get("entries") or [])
+                if (e.get("ledger") or "").strip()]
+            payload = {
+                "voucher": {
+                    "date": normalize_date(v.get("date", "")),
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": base["party_ledger"],
+                    "narration": v.get("narration", ""),
+                    "reference": base["reference"],
+                    "entries": entries,
+                },
+                "is_optional": push_as_optional,
+                "auto_create_masters": auto_create,
+                "_fingerprint": fp,
+                "_client_index": base["client_index"],
+            }
+            key = f"push:{fp}" + (f":retry{len(failed)}" if failed else "")
+            try:
+                job = service.enqueue_job(
+                    workspace["id"], company, "tally.post_voucher",
+                    payload, idempotency_key=key[:200],
+                    target_agent_id=target["id"], user_id=puser["id"])
+            except PlatformError as exc:
+                failure_count += 1
+                results.append({**base, "status": "FAILED",
+                                "message": exc.message,
+                                "error_source": "USER",
+                                "error_hint": "Nothing was charged for "
+                                              "this voucher."})
+                continue
+            queued_count += 1
+            results.append({**base, "status": "QUEUED",
+                            "job_id": job["id"],
+                            "job_status": job["status"],
+                            "message": (
+                                "Queued for your connector"
+                                + (" — it is online and will post to "
+                                   "Tally shortly." if target.get("online")
+                                   else " — it is offline right now and "
+                                        "will post when it reconnects."))})
+            jobs_out.append({"job_id": job["id"],
+                             "client_index": base["client_index"],
+                             "status": job["status"]})
+        all_results = sorted(results + skipped_results,
+                             key=lambda r: r["index"])
+        return self._send_json({
+            "success": failure_count == 0 and not skipped_results,
+            "queued": queued_count > 0,
+            "total": len(all_results),
+            "success_count": success_count,
+            "queued_count": queued_count,
+            "failure_count": failure_count,
+            "skipped_count": len(skipped_results),
+            "is_optional": push_as_optional,
+            "company": company,
+            "workspace_id": workspace["id"],
+            "connector": {"paired": True,
+                          "online": bool(target.get("online")),
+                          "agent_name": target.get("name") or
+                          "Tally connector"},
+            "credits_charged": new_count - failure_count,
+            "credit_balance": service.credit_balance(workspace["id"]),
+            "new_masters_created": 0, "registered_masters": [],
+            "orphan_masters": [], "record_warnings": [],
+            "jobs": jobs_out,
+            "results": all_results,
+        })
+
     def _handle_push_to_tally(self, body: Dict):
         # Serialise pushes per COMPANY across workspaces and processes:
         # two workspaces bound to the same Tally company must not
@@ -2300,7 +3938,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         company_key = f"__demo__:{current_workspace_id()}" if _is_demo_workspace() else (
             (body.get("company_name") or "").strip()
             if (body.get("company_name") or "").strip() not in
-            ("", "No Company Open", "Demo company", "Primary Company")
+            ("", "No Company Open", "Demo company", "Primary Company", "Not Connected")
             else (_selected_company() or "__unbound__"))
         reg_path = company_registry_path(company_key)
         with _PUSH_LOCKS_GUARD:
@@ -2312,7 +3950,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         _req_company = (body.get("company_name") or "").strip()
         _bound_company = _selected_company()
         if (current_workspace_id() != DEMO_WORKSPACE_ID and _req_company
-                and _req_company not in ("No Company Open", "Demo company", "Primary Company")
+                and _req_company not in ("No Company Open", "Demo company", "Primary Company", "Not Connected")
                 and _bound_company and _req_company != _bound_company):
             return self._send_error(
                 "This workspace is set to a different company. Select that company first, then retry.",
@@ -2353,17 +3991,27 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         _company = (body.get('company_name') or '').strip()
         if _is_demo_workspace():
             _company = f"__demo__:{current_workspace_id()}"
-        elif _company in ("", "No Company Open", "Demo company", "Primary Company"):
+        elif not getattr(_REQ, "local_mode", False):
+            # Hosted: company must be one registered self-serve to
+            # this workspace. A stale UI label ("Not Connected")
+            # never becomes the fingerprint/registry company.
+            bound = _sync_platform_companies(self._current_user())
+            if _company not in bound:
+                _company = (_selected_company()
+                            if _selected_company() in bound
+                            else (bound[0] if bound else ""))
+        elif _company in ("", "No Company Open", "Demo company", "Primary Company", "Not Connected"):
             _company = _selected_company() or ""
         _reg_path = _reg_path or company_registry_path(_company)
         try:
-            _known_fps = (set(load_completed_registry(_reg_path))
-                          | set(load_completed_registry())
+            _server_fps = (set(load_completed_registry(_reg_path))
+                           | set(load_completed_registry()))
+            _known_fps = (_server_fps
                           | set(body.get('completed_fingerprints') or []))
         except RegistryCorrupt:
             return self._send_error(
                 "Duplicate protection data is damaged, so nothing was posted. "
-                "Ask your administrator to restore it before retrying.", status=500)
+                "Contact support to restore it before retrying.", status=500)
         _seen_batch_fps = set()
         for pos, v in enumerate(vouchers):
             reasons = eligibility_reasons(v, bulk=bulk_selected, completed_fingerprints=_known_fps, company=_company)
@@ -2372,7 +4020,26 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 reasons = ["Identical to another selected voucher in this batch — post one, or override if both are genuine"]
             if not reasons:
                 _seen_batch_fps.add(_fp)
-            if reasons:
+            if (reasons and _fp in _server_fps
+                    and v.get("_duplicateOverrideFp") != _fp
+                    and all("already posted" in r for r in reasons)):
+                # Server registry proves this exact voucher already
+                # posted: report Completed, never re-post or re-charge.
+                # (Client-supplied fingerprints alone only skip.)
+                skipped_results.append({
+                    "index": pos + 1,
+                    "client_index": v.get("_client_index", pos),
+                    "reference": v.get("reference") or f"TXN-{pos + 1:04d}",
+                    "voucher_type": v.get("voucher_type", "Journal"),
+                    "party_ledger": v.get("matched_party_ledger") or v.get("party_ledger", ""),
+                    "date": v.get("date", ""),
+                    "amount": voucher_amount(v),
+                    "status": "SUCCESS",
+                    "already_posted": True,
+                    "message": "Already posted to Tally — not posted or charged again.",
+                    "is_optional": _strict_bool(body.get("is_optional", True), default=True),
+                })
+            elif reasons:
                 skipped_results.append({
                     "index": pos + 1,
                     "client_index": v.get("_client_index", pos),
@@ -2390,22 +4057,37 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             else:
                 attempt_vouchers.append((pos, v))
         if not attempt_vouchers:
+            _already = sum(1 for r in skipped_results
+                           if r.get("status") == "SUCCESS")
             return self._send_json({
-                "success": False, "total": len(vouchers), "success_count": 0,
-                "failure_count": 0, "skipped_count": len(skipped_results),
+                "success": bool(_already), "total": len(vouchers),
+                "success_count": _already,
+                "failure_count": 0,
+                "skipped_count": len(skipped_results) - _already,
                 "is_optional": _strict_bool(body.get("is_optional", True), default=True),
                 "new_masters_created": 0, "registered_masters": [],
                 "results": skipped_results,
-                "error": "None of the selected vouchers can post yet — see the reason on each card.",
+                **({} if _already else {
+                    "error": "None of the selected vouchers can post yet — see the reason on each card."}),
             })
+        # Hosted: Tally is on the customer's PC — enqueue signed
+        # jobs to the paired connector (queued -> completed in UI).
+        if (not _is_demo_workspace()
+                and not getattr(_REQ, "local_mode", False)):
+            return self._handle_push_via_connector(
+                body, attempt_vouchers, skipped_results, _company)
         vouchers = [v for _, v in attempt_vouchers]
         _attempt_positions = [pos for pos, _ in attempt_vouchers]
+        _push_digest = hashlib.sha256("|".join(
+            sorted(voucher_fingerprint(v, _company) for v in vouchers)
+        ).encode()).hexdigest()[:40]
+        _push_charge_key = f"push:{_push_digest}"
 
         push_as_optional = _strict_bool(body.get("is_optional", True), default=True)
-        auto_create = _strict_bool(body.get("auto_create_masters", True), default=True)
+        auto_create = _strict_bool(body.get("auto_create_masters", False), default=False)
         edu_mode = _strict_bool(body.get("edu_mode", False))
         company_name = (body.get("company_name") or "").strip()
-        if company_name in ("", "No Company Open", "Demo company", "Primary Company"):
+        if company_name in ("", "No Company Open", "Demo company", "Primary Company", "Not Connected"):
             company_name = None
         _bound_company = _selected_company()
         if _is_demo_workspace():
@@ -2419,8 +4101,10 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not _is_demo_workspace() and not getattr(_REQ, "local_mode", False):
             if not company_name or company_name not in (_workspace_companies_acl() or []):
                 return self._send_error(
-                    "No company is bound to this workspace yet, so nothing was posted. "
-                    "Ask your administrator to bind your company first.", status=403)
+                    "No company is registered to this workspace yet, so "
+                    "nothing was posted and no credits were charged. "
+                    "Register it yourself in Connect Tally, then retry.",
+                    status=403)
 
         client = get_tally_client(company=company_name)
 
@@ -2456,6 +4140,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
         company_year = company_info.get("year")
         books_from = (company_info.get("books_from") or "").strip()
+        # Charge only once every pre-check has passed; per-voucher
+        # failures below auto-refund (charge only on success, net).
+        _charge_err = _platform_charge(
+            self._current_user(), "push", len(vouchers),
+            _push_charge_key,
+            company_id=(_company if _company and not _is_demo_workspace()
+                        else None))
+        if _charge_err:
+            return self._send_error(_charge_err[1], status=_charge_err[0])
 
         # Push vouchers one by one: validate first, only create missing ledgers just-in-time,
         # and roll back any newly created ledger that is not used by any succeeded voucher.
@@ -2701,7 +4394,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                   json.dumps(_all_orphans, indent=2))
         except Exception:
             pass
+        _refunded = 0
+        if failure_count:
+            refund = _platform_refund(
+                self._current_user(), _push_charge_key, failure_count,
+                "voucher(s) did not post to Tally")
+            _refunded = (refund or {}).get("refunded", 0)
         return self._send_json({
+            "credits_refunded": _refunded,
             "success": (failure_count == 0 and not skipped_results
                         and not _record_warnings and not _all_orphans),
             "total": len(all_results),
@@ -2749,17 +4449,35 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             self._is_demo_user() or _is_demo_workspace())
         if _eng_err:
             return self._send_error(_eng_err, status=403)
+        if ocr_engine == "cloud":
+            _provider, _host = _cloud_document_target()
+            if not _platform_consent_allows(self._current_user(), _provider,
+                                            _host, "document_parse"):
+                return self._send_error(
+                    "Cloud processing needs workspace consent for the "
+                    "configured provider first, so nothing was sent. Ask "
+                    "your workspace owner to approve it, or switch to Local.",
+                    status=403)
+        _charge_err = _platform_require_access(self._current_user())
+        if _charge_err:
+            return self._send_error(_charge_err[1], status=_charge_err[0])
 
         is_mock = _is_mock()
         tally_ledgers: List[str] = []
-        try:
-            tally_ledgers = get_tally_client().fetch_master_ledgers() or []
-        except Exception:
-            tally_ledgers = []
-        if is_mock and not tally_ledgers:
-            tally_ledgers = list(_mock_masters)
+        masters_synced_at = None
+        if not _platform_exempt(self._current_user()):
+            cache = _cached_masters(self._current_user())
+            tally_ledgers = list((cache or {}).get("masters") or [])
+            masters_synced_at = (cache or {}).get("synced_at")
+        else:
+            try:
+                tally_ledgers = get_tally_client().fetch_master_ledgers() or []
+            except Exception:
+                tally_ledgers = []
+            if is_mock and not tally_ledgers:
+                tally_ledgers = list(_mock_masters)
 
-        parser = UniversalAIParser()
+        parser = _make_parser(ocr_engine)
         combined_vouchers: List[Dict[str, Any]] = []
         file_summaries: List[Dict[str, Any]] = []
         locked_files: List[Dict[str, str]] = []
@@ -2815,7 +4533,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     },
                     status=400,
                 )
-            return self._send_error("No vouchers could be extracted from the uploaded batch.")
+            return self._send_error(
+                "No vouchers could be extracted from the uploaded "
+                "batch. No credits were charged — parsing is included.")
 
         combined_vouchers, rules_applied_count = apply_rules_to_vouchers(combined_vouchers)
         compliance_audit = audit_vouchers_compliance(combined_vouchers)
@@ -2874,6 +4594,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "vouchers": combined_vouchers,
             "file_account": first_account,
             "known_masters": sorted(tally_ledgers),
+            "masters_count": len(tally_ledgers),
+            "masters_synced_at": masters_synced_at,
+            "credits_charged": 0,
         })
 
     def _handle_gst_audit(self, body: Dict):

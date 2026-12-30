@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TallyBridge AI mobile — screen preview (static mock)</title>
+<style>
+:root{--navy:#0B1F3A;--teal:#0E9F8A;--amber:#F2A93B;--bg:#E9EEF6;--ink:#14233B;--muted:#63738C;--line:#DFE7F2}
+*{box-sizing:border-box;font-family:-apple-system,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);padding:32px}
+h1{margin:0 0 6px}.note{color:var(--muted);margin:0 0 26px;max-width:760px;line-height:1.5}
+.phones{display:flex;gap:26px;flex-wrap:wrap}
+.phone{width:320px;height:640px;background:#F4F7FB;border-radius:38px;border:10px solid #101828;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 40px rgba(11,31,58,.25)}
+.cap{width:320px;text-align:center;color:var(--muted);font-weight:700;margin-top:10px}
+.screen{flex:1;padding:20px;overflow:hidden}
+.demo{background:var(--amber);color:var(--navy);font-size:11px;font-weight:800;padding:8px 14px;display:flex;justify-content:space-between}
+.tabs{display:flex;border-top:1px solid var(--line);background:#fff;padding:8px 0 12px}
+.tabs div{flex:1;text-align:center;font-size:10px;font-weight:700;color:var(--muted)}
+.tabs .on{color:#07806E}.tabs b{display:block;font-size:17px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+.btn{background:var(--teal);color:#fff;border-radius:14px;padding:13px;text-align:center;font-weight:800}
+.btn.amber{background:var(--amber);color:var(--navy)}.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--line)}
+.btn.danger{background:#C0392B}
+.input{border:1.5px solid var(--line);border-radius:14px;padding:12px;color:var(--muted);margin:6px 0 14px;background:#fff}
+label{font-size:12px;font-weight:800}
+.chip{display:inline-block;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:800;background:#EAF1FB;color:var(--navy)}
+.chip.ok{background:#E5F6F2;color:#07806E}.chip.warn{background:#FFF3DE;color:#9A6206}
+.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.hero{background:var(--navy);color:#fff;border-radius:22px;padding:20px;margin-bottom:14px}
+.bar{height:8px;background:#24395E;border-radius:99px;margin-top:14px}.bar i{display:block;height:8px;width:23%;background:var(--amber);border-radius:99px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dot{width:12px;height:12px;border-radius:99px;background:var(--teal);display:inline-block}
+</style></head><body>
+<h1>TallyBridge AI — mobile screens</h1>
+<p class="note">Static HTML mock for visual review only — not the app, and not a screenshot of a running build.
+The real app is the Expo/React Native code in <code>../src</code>; run it with <code>npx expo start</code> after <code>npm install</code> (see README).</p>
+<div class="phones">
+
+<div><div class="phone"><div class="screen" style="background:var(--navy);color:#fff;padding-top:44px">
+<div style="width:56px;height:56px;border-radius:16px;background:var(--teal);display:grid;place-items:center;font-size:28px;font-weight:900">⇌</div>
+<h2 style="font-size:30px;margin:16px 0 6px">TallyBridge AI</h2>
+<p style="color:#B9CBE4;line-height:1.55">Any accounting entry → a review-ready Tally voucher. You approve before anything posts.</p>
+<div class="card" style="color:var(--ink);margin-top:20px"><b>Sign in</b>
+<p class="muted">Server: https://api.bridgeai.example</p>
+<label>Email</label><div class="input">you@firm.com</div>
+<label>Password</label><div class="input">••••••••</div>
+<div class="btn">Sign in</div><div style="height:10px"></div>
+<div class="btn amber">Explore the demo — no sign-in</div>
+<p class="muted" style="text-align:center">Demo: sample data only. Nothing uploads, posts, or costs credits.</p></div>
+</div></div><div class="cap">Login + restricted demo</div></div>
+
+<div><div class="phone"><div class="demo"><span>DEMO MODE — sample data only</span><u>Exit demo</u></div>
+<div class="screen"><h2 style="margin:4px 0">Namaste, Demo user</h2>
+<p class="muted">Demo workspace · Sample Company <b style="color:#07806E">Switch ▾</b></p>
+<div class="hero"><div class="row"><span style="color:#B9CBE4;font-weight:700;font-size:13px">Demo credits (fictional)</span><span class="chip warn">Demo</span></div>
+<div style="font-size:44px;font-weight:900;margin-top:6px">120</div>
+<div style="color:#B9CBE4;font-size:13px">35 used this month · Payments not live yet</div><div class="bar"><i></i></div></div>
+<div style="display:flex;gap:12px"><div class="card" style="flex:1"><b style="color:var(--teal);font-size:22px">＋</b><br><b>Add entry</b><p class="muted">Photo, PDF, Excel or CSV</p></div>
+<div class="card" style="flex:1"><b style="color:var(--teal);font-size:22px">✓</b><br><b>Review (2)</b><p class="muted">Approve before posting</p></div></div>
+<div class="card"><div class="row"><b>Tally connector</b><span class="chip ok">1 online</span></div>
+<p class="muted">Approved vouchers can reach Tally through your paired computer.</p><div class="btn ghost">View connectors</div></div>
+</div><div class="tabs"><div class="on"><b>⌂</b>Home</div><div><b>＋</b>Add</div><div><b>✓</b>Review</div><div><b>☰</b>Queue</div><div><b>⇌</b>Tally</div><div><b>⚙</b>Settings</div></div>
+</div><div class="cap">Home — credits</div></div>
+
+<div><div class="phone"><div class="demo"><span>DEMO MODE — sample data only</span><u>Exit demo</u></div>
+<div class="screen"><h2 style="margin:4px 0">Review &amp; approve</h2>
+<p class="muted">Nothing posts to Tally until you approve it here.</p>
+<div class="card"><div class="row"><b>Sharma Traders (sample)</b><b>₹12,480.00</b></div>
+<p class="muted">Purchase · 2026-12-28 · Photo (sample)<br>Sample invoice — office supplies</p>
+<span class="chip warn">pending</span> <span class="chip ok">Balanced ✓</span> <span class="chip">96% match</span>
+<div style="height:12px"></div><div class="btn ghost">Show ledger entries</div>
+<div style="display:flex;gap:10px;margin-top:12px"><div class="btn danger" style="flex:1">Reject</div><div class="btn" style="flex:1.4">Approve (demo)</div></div></div>
+<div class="card"><div class="row"><b>City Power Ltd (sample)</b><b>₹6,320.00</b></div>
+<p class="muted">Payment · 2026-12-27 · PDF (sample)</p>
+<span class="chip warn">pending</span> <span class="chip ok">Balanced ✓</span></div>
+</div><div class="tabs"><div><b>⌂</b>Home</div><div><b>＋</b>Add</div><div class="on"><b>✓</b>Review</div><div><b>☰</b>Queue</div><div><b>⇌</b>Tally</div><div><b>⚙</b>Settings</div></div>
+</div><div class="cap">Review — approve / reject</div></div>
+
+<div><div class="phone"><div class="demo"><span>DEMO MODE — sample data only</span><u>Exit demo</u></div>
+<div class="screen"><h2 style="margin:4px 0">Tally connectors</h2>
+<p class="muted">A connector runs on the computer where TallyPrime is open.</p>
+<div class="card"><div class="row"><span><span class="dot"></span> <b>Office PC (sample)</b></span><span class="chip ok">online</span></div>
+<p class="muted">Sample Company Pvt Ltd<br>Last seen: just now · Sample connector — not a real Tally connection</p></div>
+<div class="card"><b>Pair a connector</b>
+<p class="muted">Demo restriction: only the sample code 000000 works.</p>
+<label>Pairing code</label><div class="input">000000</div>
+<div class="btn">Pair connector</div></div>
+<div class="card"><b>Settings</b><p class="muted">Server URL (https enforced), test connection, workspace, sign out.</p></div>
+</div><div class="tabs"><div><b>⌂</b>Home</div><div><b>＋</b>Add</div><div><b>✓</b>Review</div><div><b>☰</b>Queue</div><div class="on"><b>⇌</b>Tally</div><div><b>⚙</b>Settings</div></div>
+</div><div class="cap">Connectors + pairing</div></div>
+
+</div></body></html>

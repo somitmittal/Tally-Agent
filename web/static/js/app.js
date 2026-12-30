@@ -16,8 +16,103 @@
       .replace(/'/g, '&#39;');
   }
 
+  // Dates are DD/MM/YYYY everywhere user-visible (Indian convention),
+  // regardless of browser locale. Internal values stay YYYYMMDD/ISO.
+  function fmtDDMMYYYY(value) {
+    if (!value) return '—';
+    const str = String(value).trim();
+    let m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    m = str.match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    m = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (m) return str;
+    const d = new Date(str);
+    if (!Number.isNaN(d.getTime())) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      return `${dd}/${mm}/${d.getFullYear()}`;
+    }
+    return str;
+  }
+  function fmtDDMMYYYYTime(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return fmtDDMMYYYY(value);
+    // Always IST (Asia/Kolkata), whatever the browser timezone is —
+    // ledger/queue/pairing times shown in UTC misled users (R3).
+    try {
+      const parts = {};
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit',
+        year: 'numeric', hour: '2-digit', minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(d).forEach(p => { parts[p.type] = p.value; });
+      return `${parts.day}/${parts.month}/${parts.year} ` +
+        `${parts.hour}:${parts.minute} IST`;
+    } catch (err) {
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      return `${dd}/${mm}/${d.getFullYear()} ${hh}:${mi}`;
+    }
+  }
+  function creditWord(n) { return Number(n) === 1 ? 'credit' : 'credits'; }
+  function voucherWord(n) { return Number(n) === 1 ? 'voucher' : 'vouchers'; }
+  function ledgerWord(n) { return Number(n) === 1 ? 'ledger' : 'ledgers'; }
+  // Defence in depth for old ledger rows: never show gateway URLs,
+  // IPs, ports or XML-server jargon in a refund memo.
+  function userSafeMemo(memo) {
+    const text = String(memo || '');
+    if (/cannot connect|not reachable|connection refused/i.test(text)) {
+      return 'TallyPrime was not reachable on the connector PC — ' +
+        'nothing was posted.';
+    }
+    return text
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '')
+      .replace(/\blocalhost(?::\d+)?\b/gi, '')
+      .replace(/\bXML Server\b/gi, 'Tally')
+      .replace(/\bport \d+\b/gi, '')
+      .replace(/\s{2,}/g, ' ').trim();
+  }
+  function supportNote(support) {
+    if (!support) return 'No support channel published yet (pre-launch placeholder): there is no human support email/phone today, payments are not live, and credit grants come only from your workspace administrator.';
+    return support.published
+      ? 'Support: ' + support.email + '. ' + (support.note || '')
+      : support.label + '. ' + (support.note || '');
+  }
+  let accountPanelTimer = null;
+  function deviceId() {
+    try {
+      let id = window.localStorage.getItem('tb_device_id');
+      if (!id) {
+        id = 'dev_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        window.localStorage.setItem('tb_device_id', id);
+      }
+      return id;
+    } catch (err) { return ''; }
+  }
+  function parseDDMMYYYY(str) {
+    const m = String(str || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) return null;
+    const dd = m[1].padStart(2, '0'); const mm = m[2].padStart(2, '0');
+    if (Number(dd) < 1 || Number(dd) > 31 || Number(mm) < 1 || Number(mm) > 12) return null;
+    return `${m[3]}${mm}${dd}`;
+  }
+  function userSafeMailNote(verification) {
+    if (!verification) return '';
+    return verification.email_sent
+      ? ' Verification email sent — check your inbox.'
+      : ' No verification email was sent just now; you can still sign in and resend it later from Account security.';
+  }
+
   // Global State
   const state = {
+    localMode: false,
+    connector: null,
+    creditBalance: null,
     currentStep: 1,
     tallyOnline: false,
     isMock: true,
@@ -39,6 +134,7 @@
     fileAccount: null,
     authenticated: false,
     user: null,
+    account: null,
     googleClientId: '',
     demoAllowed: false,
     userHistory: [],
@@ -180,6 +276,82 @@
   // ==========================================================================
   // INITIALIZATION & TALLY STATUS
   // ==========================================================================
+  function renderCreditsPill() {
+    const pill = document.getElementById('creditsPill');
+    if (!pill) return;
+    const show = state.authenticated && state.account
+      && state.account.registered && !state.isDemo;
+    pill.classList.toggle('hidden', !show);
+    if (show) {
+      const bal = state.account.credit_balance;
+      state.creditBalance = bal;
+      pill.textContent = `Credits: ${bal}`;
+      pill.title = `${bal} ${creditWord(bal)} · parsing and review included · 1 credit per voucher posted to Tally`;
+    }
+    const preview = document.getElementById('uploadCostPreview');
+    if (preview) {
+      preview.textContent = show
+        ? `Parsing is included — no credit is charged for this upload. Balance ${state.account.credit_balance} ${creditWord(state.account.credit_balance)}; posting costs 1 credit per voucher.`
+        : (state.isDemo ? 'Demo — no credits are charged.' : '');
+    }
+    const fr = document.getElementById('firstRunCredits');
+    if (fr && show) fr.textContent = `Balance: ${state.account.credit_balance} ${creditWord(state.account.credit_balance)} · parsing and review included · 1 credit per voucher posted to Tally.`;
+    const zero = document.getElementById('zeroCreditsBanner');
+    if (zero) {
+      const isZero = show && Number(state.account.credit_balance) <= 0;
+      zero.classList.toggle('hidden', !isZero);
+      if (isZero) {
+        const zt = document.getElementById('zeroCreditsText');
+        if (zt) zt.textContent = 'You can keep uploading, parsing and reviewing vouchers for free. Posting to Tally needs credits (1 per voucher). Payments are not live yet, so ask your administrator to grant credits. ' + supportNote(state.account.support);
+      }
+    }
+  }
+
+  function applyLocalityCopy() {
+    const local = Boolean(state.localMode);
+    const hl = document.getElementById('localityHighlight');
+    if (hl) hl.textContent = local
+      ? 'Works offline on this computer — client files stay local'
+      : 'Hosted workspace — documents you upload are processed in your workspace; Tally stays on your PC via the paired connector';
+    const wedge = document.getElementById('localityWedge');
+    if (wedge) wedge.textContent = local
+      ? 'Local-first: client files stay on your machine unless you explicitly choose Cloud.'
+      : 'Hosted: documents you upload go to your workspace for processing with the Local engine — no cloud AI unless you explicitly consent — and posting reaches Tally only through the paired connector on your PC.';
+    const badge = document.getElementById('engineLocalBadge');
+    if (badge) badge.textContent = local ? 'OFFLINE' : 'NO CLOUD AI';
+    const btn = document.getElementById('engineBtnLocal');
+    if (btn) btn.title = local
+      ? 'Processed on this computer — nothing sent out'
+      : 'Local engine in your workspace — no cloud AI provider';
+    const steps = document.getElementById('tallyWizardSteps');
+    if (steps && local) steps.innerHTML =
+      '<li><strong>Open TallyPrime</strong> on this computer and open your company.</li>' +
+      '<li>In Tally, press <strong>F1 (Help) &rarr; Settings &rarr; Connectivity</strong>.</li>' +
+      '<li>Set <strong>&ldquo;TallyPrime acts as&rdquo;</strong> to <strong>Server</strong>. Accept and restart Tally if asked.</li>' +
+      '<li>Come back here and check the connection.</li>';
+  }
+
+  function renderFirstRunCta() {
+    const box = document.getElementById('firstRunCta');
+    if (!box) return;
+    const acct = state.account;
+    const show = state.authenticated && !state.isDemo && acct
+      && acct.registered
+      && (!((acct.companies || []).length)
+          || !(acct.connector && acct.connector.paired));
+    box.classList.toggle('hidden', !show);
+    const homeEmpty = document.getElementById('homeEmpty');
+    if (homeEmpty && show) homeEmpty.classList.add('hidden');
+    if (!show) return;
+    const text = document.getElementById('firstRunText');
+    if (text) {
+      text.textContent = (acct.companies || []).length
+        ? `Company registered: ${acct.companies.join(', ')}. Next: pair the connector on the Tally PC, then upload your first document. Posting queues to your connector and lands as optional vouchers you approve in Tally.`
+        : '1. Connect Tally: register your company and pair the connector on the Tally PC.  2. Upload your first document (bank statement, invoice, journal — any entry) and review the draft vouchers. Posting queues to your connector and lands as optional vouchers you approve in Tally.';
+    }
+    renderCreditsPill();
+  }
+
   async function init() {
     initTheme();
     hideParsingOverlay();
@@ -213,6 +385,48 @@
     }
     const demoBtn = document.getElementById('btnDemoEntry');
     if (demoBtn) demoBtn.addEventListener('click', enterDemo);
+    const signupForm = document.getElementById('signupForm');
+    if (signupForm) signupForm.addEventListener('submit', submitSignup);
+    const signinForm = document.getElementById('signinForm');
+    if (signinForm) signinForm.addEventListener('submit', submitEmailSignIn);
+    const resetForm = document.getElementById('resetForm');
+    if (resetForm) resetForm.addEventListener('submit', submitResetPassword);
+    const forgotBtn = document.getElementById('btnForgot');
+    if (forgotBtn) forgotBtn.addEventListener('click', () => requestAuthMail('reset'));
+    const resendBtn = document.getElementById('btnResendVerify');
+    if (resendBtn) resendBtn.addEventListener('click', () => requestAuthMail('verify'));
+    document.querySelectorAll('[data-checkout]').forEach(btn => {
+      btn.addEventListener('click', () =>
+        checkout(btn.getAttribute('data-checkout'),
+                 document.getElementById('checkoutStatus')));
+    });
+    const menuCredits = document.getElementById('btnMenuCredits');
+    if (menuCredits) menuCredits.addEventListener('click', () => openAccountPanel('credits'));
+    const menuConnector = document.getElementById('btnMenuConnector');
+    if (menuConnector) menuConnector.addEventListener('click', () => openAccountPanel('connector'));
+    const menuSecurity = document.getElementById('btnMenuSecurity');
+    if (menuSecurity) menuSecurity.addEventListener('click', () => openAccountPanel('security'));
+    const creditsPill = document.getElementById('creditsPill');
+    if (creditsPill) creditsPill.addEventListener('click', () => openAccountPanel('credits'));
+    const frConnect = document.getElementById('btnFirstRunConnect');
+    if (frConnect) frConnect.addEventListener('click', () => openAccountPanel('connector'));
+    const frUpload = document.getElementById('btnFirstRunUpload');
+    if (frUpload) frUpload.addEventListener('click', () => switchSuiteTab('bridge'));
+    const zeroBtn = document.getElementById('btnZeroCredits');
+    if (zeroBtn) zeroBtn.addEventListener('click', () => openAccountPanel('credits'));
+    const wizConnect = document.getElementById('btnTallyWizardConnect');
+    if (wizConnect) wizConnect.addEventListener('click', () => {
+      document.getElementById('tallyWizard')?.classList.add('hidden');
+      document.getElementById('tallyWizardScrim')?.classList.add('hidden');
+      openAccountPanel('connector');
+    });
+    const accountClose = document.getElementById('btnAccountClose');
+    if (accountClose) accountClose.addEventListener('click', closeAccountPanel);
+    const accountBackdrop = document.getElementById('accountBackdrop');
+    if (accountBackdrop) accountBackdrop.addEventListener('click', (e) => {
+      if (e.target === accountBackdrop) closeAccountPanel();
+    });
+    handleAuthTokens();
     initTallyWizard();
     initGlobalClientSwitch();
     initDeskClientSync();
@@ -261,16 +475,575 @@
     }
   }
 
+  async function submitSignup(e) {
+    e.preventDefault();
+    const status = document.getElementById('signupStatus');
+    const btn = document.getElementById('btnSignup');
+    const payload = {
+      workspace_name: document.getElementById('signupWorkspace').value.trim(),
+      display_name: document.getElementById('signupName').value.trim(),
+      email: document.getElementById('signupEmail').value.trim(),
+      password: document.getElementById('signupPassword').value,
+      website: document.getElementById('signupWebsite').value,
+      device_id: deviceId(),
+    };
+    if (!payload.workspace_name || !payload.email || payload.password.length < 10) {
+      status.textContent = 'Enter your firm name, a valid email and a password of 10+ characters.';
+      return;
+    }
+    btn.disabled = true; status.textContent = 'Creating your workspace…';
+    try {
+      const res = await fetch('/api/platform/signup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data.error && data.error.message) || data.error || ('Signup failed (HTTP ' + res.status + ')'));
+      const verifyNote = userSafeMailNote(data.verification);
+      status.textContent = (data.message || 'Workspace ready.') + verifyNote;
+      showToast(data.message || 'Workspace ready.', 'success');
+      // Active immediately: sign straight in with the same credentials.
+      await emailLogin(payload.email, payload.password);
+      document.getElementById('signupPassword').value = '';
+    } catch (err) {
+      status.textContent = err.message;
+    } finally { btn.disabled = false; }
+  }
+
+  async function apiJson(path, payload) {
+    const res = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error((data.error && data.error.message) || data.message || data.error || ('Request failed (HTTP ' + res.status + ')'));
+      err.data = data; err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function emailLogin(email, password) {
+    const data = await apiJson('/api/auth/email/login', { email, password });
+    state.authenticated = true;
+    state.user = data.user;
+    state.account = data.account || null;
+    renderAuthState();
+    fetchTallyStatus();
+    return data;
+  }
+
+  async function submitEmailSignIn(e) {
+    e.preventDefault();
+    const status = document.getElementById('signinStatus');
+    const btn = document.getElementById('btnEmailSignIn');
+    const email = document.getElementById('signinEmail').value.trim();
+    const password = document.getElementById('signinPassword').value;
+    if (!email || !password) { status.textContent = 'Enter your email and password.'; return; }
+    btn.disabled = true; status.textContent = 'Signing in…';
+    try {
+      await emailLogin(email, password);
+      document.getElementById('signinPassword').value = '';
+      status.textContent = '';
+      showToast('Signed in as ' + email, 'success');
+    } catch (err) { status.textContent = err.message; }
+    finally { btn.disabled = false; }
+  }
+
+  async function requestAuthMail(kind) {
+    const status = document.getElementById('signinStatus');
+    const email = document.getElementById('signinEmail').value.trim();
+    if (!email) { status.textContent = 'Enter your email above first, then retry.'; return; }
+    status.textContent = 'Requesting…';
+    try {
+      const path = kind === 'reset'
+        ? '/api/platform/auth/forgot-password'
+        : '/api/platform/auth/request-verification';
+      const data = await apiJson(path, { email });
+      status.textContent = data.message || 'Request received.';
+      if (data.dev_link) {
+        // Development preview only (server opt-in): show the link so a
+        // local developer can click it. Never enabled when hosted.
+        const a = document.createElement('a');
+        a.href = data.dev_link; a.textContent = ' Open the development link';
+        status.appendChild(a);
+      }
+    } catch (err) { status.textContent = err.message; }
+  }
+
+  let pendingResetToken = '';
+  async function handleAuthTokens() {
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify_token');
+    const resetToken = params.get('reset_token');
+    if (!verifyToken && !resetToken) return;
+    window.history.replaceState({}, document.title, window.location.pathname);
+    if (verifyToken) {
+      const status = document.getElementById('verifyStatus');
+      try {
+        const data = await apiJson('/api/platform/auth/verify-email', { token: verifyToken });
+        if (status) status.textContent = data.message || 'Email verified.';
+        showToast('Email verified.', 'success');
+        if (state.account) state.account.email_verified = true;
+      } catch (err) { if (status) status.textContent = err.message; }
+    }
+    if (resetToken) {
+      pendingResetToken = resetToken;
+      const form = document.getElementById('resetForm');
+      if (form) { form.classList.remove('hidden'); form.scrollIntoView({ behavior: 'smooth' }); }
+    }
+  }
+
+  async function submitResetPassword(e) {
+    e.preventDefault();
+    const status = document.getElementById('resetStatus');
+    const password = document.getElementById('resetPassword').value;
+    if (!pendingResetToken) { status.textContent = 'This reset link is missing. Request a new one.'; return; }
+    if (password.length < 10) { status.textContent = 'Password must be at least 10 characters.'; return; }
+    try {
+      const data = await apiJson('/api/platform/auth/reset-password',
+        { token: pendingResetToken, password });
+      pendingResetToken = '';
+      document.getElementById('resetPassword').value = '';
+      status.textContent = data.message || 'Password updated. Sign in now.';
+      document.getElementById('resetForm').classList.add('hidden');
+      showToast('Password updated — sign in with your new password.', 'success');
+    } catch (err) { status.textContent = err.message; }
+  }
+
+  async function checkout(itemId, statusEl) {
+    // Honest placeholder: the server returns 501 payments_not_live and
+    // grants nothing. We show its message verbatim — never a fake
+    // "payment successful".
+    if (!state.authenticated || !state.account || !state.account.workspace_id) {
+      const msg = 'Create your workspace first (100 starter credits, one grant per mailbox), then buy packs from Credits & plans. Payments are not live yet — nothing can be bought today.';
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 'info');
+      const signup = document.getElementById('signup');
+      if (signup) signup.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    try {
+      const data = await apiJson(
+        '/api/platform/workspaces/' + state.account.workspace_id + '/checkout',
+        { item_id: itemId });
+      if (statusEl) statusEl.textContent = data.message || '';
+      showToast(data.message || 'Checkout is not live yet.', 'info');
+    } catch (err) {
+      const msg = (err.data && err.data.message) || err.message;
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 'info');
+    }
+  }
+
+  function closeAccountPanel() {
+    if (accountPanelTimer) { clearInterval(accountPanelTimer); accountPanelTimer = null; }
+    const backdrop = document.getElementById('accountBackdrop');
+    if (backdrop) backdrop.classList.add('hidden');
+  }
+  function connectorStatusText(account) {
+    if (!account) return '';
+    return account.connector && account.connector.online
+      ? `Connector online: ${account.connector.agent_name || 'Tally connector'} for ${(account.companies || []).join(', ')}${account.connector.queued_jobs ? ` · ${account.connector.queued_jobs} queued` : ''}. Masters sync runs automatically on pairing and can be re-run below.`
+      : account.connector && account.connector.paired
+        ? `Connector paired but offline for ${(account.companies || []).join(', ')}. Start it on the Tally PC; queued vouchers and masters sync run on reconnect.`
+        : (account.companies || []).length
+          ? `Company registered: ${account.companies.join(', ')} — bound to this workspace. Pair the connector below to post; masters sync then runs automatically.`
+          : 'No company registered yet. Register it below (self-serve) and pair the connector; masters sync then runs automatically.';
+  }
+  // Live-refresh the open account panel (critic R3: masters/connector
+  // status went stale while the panel stayed open).
+  function startAccountPanelLiveRefresh() {
+    if (accountPanelTimer) clearInterval(accountPanelTimer);
+    let lastMastersSig = '';
+    accountPanelTimer = setInterval(async () => {
+      const backdrop = document.getElementById('accountBackdrop');
+      if (!backdrop || backdrop.classList.contains('hidden')) {
+        clearInterval(accountPanelTimer); accountPanelTimer = null; return;
+      }
+      const account = await refreshAccount();
+      if (!account || !account.registered) return;
+      const line = document.getElementById('connectorStatusLine');
+      if (line) line.textContent = connectorStatusText(account);
+      const sig = JSON.stringify((account.connector && account.connector.masters) || []);
+      await loadMastersStatus(account);
+      if (sig && sig !== lastMastersSig) {
+        if (lastMastersSig) fetchTallyStatus();
+        lastMastersSig = sig;
+      }
+    }, 4000);
+  }
+
+  async function refreshAccount() {
+    try {
+      const res = await fetch('/api/auth/me');
+      const data = await res.json();
+      state.account = data.account || null;
+      const sub = document.getElementById('menuCreditsSub');
+      if (sub && state.account && state.account.registered) {
+        sub.textContent = state.account.credit_balance + ' credits · ' +
+          (state.account.workspace_name || 'workspace');
+      }
+      renderCreditsPill(); renderFirstRunCta();
+    } catch (err) { /* keep last known account */ }
+    return state.account;
+  }
+
+  async function loadCreditLedger(account) {
+    const box = document.getElementById('creditLedger');
+    if (!box || !account.workspace_id) return;
+    try {
+      const res = await fetch('/api/platform/workspaces/' + account.workspace_id + '/balance');
+      const data = await res.json();
+      const rows = data.ledger || [];
+      if (!rows.length) { box.innerHTML = '<p>No credit movements yet.</p>'; return; }
+      let running = Number(data.balance);
+      const html = rows.map(r => {
+        const net = Number(r.net || 0);
+        const after = running; running -= net;
+        // A usage row is a hold taken at queue time — never label it
+        // "Posted voucher" for a job that failed/was cancelled (R3).
+        const label = r.label || { grant: 'Credit grant', purchase: 'Credit purchase', usage: 'Posting hold — voucher queued', refund: 'Refund — voucher did not post', adjustment: 'Adjustment' }[r.kind] || r.kind;
+        const memo = userSafeMemo(r.display_memo || r.memo || '');
+        return '<tr><td>' + escapeHtml(fmtDDMMYYYYTime(r.created_at)) + '</td><td>' +
+          escapeHtml(label) + (memo ? '<br><span class="muted">' + escapeHtml(memo) + '</span>' : '') +
+          '</td><td class="tb-num">' + (net > 0 ? '+' : '') + net + '</td><td class="tb-num">' + after + '</td></tr>';
+      }).join('');
+      box.innerHTML = '<div class="tb-ledger-wrap"><table class="tb-ledger"><thead><tr>' +
+        '<th>When (IST)</th><th>What</th><th class="tb-num">Credits</th><th class="tb-num">Balance</th></tr></thead>' +
+        '<tbody>' + html + '</tbody></table></div>' +
+        '<p class="muted">Parsing is included — charges appear only for vouchers queued/posted to Tally; refunds appear for failed, cancelled or expired jobs.</p>';
+    } catch (err) { box.innerHTML = '<p>Ledger could not be loaded. Retry from Credits &amp; plans.</p>'; }
+  }
+
+  async function loadQueueJobs(account) {
+    const box = document.getElementById('queueJobs');
+    if (!box || !account.workspace_id) return;
+    try {
+      const res = await fetch('/api/platform/workspaces/' + account.workspace_id + '/jobs');
+      const data = await res.json();
+      const jobs = (data.jobs || []).filter(j => ['queued', 'claimed'].includes(j.status));
+      if (!jobs.length) {
+        box.innerHTML = '<p>No queued jobs. Queued vouchers can be cancelled here while still queued; jobs left queued over 72 hours expire with an automatic refund.</p>';
+        return;
+      }
+      box.innerHTML = jobs.map(j => {
+        const ref = (j.payload && j.payload.voucher && j.payload.voucher.reference) || j.job_type;
+        const retrying = Number(j.attempts || 0) > 0 && j.error;
+        return '<div class="tb-pack-row"><span><strong>' + escapeHtml(ref) + '</strong> · ' +
+          escapeHtml(j.company_id) + ' · ' + escapeHtml(j.status) +
+          (retrying ? '<br><span class="muted">' + escapeHtml(userSafeMemo(j.error)) + '</span>' : '') +
+          '<br><span class="muted">Queued ' + escapeHtml(fmtDDMMYYYYTime(j.created_at)) +
+          (j.queue_expires_at ? ' · expires ' + escapeHtml(fmtDDMMYYYYTime(j.queue_expires_at)) + ' (credit refunded)' : '') +
+          '</span></span>' +
+          (j.status === 'queued'
+            ? '<button type="button" class="btn-secondary" data-cancel-job="' + escapeHtml(j.id) + '">Cancel + refund</button>'
+            : '<span class="muted">Posting… cannot cancel</span>') + '</div>';
+      }).join('');
+      box.querySelectorAll('[data-cancel-job]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const out = await apiJson('/api/platform/workspaces/' + account.workspace_id +
+              '/jobs/' + btn.getAttribute('data-cancel-job') + '/cancel', {});
+            showToast('Queued job cancelled — credit refunded. Balance ' + out.credit_balance + '.', 'success');
+            await refreshAccount();
+            loadQueueJobs(state.account); loadCreditLedger(state.account);
+          } catch (err) { showToast(err.message, 'error'); btn.disabled = false; }
+        });
+      });
+    } catch (err) { box.innerHTML = '<p>Queue could not be loaded.</p>'; }
+  }
+
+  async function loadMastersStatus(account) {
+    const box = document.getElementById('mastersStatus');
+    if (!box || !account.workspace_id) return;
+    try {
+      const res = await fetch('/api/platform/workspaces/' + account.workspace_id + '/masters');
+      const data = await res.json();
+      const rows = data.masters || [];
+      const companies = account.companies || [];
+      if (!companies.length) { box.innerHTML = '<p><strong>Tally masters:</strong> register a company first, then sync.</p>'; return; }
+      box.innerHTML = companies.map(c => {
+        const m = rows.find(r => r.company_id === c);
+        const pending = m && m.pending_sync
+          ? ' <strong>Sync in progress…</strong> this panel refreshes automatically.'
+          : '';
+        return '<p><strong>Tally masters — ' + escapeHtml(c) + ':</strong> ' +
+          (m && m.count
+            ? m.count + ' ledgers synced ' + escapeHtml(fmtDDMMYYYYTime(m.synced_at)) +
+              (m.stale
+                ? '. <strong>These masters are over 24 hours old — re-sync before posting</strong> so new Tally ledgers are not mistaken for missing ones.'
+                : '. Review matches against these; auto-create is off by default.')
+            : 'not synced yet. Masters sync runs automatically when the connector pairs; sync now so review can tell existing ledgers from new ones instead of guessing.') +
+          pending + '</p>';
+      }).join('');
+    } catch (err) { box.innerHTML = '<p>Tally masters status could not be loaded.</p>'; }
+  }
+
+  async function syncMasters(account) {
+    const status = document.getElementById('mastersSyncStatus');
+    // Fresh account first: a stale connector snapshot said "offline"
+    // seconds after a successful pair (critic R3).
+    account = (await refreshAccount()) || account;
+    const company = (document.getElementById('pairCompany') || {}).value
+      ? document.getElementById('pairCompany').value.trim()
+      : (account.companies || [])[0];
+    if (!company) { if (status) status.textContent = 'Register your Tally company first.'; return; }
+    if (status) status.textContent = 'Queueing masters sync for ' + company + '…';
+    try {
+      const before = await fetch('/api/platform/workspaces/' + account.workspace_id +
+        '/companies/' + encodeURIComponent(company) + '/masters')
+        .then(r => r.json()).catch(() => ({}));
+      const out = await apiJson('/api/platform/workspaces/' + account.workspace_id +
+        '/companies/' + encodeURIComponent(company) + '/masters/sync', {});
+      const online = account.connector && account.connector.online;
+      if (status) status.textContent = out.message + (online
+        ? ' Waiting for the connector to fetch ledgers from Tally…'
+        : ' The connector looks offline — it will sync when it reconnects (queued jobs expire after 72 hours).');
+      showToast('Masters sync queued for ' + company + ' — no credits charged.', 'info');
+      loadMastersStatus(account);
+      // Poll live until the sync lands (or ~60s), updating this panel
+      // in place — no close/reopen needed to see the result.
+      let tries = 0;
+      const timer = setInterval(async () => {
+        tries += 1;
+        const st = document.getElementById('mastersSyncStatus');
+        if (!st || tries > 20) { clearInterval(timer); return; }
+        try {
+          const now = await fetch('/api/platform/workspaces/' + account.workspace_id +
+            '/companies/' + encodeURIComponent(company) + '/masters')
+            .then(r => r.json());
+          const fresh = await refreshAccount();
+          const line = document.getElementById('connectorStatusLine');
+          if (line && fresh) line.textContent = connectorStatusText(fresh);
+          loadMastersStatus(fresh || account);
+          if (!now.pending_sync && now.synced_at &&
+              now.synced_at !== before.synced_at) {
+            clearInterval(timer);
+            st.textContent = 'Masters synced: ' + now.count +
+              ' ledgers from ' + company + ' at ' +
+              fmtDDMMYYYYTime(now.synced_at) +
+              '. Review now matches against these.';
+            fetchTallyStatus();
+          } else if (!now.pending_sync && tries > 2 && !online) {
+            clearInterval(timer);
+          }
+        } catch (err) { /* keep polling */ }
+      }, 3000);
+    } catch (err) { if (status) status.textContent = err.message; }
+  }
+
+  async function openAccountPanel(section) {
+    closeUserMenu();
+    const backdrop = document.getElementById('accountBackdrop');
+    const body = document.getElementById('accountBody');
+    if (!backdrop || !body) return;
+    backdrop.classList.remove('hidden');
+    body.innerHTML = '<p>Loading your account…</p>';
+    const account = await refreshAccount();
+    if (!account || !account.registered) {
+      body.innerHTML = '<p>This sign-in has no workspace yet. ' +
+        '<a href="#signup" id="accountSignupLink">Create one with this email</a> ' +
+        '— 100 starter credits on signup (one grant per mailbox), no approval wait. Parsing is included.</p>';
+      const link = document.getElementById('accountSignupLink');
+      if (link) link.addEventListener('click', closeAccountPanel);
+      return;
+    }
+    const plans = await fetch('/api/platform/plans').then(r => r.json()).catch(() => null);
+    const packs = plans ? plans.credit_packs : [];
+    const verified = account.email_verified
+      ? '<span>Verified</span>'
+      : '<strong>Not verified yet.</strong> Verification does not block sign-in or starter credits; it will be required before buying credits once payments launch.';
+    body.innerHTML =
+      '<p><strong>' + escapeHtml(account.workspace_name || 'Workspace') + '</strong> · ' +
+      escapeHtml(account.email || '') + ' · role ' + escapeHtml(account.member_role || 'member') + '</p>' +
+      '<h3 id="accountCredits">Credits</h3>' +
+      '<p><span class="tb-balance-big">' + account.credit_balance + '</span> ' + creditWord(account.credit_balance) + '</p>' +
+      (Number(account.credit_balance) <= 0
+        ? '<p class="tb-zero-inline"><strong>Out of credits:</strong> parsing and review still work; posting is paused until credits are added.</p>' : '') +
+      '<p>Parsing, review and AI drafting are included. ' +
+      '<strong>1 credit per voucher posted to Tally</strong>, held when queued and ' +
+      'auto-refunded if it fails, is cancelled while queued, or expires after 72 hours queued. ' +
+      'Credits never expire. ' +
+      '<strong>Payments are not live yet</strong> — buying below charges nothing and adds nothing; ' +
+      'ask your administrator to grant credits until checkout launches. ' +
+      escapeHtml(supportNote(account.support || (plans && plans.support))) + '</p>' +
+      '<h4>Credit ledger</h4><div id="creditLedger"><p>Loading ledger…</p></div>' +
+      '<h4>Queued jobs</h4><div id="queueJobs"><p>Loading queue…</p></div>' +
+      packs.map(p =>
+        '<div class="tb-pack-row"><span><strong>' + escapeHtml(p.name) + '</strong> — ~₹' +
+        p.price_inr + ' (indicative)<br>' + escapeHtml(p.blurb) + '</span>' +
+        '<button type="button" class="btn-secondary" data-account-checkout="' + p.id + '">Buy — payments not live</button></div>'
+      ).join('') +
+      '<div class="tb-pack-row"><span><strong>Firm plan (proposed)</strong> — ~₹7,000/year including <strong>2,000 credits/month (24,000/year)</strong>, parsing included; unused credits roll over and never expire, top-ups at pack rates. Proposed allowance so you can do the maths; confirmed in writing before any charge.</span>' +
+      '<button type="button" class="btn-secondary" data-account-checkout="firm">Buy — payments not live</button></div>' +
+      (plans && plans.operator && !plans.operator.published
+        ? '<p class="muted"><strong>Operator placeholder:</strong> ' +
+          escapeHtml(plans.operator.note) + '</p>' : '') +
+      '<p id="accountCheckoutStatus" role="status" aria-live="polite"></p>' +
+      '<h3 id="accountConnector">Connect Tally</h3>' +
+      '<p id="connectorStatusLine">' + escapeHtml(connectorStatusText(account)) + '</p>' +
+      '<p>Download the connector bundle for the PC where TallyPrime runs, unzip it somewhere permanent, ' +
+      'double-click <strong>install-connector.bat</strong> (one-click: creates a venv, installs its two ' +
+      'runtime packages, Desktop/Start Menu shortcuts and auto-start at sign-in), then pair it here. ' +
+      'Honest status: unsigned developer bundle today — Windows may warn about unsigned scripts; ' +
+      'not a signed installer or tray app yet. Verify the SHA-256 below. ' +
+      'Full guide: <a href="/connector">connector download page</a>.</p>' +
+      '<div id="mastersStatus"><p>Loading synced Tally masters…</p></div>' +
+      '<button type="button" class="btn-secondary" id="btnSyncMasters">Sync masters from Tally</button>' +
+      '<p id="mastersSyncStatus" role="status" aria-live="polite"></p>' +
+      '<p><a class="btn-primary-commit" href="/api/connector/download" style="display:inline-block;text-decoration:none;padding:12px 18px;border-radius:12px">Download connector bundle (.zip)</a></p>' +
+      '<p class="muted" id="connectorBundleInfo">Loading bundle checksum…</p>' +
+      '<label>Company name exactly as in Tally' +
+      '<input id="pairCompany" placeholder="e.g. Sharma Traders" value="' +
+      escapeHtml((account.companies || [])[0] || '') + '"></label>' +
+      '<button type="button" class="btn-primary-commit" id="btnMintPairing">Register company + get pairing code</button>' +
+      '<div id="pairingWizard"></div>' +
+      '<h3 id="accountSecurity">Account security</h3>' +
+      '<p>Email: ' + escapeHtml(account.email || '') + ' — ' + verified + '</p>' +
+      (account.email_verified ? '' :
+        '<button type="button" class="btn-secondary" id="btnAccountResendVerify">Resend verification email</button>' +
+        '<p id="accountVerifyStatus" role="status" aria-live="polite"></p>') +
+      '<form id="changePasswordForm" novalidate>' +
+      '<label>Current password<input id="currentPassword" type="password" autocomplete="current-password" required></label>' +
+      '<label>New password (10+ characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>' +
+      '<button type="submit" class="btn-secondary">Change password</button>' +
+      '<p id="changePasswordStatus" role="status" aria-live="polite"></p></form>';
+    body.querySelectorAll('[data-account-checkout]').forEach(btn => {
+      btn.addEventListener('click', () =>
+        checkout(btn.getAttribute('data-account-checkout'),
+                 document.getElementById('accountCheckoutStatus')));
+    });
+    fetch('/api/connector/info').then(r => r.json()).then(info => {
+      const elInfo = document.getElementById('connectorBundleInfo');
+      if (elInfo) elInfo.textContent = info.filename + ' · ' +
+        Math.round(info.size_bytes / 1024) + ' KB · SHA-256 ' + info.sha256 +
+        ' · signed: no';
+    }).catch(() => {});
+    const mintBtn = document.getElementById('btnMintPairing');
+    if (mintBtn) mintBtn.addEventListener('click', mintPairingCode);
+    loadCreditLedger(account); loadQueueJobs(account); loadMastersStatus(account);
+    startAccountPanelLiveRefresh();
+    const syncBtn = document.getElementById('btnSyncMasters');
+    if (syncBtn) syncBtn.addEventListener('click', () => syncMasters(account));
+    const resend = document.getElementById('btnAccountResendVerify');
+    if (resend) resend.addEventListener('click', async () => {
+      const status = document.getElementById('accountVerifyStatus');
+      try {
+        const data = await apiJson('/api/platform/auth/request-verification',
+          { email: account.email });
+        status.textContent = data.message || 'Request received.';
+        if (data.dev_link) {
+          const a = document.createElement('a');
+          a.href = data.dev_link; a.textContent = ' Open the development link';
+          status.appendChild(a);
+        }
+      } catch (err) { status.textContent = err.message; }
+    });
+    const changeForm = document.getElementById('changePasswordForm');
+    if (changeForm) changeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const status = document.getElementById('changePasswordStatus');
+      try {
+        const data = await apiJson('/api/auth/change-password', {
+          current_password: document.getElementById('currentPassword').value,
+          new_password: document.getElementById('newPassword').value,
+        });
+        status.textContent = data.message || 'Password updated.';
+        changeForm.reset();
+      } catch (err) { status.textContent = err.message; }
+    });
+    const target = { credits: 'accountCredits', connector: 'accountConnector',
+                     security: 'accountSecurity' }[section];
+    if (target) {
+      const node = document.getElementById(target);
+      if (node) node.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
+
+  async function mintPairingCode() {
+    const wizard = document.getElementById('pairingWizard');
+    const company = document.getElementById('pairCompany').value.trim();
+    const account = state.account;
+    if (!company) { wizard.innerHTML = '<p>Enter your Tally company name first.</p>'; return; }
+    wizard.innerHTML = '<p>Registering company and minting a one-time code…</p>';
+    try {
+      await apiJson('/api/platform/workspaces/' + account.workspace_id + '/companies',
+        { company_id: company, display_name: company });
+      await refreshAccount(); await fetchTallyStatus();
+      const minted = await apiJson(
+        '/api/platform/workspaces/' + account.workspace_id + '/pairing-codes',
+        { allowed_companies: [company], ttl_minutes: 15 });
+      const origin = window.location.origin;
+      wizard.innerHTML =
+        '<ol>' +
+        '<li>Download and unzip the connector bundle on the Tally PC somewhere permanent (Python 3.11+ required). Honest status: unsigned bundle — Windows may warn; verify the SHA-256 above.</li>' +
+        '<li>Open <strong>' + escapeHtml(company) + '</strong> in TallyPrime and enable its connectivity server.</li>' +
+        '<li>Double-click <strong>install-connector.bat</strong> in the unzipped folder. It creates a venv, installs its runtime packages, makes Desktop/Start Menu + auto-start shortcuts, and asks for the server address and this one-time code (expires ' + escapeHtml(fmtDDMMYYYYTime(minted.expires_at)) + '):<br>' +
+        '<span class="tb-pair-code">' + escapeHtml(minted.pairing_code) + '</span><br>' +
+        'Server address: <span class="tb-pair-code">' + escapeHtml(origin) + '</span></li>' +
+        '<li>Manual alternative, from the unzipped folder:</li></ol>' +
+        '<p class="tb-code-block">python -m connector_agent --server ' + escapeHtml(origin) +
+        ' pair --code ' + escapeHtml(minted.pairing_code) + ' --name "Office PC"\n' +
+        'python -m connector_agent --server ' + escapeHtml(origin) + ' run --executor tally</p>' +
+        '<p>Once connected, <strong>masters sync runs automatically</strong> — ledger names are fetched from Tally so review matches your real ledgers. This panel refreshes live; you can re-sync any time with <strong>Sync masters from Tally</strong> above.</p>' +
+        '<p id="pairingStatus">Waiting for the connector to connect…</p>';
+      pollPairingStatus(account.workspace_id);
+    } catch (err) {
+      wizard.innerHTML = '<p>' + escapeHtml(err.message) + '</p>';
+    }
+  }
+
+  function pollPairingStatus(workspaceId) {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      const status = document.getElementById('pairingStatus');
+      if (!status || tries > 60) { clearInterval(timer); return; }
+      try {
+        const res = await fetch('/api/platform/workspaces/' + workspaceId + '/agents');
+        const data = await res.json();
+        const agents = data.agents || [];
+        const online = agents.find(a => a.last_heartbeat_at &&
+          (Date.now() - new Date(a.last_heartbeat_at).getTime()) < 120000);
+        if (online) {
+          status.textContent = 'Connector connected: ' + (online.name || 'Tally connector') +
+            ' for ' + ((online.allowed_companies || []).join(', ') || 'your company') +
+            '. Masters sync was queued automatically — watch the Tally masters line above; it refreshes live.';
+          clearInterval(timer);
+          refreshAccount().then(fresh => {
+            const line = document.getElementById('connectorStatusLine');
+            if (line && fresh) line.textContent = connectorStatusText(fresh);
+            if (fresh) loadMastersStatus(fresh);
+          });
+          fetchTallyStatus();
+        } else if (agents.length) {
+          status.textContent = 'Connector paired — waiting for its first heartbeat. Make sure the run command is still running on the Tally PC.';
+        }
+      } catch (err) { /* keep polling */ }
+    }, 5000);
+  }
+
   async function checkAuthSession() {
     try {
       const res = await fetch('/api/auth/me');
       const data = await res.json();
       state.authenticated = Boolean(data.authenticated);
       state.user = data.user || null;
+      state.account = data.account || null;
+      state.localMode = Boolean(data.local_mode);
+      applyLocalityCopy();
+      state.demoAvailable = data.demo_available !== false;
+      const demoBtn = document.getElementById('btnDemoEntry');
+      if (demoBtn) demoBtn.classList.toggle('hidden', !state.demoAvailable);
+      const demoNote = document.querySelector('.auth-demo-note');
+      if (demoNote && !state.demoAvailable) demoNote.textContent = 'Demo is not enabled on this deployment. Sign in, or create a workspace below.';
       if (!data.oauth_configured && el.btnGoogleSignIn) {
         el.btnGoogleSignIn.classList.add('hidden');
         const note = document.querySelector('.auth-demo-note');
-        if (note) note.textContent = 'Demo uses invented clients and amounts. Nothing is filed, sent or posted.';
+        if (note && state.demoAvailable) note.textContent = 'Demo uses invented clients and amounts. Nothing is filed, sent or posted.';
       }
     } catch (err) {
       state.authenticated = false;
@@ -285,6 +1058,26 @@
   }
 
   function renderAuthState() {
+    // Front door: logged-out visitors get sign-in/pricing links and NO
+    // Tally-connection nag (nothing to connect before they have an account).
+    const tallyPill = document.getElementById('tallyStatusPill');
+    const frontSignIn = document.getElementById('frontSignInLink');
+    const frontPricing = document.getElementById('frontPricingLink');
+    if (tallyPill) tallyPill.classList.toggle('hidden', !state.authenticated);
+    ['aiEnginePill', 'btnCopilot'].forEach(id => {
+      const n = document.getElementById(id);
+      if (n) n.classList.toggle('hidden', !state.authenticated);
+    });
+    if (frontSignIn) frontSignIn.classList.toggle('hidden', Boolean(state.authenticated));
+    if (frontPricing) frontPricing.classList.toggle('hidden', Boolean(state.authenticated));
+    const frontConnector = document.getElementById('frontConnectorLink');
+    if (frontConnector) frontConnector.classList.toggle('hidden', Boolean(state.authenticated));
+    const menuCreditsSub = document.getElementById('menuCreditsSub');
+    if (menuCreditsSub && state.account && state.account.registered) {
+      menuCreditsSub.textContent = state.account.credit_balance + ' credits · ' +
+        (state.account.workspace_name || 'workspace');
+    }
+    renderCreditsPill(); renderFirstRunCta();
     if (state.authenticated && state.user) {
       el.viewAuth.classList.add('hidden');
       if (el.userMenuWrap) el.userMenuWrap.classList.remove('hidden');
@@ -378,7 +1171,7 @@
       : `<span class="profile-modal-avatar-fallback">${initial}</span>`;
 
     const signedInStr = u.signed_in_at
-      ? new Date(u.signed_in_at * 1000).toLocaleString()
+      ? fmtDDMMYYYYTime(new Date(u.signed_in_at * 1000))
       : 'Active session';
 
     el.profilePageBody.innerHTML = `
@@ -439,7 +1232,7 @@
     const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
     const itemKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-    const dateStr = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const dateStr = fmtDDMMYYYY(d);
     if (itemKey === todayKey) return `Today — ${dateStr}`;
     if (itemKey === yestKey) return `Yesterday — ${dateStr}`;
     return dateStr;
@@ -553,6 +1346,7 @@
   }
 
   async function fetchTallyStatus() {
+    if (!state.authenticated) return;  // no pre-demo Tally nag / 401 polling
     try {
       const res = await fetch('/api/status');
       const json = await res.json();
@@ -564,15 +1358,45 @@
         state.tallyEndpoint = d.endpoint;
         state.companyName = d.company || 'Primary Company';
         state.knownMasters = d.masters || [];
+        state.connector = d.connector || null;
+        if (d.credit_balance !== undefined && d.credit_balance !== null
+            && state.account) {
+          state.account.credit_balance = d.credit_balance;
+          if (d.connector) state.account.connector = d.connector;
+          if ((d.companies || []).length) state.account.companies = d.companies;
+          renderCreditsPill(); renderFirstRunCta();
+        }
 
-        // Update UI
+        // Update UI — hosted pill reflects the paired connector agent
+        const conn = d.connector || {};
         const needsCompany = d.online && !d.is_demo && !state.companyOpen;
-        el.statusDot.className = `status-dot ${!d.online ? 'offline' : (needsCompany ? 'warning' : 'online')}`;
-        el.statusEndpoint.textContent = d.is_demo ? 'Demo Tally on' : d.online ? 'Tally connected' : 'Tally not connected';
+        el.statusDot.className = `status-dot ${d.online && !needsCompany ? 'online' : (conn.paired ? 'warning' : 'offline')}`;
+        el.statusEndpoint.textContent = d.is_demo ? 'Demo Tally on'
+          : d.hosted
+            ? (conn.online ? 'Connector online'
+               : conn.paired ? 'Connector offline' : 'Connect Tally')
+            : d.online ? 'Tally connected' : 'Tally not connected';
         const cta = document.getElementById('tallySetupCta');
-        if (cta) cta.textContent = d.is_demo ? 'Demo' : d.online ? 'Connected' : 'Set up';
+        if (cta) cta.textContent = d.is_demo ? 'Demo'
+          : conn.online ? 'Connected' : conn.paired ? 'Paired' : 'Set up';
         updateTallyWizardStatus(d);
-        if (!d.online && !d.is_demo) {
+        if (d.hosted && !d.is_demo) {
+          const queued = conn.queued_jobs ? ` · ${conn.queued_jobs} queued` : '';
+          if (Array.isArray(d.companies) && d.companies.length > 1) {
+            el.statusCompany.classList.add('hidden');
+            el.companySelect.classList.remove('hidden');
+            el.companySelect.innerHTML = d.companies.map(c =>
+              `<option value="${escapeHtml(c)}" ${c === state.companyName ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+          } else {
+            el.statusCompany.classList.remove('hidden');
+            if (el.companySelect) el.companySelect.classList.add('hidden');
+            el.statusCompany.textContent = conn.paired
+              ? `${state.companyName}${queued}`
+              : (d.companies && d.companies.length
+                  ? `${state.companyName} — pair connector`
+                  : 'Register company + pair connector');
+          }
+        } else if (!d.online && !d.is_demo) {
           el.statusCompany.textContent = 'Click to connect Tally';
           el.statusCompany.classList.remove('hidden');
           if (el.companySelect) el.companySelect.classList.add('hidden');
@@ -1147,6 +1971,7 @@
           );
         } else {
           showToast(json.error || 'Failed to parse document.', 'error');
+          refreshAccount();
         }
       } catch (err) {
         hideParsingOverlay();
@@ -1184,6 +2009,14 @@
   }
 
   function handleParseSuccess(json) {
+    if (json.credit_balance !== undefined && json.credit_balance !== null
+        && state.account) {
+      state.account.credit_balance = json.credit_balance;
+      renderCreditsPill();
+      showToast(json.credits_charged
+        ? `Parsed — ${json.credits_charged} ${creditWord(json.credits_charged)} charged · balance ${json.credit_balance}.`
+        : `Parsed — no credit charged (parsing is included)${json.credit_balance != null ? ' · balance ' + json.credit_balance : ''}.`, 'success');
+    }
     state.vouchers = json.vouchers || [];
     state.voucherStatusTab = 'pending';
     state.compactList = state.vouchers.length > 30;
@@ -1192,7 +2025,7 @@
     state.compactLimit = 100;
     markDuplicatesAndSource();
     const dupCount = state.vouchers.filter(v => v._duplicateOfCompleted).length;
-    if (dupCount) setTimeout(() => showToast(`${dupCount} voucher(s) look like duplicates of already-posted entries — held in Pending for your review.`, 'error'), 600);
+    if (dupCount) setTimeout(() => showToast(`${dupCount} ${voucherWord(dupCount)} look like duplicates of already-posted entries — held in Pending for your review.`, 'error'), 600);
     if (json.known_masters) {
       state.knownMasters = json.known_masters;
     }
@@ -1468,6 +2301,7 @@
   }
   function eligibilityReasons(v) {
     if (isCompletedVoucher(v)) return ['Already posted — see Completed'];
+    if (v._pushStatus === 'QUEUED') return ['Queued for your connector — it will post automatically'];
     const reasons = [];
     const entries = v.entries || [];
     if (!entries.length || entries.some(e => !(e.ledger || '').trim())) {
@@ -1498,6 +2332,40 @@
     return reasons;
   }
   function isReadyVoucher(v) { return eligibilityReasons(v).length === 0; }
+  // Ledgers on this voucher that synced Tally masters do not contain.
+  // Empty when masters are unsynced (unknown, not "all missing").
+  function voucherMissingLedgers(v) {
+    const masters = state.knownMasters || [];
+    if (!masters.length) return [];
+    const set = new Set(masters.map(m => String(m).toLowerCase().trim()));
+    const missing = [];
+    (v.entries || []).forEach(e => {
+      const led = (e.ledger || '').trim();
+      if (led && !set.has(led.toLowerCase()) && !missing.includes(led)) {
+        missing.push(led);
+      }
+    });
+    return missing;
+  }
+  // Badge truth (critic R3): a voucher whose ledger is not in Tally is
+  // not plain "Ready" — it will fail unless the ledger is created or
+  // mapped. It stays selectable so the confirm modal can enable
+  // auto-create for the batch.
+  function voucherBadge(v) {
+    if (isCompletedVoucher(v)) return { cls: 'vcard-posted-badge', text: 'Completed' };
+    if (v._pushStatus === 'QUEUED') return { cls: 'vcard-ready-badge', text: 'Queued for connector' };
+    if (!isReadyVoucher(v)) {
+      return { cls: 'vcard-review-badge',
+               text: (v._duplicateOfCompleted && !hasDupOverride(v))
+                 ? 'Possible duplicate' : 'Needs review' };
+    }
+    const missing = voucherMissingLedgers(v);
+    if (missing.length) {
+      return { cls: 'vcard-ledger-badge',
+               text: 'Ready — new ' + ledgerWord(missing.length) + ' to create' };
+    }
+    return { cls: 'vcard-ready-badge', text: 'Ready' };
+  }
   function hasDupOverride(v) {
     return !!v._duplicateOverrideFp && v._duplicateOverrideFp === voucherFingerprint(v);
   }
@@ -1596,8 +2464,10 @@
     if (el.selectionBar) el.selectionBar.classList.toggle('hidden', state.voucherStatusTab !== 'pending');
     const hiddenSelected = selected.filter(v => !renderedVouchers().includes(v)).length;
     if (el.selectionSummary) {
+      const bal = state.account && state.account.registered
+        ? state.account.credit_balance : null;
       el.selectionSummary.textContent = selected.length
-        ? `${selected.length} selected · ${fmtINR(total)}${hiddenSelected ? ` (${hiddenSelected} hidden by filter — will also post)` : ''}`
+        ? `${selected.length} selected · ${fmtINR(total)}${bal !== null && !state.localMode ? ` · cost up to ${selected.length} ${creditWord(selected.length)} · balance ${bal}` : ''}${hiddenSelected ? ` (${hiddenSelected} hidden by filter — will also post)` : ''}`
         : '0 selected — tick vouchers to post them together';
     }
     const selectAllLabel = document.querySelector('.select-all-label span');
@@ -1621,7 +2491,7 @@
         });
         el.selectionBar.appendChild(dupBulkBtn);
       }
-      dupBulkBtn.textContent = `Post ${dupPending.length} duplicate(s) anyway — I checked`;
+      dupBulkBtn.textContent = `Post ${dupPending.length} ${voucherWord(dupPending.length)} anyway — duplicates checked`;
       dupBulkBtn.classList.remove('hidden');
     } else if (dupBulkBtn) dupBulkBtn.classList.add('hidden');
     const compactBtn = document.getElementById('btnToggleCompact');
@@ -1795,7 +2665,7 @@
       <span class="compact-party">${escapeHtml(party)}</span>
       <span class="compact-type">${escapeHtml(v.voucher_type || '')}</span>
       <span class="compact-amount">${fmtINR(voucherAmount(v))}</span>
-      <span class="${completed ? 'vcard-posted-badge' : (ready ? 'vcard-ready-badge' : 'vcard-review-badge')}">${completed ? 'Completed' : (ready ? 'Ready' : (v._duplicateOfCompleted && !hasDupOverride(v) ? 'Possible duplicate' : 'Needs review'))}</span>
+      <span class="${voucherBadge(v).cls}">${voucherBadge(v).text}</span>
       ${(!completed && v._duplicateOfCompleted && !hasDupOverride(v)) ? '<button type="button" class="btn-dup-override">Post anyway — I checked</button>' : ''}
       <button type="button" class="btn-compact-edit">Edit</button>`;
     const check = row.querySelector('.voucher-select-check');
@@ -1844,11 +2714,16 @@
     const varianceHtml = (!completed && v._sourceAmount !== undefined
         && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01)
       ? `<div class="vcard-variance-banner">Amount changed from extracted ${fmtINR(v._sourceAmount)} to ${fmtINR(voucherAmount(v))} — check against the source document.</div>` : '';
-    const reasonHtml = (!completed && !ready)
+    const reasonHtml = (!completed && !ready && v._pushStatus !== 'QUEUED')
       ? `<div class="vcard-reason-banner">Cannot post in bulk yet: ${escapeHtml(reasons.join('; '))}</div>` : '';
+    const badgeInfo = voucherBadge(v);
     const postedBadgeHtml = completed
       ? `<span class="vcard-posted-badge">✔ Completed</span>`
-      : (ready ? `<span class="vcard-ready-badge">Ready</span>` : `<span class="vcard-review-badge">Needs review</span>`);
+      : `<span class="${badgeInfo.cls}">${badgeInfo.text}</span>`;
+    const missingLedgers = (!completed && ready) ? voucherMissingLedgers(v) : [];
+    const missingLedgerHtml = missingLedgers.length
+      ? `<div class="vcard-ledger-banner">Ledger not in Tally yet: <strong>${missingLedgers.map(escapeHtml).join(', ')}</strong>. Map it to an existing ledger, or enable <strong>create missing ledgers</strong> in the confirm step when posting — otherwise Tally will reject this voucher (credit auto-refunded).</div>`
+      : '';
 
     const errorBannerHtml = v._pushStatus === 'FAILED'
       ? `<div class="vcard-push-error-banner">
@@ -1863,17 +2738,16 @@
            </div>
            <button type="button" class="btn-retry-voucher" data-retry-v="${index}">Retry voucher</button>
          </div>`
-      : (v._pushStatus === 'SUCCESS'
+      : (v._pushStatus === 'QUEUED'
+        ? `<div class="vcard-push-success-banner"><span>Queued for your connector — this voucher will post to Tally automatically${state.connector && !state.connector.online ? ' when the connector reconnects' : ''}. Credit held; auto-refunded if posting fails.</span></div>`
+        : (v._pushStatus === 'SUCCESS'
         ? `<div class="vcard-push-success-banner">
-             <span>Completed — posted to Tally${v._postedAt ? ' on ' + escapeHtml(new Date(v._postedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST') : ''}${v._postedRef ? ' · Ref ' + escapeHtml(v._postedRef) : ''}${v._postedOptional ? ' · Optional voucher' : ''}. Read-only.</span>
+             <span>Completed — posted to Tally${v._postedAt ? ' on ' + escapeHtml(fmtDDMMYYYYTime(v._postedAt)) : ''}${v._postedRef ? ' · Ref ' + escapeHtml(v._postedRef) : ''}${v._postedOptional ? ' · Optional voucher' : ''}. Read-only.</span>
            </div>`
-        : '');
+        : ''));
 
-    // Format Date for input (YYYY-MM-DD or raw YYYYMMDD)
-    let displayDate = v.date;
-    if (v.date && v.date.length === 8 && !v.date.includes('-')) {
-      displayDate = `${v.date.substring(0, 4)}-${v.date.substring(4, 6)}-${v.date.substring(6, 8)}`;
-    }
+    // Date shown/edited as DD/MM/YYYY everywhere (internal YYYYMMDD)
+    const displayDate = fmtDDMMYYYY(v.date);
 
     // Determine if this voucher can use Clean Single-Row Mode (1 file-account line + 1 counterparty line)
     const fileAcctEntries = (v.entries || []).filter(e => e.is_file_account);
@@ -1903,7 +2777,7 @@
           <select class="vtype-select ${v.voucher_type}" data-field="voucher_type">
             ${typeOptions}
           </select>
-          <input type="date" class="vcard-date-input" value="${escapeHtml(displayDate)}" data-field="date" title="Voucher Date">
+          <input type="text" class="vcard-date-input" value="${escapeHtml(displayDate)}" data-field="date" title="Voucher date (DD/MM/YYYY)" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Voucher date DD/MM/YYYY">
           <input type="text" class="vcard-ref-input" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
           ${v.source_file ? `<span class="badge" title="Source file">${escapeHtml(v.source_file)}</span>` : ''}
         </div>
@@ -1924,6 +2798,7 @@
 
       <div class="vcard-body">
         ${flagsHtml}
+        ${missingLedgerHtml}
         ${reasonHtml}
         ${dupOverrideHtml}
         ${varianceHtml}
@@ -2315,12 +3190,14 @@
 
     // Date input
     const dateInput = card.querySelector('.vcard-date-input');
-    dateInput.addEventListener('input', (e) => {
-      v.date = e.target.value.replace(/-/g, '');
-      recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
-    });
     dateInput.addEventListener('change', (e) => {
-      v.date = e.target.value.replace(/-/g, '');
+      const parsed = parseDDMMYYYY(e.target.value);
+      if (!parsed) {
+        showToast('Enter the voucher date as DD/MM/YYYY.', 'error');
+        e.target.value = fmtDDMMYYYY(v.date);
+        return;
+      }
+      v.date = parsed;
       recalculateVouchers(); updateVoucherCardUI(index); saveDraftState();
     });
 
@@ -2410,10 +3287,11 @@
     const check = card.querySelector('.voucher-select-check');
     if (check) { check.checked = !!v._selected && ready; check.disabled = !ready; }
     card.classList.toggle('selected-card', !!v._selected && ready);
-    const badge = card.querySelector('.vcard-ready-badge, .vcard-review-badge');
+    const badge = card.querySelector('.vcard-ready-badge, .vcard-review-badge, .vcard-ledger-badge');
     if (badge && !isCompletedVoucher(v)) {
-      badge.className = ready ? 'vcard-ready-badge' : 'vcard-review-badge';
-      badge.textContent = ready ? 'Ready' : 'Needs review';
+      const info = voucherBadge(v);
+      badge.className = info.cls;
+      badge.textContent = info.text;
     }
     v._duplicateOfCompleted = !isCompletedVoucher(v) && completedFingerprints().has(voucherFingerprint(v));
     let varBanner = card.querySelector('.vcard-variance-banner');
@@ -2444,11 +3322,11 @@
     if (false) {
       const amtEl = rowEl.querySelector('.compact-amount');
       if (amtEl) amtEl.textContent = fmtINR(voucherAmount(v));
-      const badgeEl = rowEl.querySelector('.vcard-ready-badge, .vcard-review-badge, .vcard-posted-badge');
+      const badgeEl = rowEl.querySelector('.vcard-ready-badge, .vcard-review-badge, .vcard-ledger-badge, .vcard-posted-badge');
       if (badgeEl && !isCompletedVoucher(v)) {
-        const rdy = eligibilityReasons(v).length === 0;
-        badgeEl.className = rdy ? 'vcard-ready-badge' : 'vcard-review-badge';
-        badgeEl.textContent = rdy ? 'Ready' : (v._duplicateOfCompleted && !hasDupOverride(v) ? 'Possible duplicate' : 'Needs review');
+        const info = voucherBadge(v);
+        badgeEl.className = info.cls;
+        badgeEl.textContent = info.text;
       }
       const rowCheck = rowEl.querySelector('.voucher-select-check');
       if (rowCheck) { rowCheck.checked = !!v._selected; rowCheck.disabled = eligibilityReasons(v).length !== 0; }
@@ -2575,25 +3453,154 @@
     const fmtDate = d => d && d.length === 8 ? `${d.slice(6)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : d;
     const dateRange = dates.length ? (dates[0] === dates[dates.length - 1]
       ? fmtDate(dates[0]) : `${fmtDate(dates[0])} to ${fmtDate(dates[dates.length - 1])}`) : '';
+    const acct = state.account && state.account.registered ? state.account : null;
+    const billed = Boolean(acct && !state.localMode && !state.isMock);
+    const balance = billed ? Number(acct.credit_balance || 0) : null;
+    const cost = selected.length;
+    const insufficient = billed && balance < cost;
+    const costHtml = billed
+      ? `<p id="confirmCostPreview"><strong>Cost preview:</strong> up to ${cost} ${creditWord(cost)} (1 per voucher posted; parsing was included) · balance ${balance} → ${balance - cost} after posting. Credits are held when queued and auto-refunded if Tally/the connector rejects a voucher, you cancel it while queued, or it expires after 72 hours queued; already-posted vouchers are never charged again.${insufficient ? ' <strong>Not enough credits — nothing will be queued or charged. Payments are not live yet; ask your administrator to grant credits.</strong>' : ''}</p>`
+      : '<p id="confirmCostPreview">No credits are charged in demo/local mode.</p>';
+    const companyLabel = (state.companyName && state.companyName !== 'Not Connected')
+      ? state.companyName
+      : ((acct && (acct.selected_company || (acct.companies || [])[0])) || 'your registered company');
+    const mastersKnown = (state.knownMasters || []).length > 0;
+    const autoCreateOn = el.checkAutoCreateMasters.checked;
+    const newLedgerList = [...newLedgers].slice(0, 10).map(escapeHtml).join(', ')
+      + (newLedgers.size > 10 ? '…' : '');
+    // In-modal missing-ledger choice (critic R3): enable/disable
+    // auto-create for THIS batch here, instead of Go back + hunt for
+    // the page-bottom toggle or accept queue→fail→refund.
+    const ledgerHtml = !newLedgers.size
+      ? '<p>All ledgers already exist in Tally.</p>'
+      : `<div class="confirm-ledger-box">
+           <p><strong>${newLedgers.size} ${ledgerWord(newLedgers.size)} not in Tally yet:</strong> ${newLedgerList}</p>
+           <label class="confirm-auto-create">
+             <input type="checkbox" id="confirmAutoCreateMasters" ${autoCreateOn ? 'checked' : ''}>
+             <span><strong>Create ${newLedgers.size === 1 ? 'this ledger' : 'these ' + newLedgers.size + ' ledgers'} in Tally for this batch</strong>
+             (auto-create missing ledgers). Only for genuinely new parties — a near-duplicate of an existing ledger pollutes your books, so map look-alikes to the existing ledger instead.</span>
+           </label>
+           <p id="confirmLedgerNote">${autoCreateOn
+             ? 'Auto-create is ON for this batch: the connector creates the missing ' + ledgerWord(newLedgers.size) + ' first, then posts.'
+             : 'Auto-create is OFF: Tally will likely reject vouchers using ' + (newLedgers.size === 1 ? 'this ledger' : 'these ledgers') + ' (credit auto-refunded). Tick the box above to create ' + (newLedgers.size === 1 ? 'it' : 'them') + ' in this batch, or Go back and map to an existing ledger.'}</p>
+         </div>`;
     const body = document.getElementById('confirmPostBody');
     if (body) body.innerHTML = `
-      <p><strong>${selected.length} voucher(s)</strong> will post to
-         <strong>${escapeHtml(state.companyName || 'the open Tally company')}</strong>
+      <p><strong>${selected.length} ${voucherWord(selected.length)}</strong> will post to
+         <strong>${escapeHtml(companyLabel)}</strong>
          as <strong>${optional ? 'Optional vouchers (do not affect books until approved in Tally)' : 'Regular vouchers (affect books immediately)'}</strong>.</p>
       <ul class="confirm-post-types">${typeLines}</ul>
       <p>Total selected value: <strong>${fmtINR(grandTotal)}</strong>${dateRange ? ` · Voucher dates: ${dateRange}` : ''}</p>
-      ${hiddenSelected ? `<p><strong>${hiddenSelected} selected voucher(s) are not on screen (filter/search/pagination) and will also post.</strong></p>` : ''}
+      ${hiddenSelected ? `<p><strong>${hiddenSelected} selected ${voucherWord(hiddenSelected)} ${hiddenSelected === 1 ? 'is' : 'are'} not on screen (filter/search/pagination) and will also post.</strong></p>` : ''}
       ${selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length
-        ? `<p><strong>${selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length} selected voucher(s) have amounts changed from the source document.</strong></p>` : ''}
-      ${el.checkAutoCreateMasters.checked && newLedgers.size
-        ? `<p>New ledgers that will be created in Tally (${newLedgers.size})${newLedgers.size > 10 ? ` — first 10: ${[...newLedgers].slice(0, 10).map(escapeHtml).join(', ')}…` : `: ${[...newLedgers].map(escapeHtml).join(', ')}`}</p>`
-        : (newLedgers.size
-          ? `<p>Auto-create is off, but ${newLedgers.size} ledger(s) are not in Tally yet (${[...newLedgers].slice(0, 10).map(escapeHtml).join(', ')}${newLedgers.size > 10 ? '…' : ''}) — Tally may reject those vouchers.</p>`
-          : '<p>All ledgers already exist in Tally.</p>')}
-      <p class="confirm-post-note">Posted vouchers move to Completed. Anything Tally rejects stays in Pending with the reason.</p>`;
+        ? `<p><strong>${selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length} selected ${voucherWord(selected.filter(v => v._sourceAmount !== undefined && Math.abs(voucherAmount(v) - v._sourceAmount) >= 0.01).length)} have amounts changed from the source document.</strong></p>` : ''}
+      ${ledgerHtml}
+      ${billed && !mastersKnown ? '<p><strong>Tally masters are not synced yet</strong>, so existing ledgers may look new and the list above may overstate what is missing. <button type="button" class="btn-secondary" id="confirmSyncMastersFirst">Sync masters first</button> — or keep auto-create off unless these are genuinely new parties.</p>' : ''}
+      ${costHtml}
+      <p class="confirm-post-note">Hosted posting queues signed jobs to your paired connector: vouchers show Queued, then move to Completed once Tally accepts them. Cancel a still-queued job from Credits &amp; plans for a refund; jobs queued over 72 hours expire with a refund. Anything rejected stays in Pending with the reason and its credit is auto-refunded.</p>`;
     const modal = document.getElementById('confirmPostModal');
     modal?.classList.remove('hidden');
-    document.getElementById('btnConfirmPostYes')?.focus();
+    const confirmAuto = document.getElementById('confirmAutoCreateMasters');
+    if (confirmAuto) confirmAuto.addEventListener('change', () => {
+      // Sync the page toggle so doPostSelectedToTally uses this choice,
+      // then re-render the modal copy to match.
+      el.checkAutoCreateMasters.checked = confirmAuto.checked;
+      handleCommitToTally();
+      document.getElementById('confirmAutoCreateMasters')?.focus();
+    });
+    const syncFirst = document.getElementById('confirmSyncMastersFirst');
+    if (syncFirst) syncFirst.addEventListener('click', () => {
+      modal?.classList.add('hidden');
+      openAccountPanel('connector');
+    });
+    const yesBtn = document.getElementById('btnConfirmPostYes');
+    if (yesBtn) {
+      yesBtn.disabled = insufficient;
+      yesBtn.textContent = newLedgers.size && autoCreateOn
+        ? 'Yes, create ledgers + post'
+        : 'Yes, post them';
+      if (!insufficient) yesBtn.focus();
+    }
+  }
+
+  function applyPushResult(v, r) {
+    if (!v || !r) return;
+    if (r.status === 'SUCCESS') {
+      v._pushStatus = 'SUCCESS';
+      v._pushError = ''; v._pushErrorSource = ''; v._pushErrorHint = '';
+      v._selected = false; v._jobId = r.job_id || v._jobId || '';
+      v._postedAt = r.posted_at || new Date().toISOString();
+      v._postedRef = r.reference || v.reference || '';
+      v._postedOptional = !!r.is_optional;
+      rememberCompleted(v);
+    } else if (r.status === 'QUEUED') {
+      v._pushStatus = 'QUEUED';
+      v._pushError = ''; v._pushErrorSource = ''; v._pushErrorHint = '';
+      v._selected = false; v._jobId = r.job_id || '';
+      v._jobStatus = r.job_status || 'queued';
+    } else {
+      v._pushStatus = 'FAILED';
+      v._pushError = r.message || 'Tally did not accept this voucher.';
+      v._pushErrorSource = r.error_source || 'TALLY';
+      v._pushErrorHint = r.error_hint || '';
+    }
+  }
+
+  function pollPushJobs(jobIds) {
+    const ids = [...new Set((jobIds || []).filter(Boolean))];
+    if (!ids.length) return;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      try {
+        const res = await fetch('/api/push/jobs?ids=' + encodeURIComponent(ids.join(',')));
+        const data = await res.json();
+        if (!res.ok || !Array.isArray(data.jobs)) { clearInterval(timer); return; }
+        if (data.credit_balance !== undefined && state.account) {
+          state.account.credit_balance = data.credit_balance;
+          if (data.connector) { state.account.connector = data.connector; state.connector = data.connector; }
+          renderCreditsPill();
+        }
+        let changed = false;
+        const retrying = data.jobs.find(j =>
+          ['queued', 'claimed'].includes(j.status) &&
+          Number(j.attempts || 0) > 0 && j.error);
+        if (retrying && !pollPushJobs._retryNoted) {
+          pollPushJobs._retryNoted = true;
+          showToast(userSafeMemo(retrying.error), 'info');
+        }
+        data.jobs.forEach(j => {
+          const v = state.vouchers[j.client_index] ||
+            state.vouchers.find(x => x._jobId === j.job_id);
+          if (!v) return;
+          if (j.status === 'completed' && v._pushStatus !== 'SUCCESS') {
+            applyPushResult(v, { status: 'SUCCESS', job_id: j.job_id,
+              reference: j.reference, posted_at: j.completed_at });
+            changed = true;
+          } else if (['failed', 'cancelled', 'expired'].includes(j.status) && v._pushStatus === 'QUEUED') {
+            applyPushResult(v, { status: 'FAILED', message:
+              (j.error || 'Posting did not complete.') + ' Credit auto-refunded.' });
+            changed = true;
+          } else if (v._pushStatus === 'QUEUED' && v._jobStatus !== j.status) {
+            v._jobStatus = j.status; changed = true;
+          }
+        });
+        if (changed) { renderVouchers(); saveDraftState(); }
+        const open = data.jobs.some(j => j.status === 'queued' || j.status === 'claimed');
+        if (!open) {
+          clearInterval(timer);
+          refreshAccount(); fetchTallyStatus();
+          const done = data.jobs.filter(j => j.status === 'completed').length;
+          const failed = data.jobs.filter(j => ['failed', 'cancelled', 'expired'].includes(j.status)).length;
+          if (done) showToast(`${done} ${voucherWord(done)} posted to Tally and moved to Completed.${failed ? ` ${failed} did not post — credit auto-refunded.` : ''}`, failed ? 'info' : 'success');
+          else if (failed) showToast(`${failed} ${voucherWord(failed)} did not post — credit auto-refunded. See Pending for the reason.`, 'error');
+        } else if (tries >= 60) {
+          clearInterval(timer);
+          showToast('Still queued for your connector — vouchers will post when it reconnects. Cancel from Credits & plans for a refund, or they expire after 72 hours queued with a refund.', 'info');
+          refreshAccount(); fetchTallyStatus();
+        }
+      } catch (err) { if (tries >= 60) clearInterval(timer); }
+    }, 3000);
   }
 
   async function doPostSelectedToTally() {
@@ -2639,23 +3646,16 @@
       // Per-voucher outcome: successes move to Completed, failures and
       // skipped stay in Pending with their reason on the card.
       (json.results || []).forEach((r) => {
-        const v = state.vouchers[r.client_index];
-        if (!v) return;
-        if (r.status === 'SUCCESS') {
-          v._pushStatus = 'SUCCESS';
-          v._pushError = ''; v._pushErrorSource = ''; v._pushErrorHint = '';
-          v._selected = false;
-          v._postedAt = r.posted_at || new Date().toISOString();
-          v._postedRef = r.reference || v.reference || '';
-          v._postedOptional = !!r.is_optional;
-          rememberCompleted(v);
-        } else {
-          v._pushStatus = 'FAILED';
-          v._pushError = r.message || 'Tally did not accept this voucher.';
-          v._pushErrorSource = r.error_source || 'TALLY';
-          v._pushErrorHint = r.error_hint || '';
-        }
+        applyPushResult(state.vouchers[r.client_index], r);
       });
+      if (json.credit_balance !== undefined && json.credit_balance !== null
+          && state.account) {
+        state.account.credit_balance = json.credit_balance;
+        if (json.connector) { state.account.connector = json.connector; state.connector = json.connector; }
+        renderCreditsPill(); renderFirstRunCta();
+      }
+      pollPushJobs((json.results || []).filter(r => r.status === 'QUEUED')
+        .map(r => r.job_id));
       const pendingLeft = state.vouchers.some(v => !isCompletedVoucher(v));
       state.voucherStatusTab = pendingLeft ? 'pending' : 'completed';
       renderVouchers();
@@ -2704,7 +3704,11 @@
         showToast(v._pushError, 'error');
       } else {
         const r = (json.results || [])[0] || {};
-        if (r.status === 'SUCCESS') {
+        if (r.status === 'QUEUED') {
+          applyPushResult(v, r);
+          pollPushJobs([r.job_id]);
+          showToast(`Voucher #${vIdx + 1} queued for your connector — it will post automatically.`, 'info');
+        } else if (r.status === 'SUCCESS') {
           v._pushStatus = 'SUCCESS';
           v._pushError = '';
           v._pushErrorSource = '';
@@ -2738,6 +3742,7 @@
 
   function showResultsModal(data) {
     const okCount = Number(data.success_count || 0);
+    const queuedCount = Number(data.queued_count || 0);
     const failCount = Number(data.failure_count || 0);
 
     const skippedCount = Number(data.skipped_count || 0);
@@ -2745,11 +3750,16 @@
       ...(data.orphan_masters || []).map(o => `Unused ledger "${o.name}": ${o.message || 'check it in Tally before deleting manually.'}`)];
     const hasWarnings = warnings.length > 0;
     if (el.resultsBadgeIcon && el.resultsModalTitle && el.resultsModalSubtitle) {
-      if (okCount === 0 && skippedCount > 0 && failCount === 0) {
+      if (queuedCount > 0 && okCount === 0 && failCount === 0) {
+        el.resultsBadgeIcon.className = 'results-badge-icon warn';
+        el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
+        el.resultsModalTitle.textContent = `Queued for your connector (${queuedCount})`;
+        el.resultsModalSubtitle.textContent = data.message || 'Vouchers are queued as signed jobs and will move to Completed once Tally accepts them. Failed posts are auto-refunded.';
+      } else if (okCount === 0 && skippedCount > 0 && failCount === 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
         el.resultsModalTitle.textContent = 'Nothing was posted';
-        el.resultsModalSubtitle.textContent = `${skippedCount} selected voucher(s) were skipped — each card in Pending shows why.`;
+        el.resultsModalSubtitle.textContent = `${skippedCount} selected ${voucherWord(skippedCount)} were skipped — each card in Pending shows why.`;
       } else if (okCount === 0 && failCount > 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon error';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
@@ -2779,7 +3789,7 @@
       else el.btnReviewFailed.classList.add('hidden');
     }
 
-    el.resSuccessCount.textContent = okCount;
+    el.resSuccessCount.textContent = okCount + queuedCount;
     el.resMastersCount.textContent = data.new_masters_created || 0;
     el.resFailCount.textContent = failCount + skippedCount;
     el.resModeBadge.textContent = data.is_optional ? 'OPTIONAL' : 'REGULAR';
@@ -2801,18 +3811,22 @@
       tr.className = isOk ? 'res-row-success' : 'res-row-failed';
       const statusBadge = isOk
         ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Completed</span>`
-        : (r.status === 'SKIPPED'
+        : (r.status === 'QUEUED'
+          ? `<span style="color: var(--accent-amber, #f59e0b); font-weight: 700;">◐ Queued for connector</span>`
+          : (r.status === 'SKIPPED'
           ? `<span style="color: var(--accent-amber, #f59e0b); font-weight: 700;">◐ Skipped — review</span>`
-          : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed — still pending</span>`);
+          : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed — still pending</span>`));
       const detailsHtml = isOk
         ? `<span class="result-ok-text">Posted</span>`
+        : (r.status === 'QUEUED'
+          ? `<span class="result-ok-text">${escapeHtml(r.message || 'Queued — will post via connector')}</span>`
         : `<div class="result-error-text">
              <span class="error-source-pill ${r.error_source === 'USER' ? 'source-user' : 'source-tally'}">
                ${r.error_source === 'USER' ? 'Check this entry' : 'Tally could not accept this'}
              </span>
              <div>${escapeHtml(r.message || 'Unknown Tally error')}</div>
              ${r.error_hint ? `<div class="error-hint-sub">${escapeHtml(r.error_hint)}</div>` : ''}
-           </div>`;
+           </div>`);
 
       tr.innerHTML = `
         <td>#${escapeHtml((r.client_index !== undefined ? r.client_index + 1 : r.index))}</td>
@@ -3304,15 +4318,10 @@
   const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
   const pluralN = (n, word) => { n = Number(n || 0); return n + ' ' + word + (n === 1 ? '' : 's'); };
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  function fmtDate(iso) {
-    if (!iso) return '—';
-    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return String(iso);
-    return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
-  }
+  function fmtDate(iso) { return fmtDDMMYYYY(iso); }
   function fmtPeriod(per) {
     const m = String(per || '').match(/^(\d{4})-(\d{2})$/);
-    return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : (per || '—');
+    return m ? `${m[2]}/${m[1]}` : (per || '—');
   }
   function relDeadline(item) {
     const d = item && item.days_to_deadline;
@@ -3847,7 +4856,7 @@
     homeState.loading = true;
     const greet = document.getElementById('homeGreeting');
     const today = new Date();
-    if (greet) greet.textContent = `${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()} · Start with the money that is blocked or overdue, then clear month-end blockers.`;
+    if (greet) greet.textContent = `${fmtDDMMYYYY(today)} · Start with the money that is blocked or overdue, then clear month-end blockers.`;
     const settle = async (fn) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: e }; } };
     const [queueR, followR, gstR, itR, caR, exR] = await Promise.all([
       settle(() => p2Post('/api/phase2/queue', {})),
@@ -3884,7 +4893,12 @@
       : null;
 
     const emptyEl = document.getElementById('homeEmpty');
-    if (emptyEl) emptyEl.classList.toggle('hidden', hasQueue || Boolean(gstPick) || Boolean(itPick) || Boolean(caPick) || Boolean(exPick));
+    const isEmptyHome = !hasQueue && !gstPick && !itPick && !caPick && !exPick;
+    if (emptyEl) emptyEl.classList.toggle('hidden', !isEmptyHome || !(document.getElementById('firstRunCta') || {}).classList?.contains('hidden'));
+    // Empty home (critic R3): no wall of "Not started" KPI cards above
+    // the start-here CTA. Cards return as soon as any desk has data.
+    const kpiGrid = document.getElementById('homeKpis');
+    if (kpiGrid) kpiGrid.classList.toggle('hidden', isEmptyHome);
 
     const cards = [];
     cards.push(!queueR.ok
@@ -3901,28 +4915,28 @@
         ? kpiCard('GST month-end', `${(gstPick.checklist || {}).readiness_score ?? '—'}%`,
             `${gstPick.client} · ${fmtPeriod(gstPick.period)} · ${(gstPick.checklist || {}).status || ''}${((gstPick.checklist || {}).blockers || []).length ? ' · ' + gstPick.checklist.blockers.length + ' blockers' : ''} · Net ITC ${inr((gstPick.summary || {}).net_itc_4c)}`,
             'gstclose', (gstPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
-        : kpiCard('GST month-end', 'Not started', 'Import a purchase register + GSTR-2B to begin', 'gstclose'));
+        : kpiCard('GST month-end', 'No data yet', 'Import a purchase register + GSTR-2B to begin', 'gstclose'));
     cards.push(!itR.ok
       ? kpiCard('Income tax / TDS', "Couldn't load", 'Open Income Tax / TDS to retry', 'incometax', 'danger')
       : itPick
         ? kpiCard('Income tax / TDS', `${(itPick.checklist || {}).readiness_score ?? '—'}%`,
             `${itPick.client} · FY ${itPick.fy} · TDS at stake ${inr((itPick.summary || {}).receivable_at_stake)} · payable shortfall ${inr((itPick.summary || {}).payable_shortfall)}${(itPick.summary || {}).advance_next_due ? ' · advance tax ' + inr(itPick.summary.advance_next_due.shortfall) + ' by ' + fmtDate(itPick.summary.advance_next_due.due_date) : ''}`,
             'incometax', (itPick.checklist || {}).status === 'blocked' ? 'danger' : 'ok')
-        : kpiCard('Income tax / TDS', 'Not started', 'Import TDS books, 26AS or AIS to begin', 'incometax'));
+        : kpiCard('Income tax / TDS', 'No data yet', 'Import TDS books, 26AS or AIS to begin', 'incometax'));
     cards.push(!caR.ok
       ? kpiCard('Balance sheet', "Couldn't load", 'Open Close & Audit to retry', 'closeaudit', 'danger')
       : caPick
         ? kpiCard('Balance sheet', `${caScore(caPick) ?? '—'}%`,
             `${caPick.client} · FY ${caPick.fy} · screening ${inr(caAtStake(caPick))} · ${(caPick.summary || {}).confirmations_open || 0} confirmations open · ${(caPick.summary || {}).pbc_overdue || 0} PBC overdue`,
             'closeaudit', caBlocked(caPick) ? 'danger' : 'ok')
-        : kpiCard('Balance sheet', 'Not started', 'Import a trial balance to begin', 'closeaudit'));
+        : kpiCard('Balance sheet', 'No data yet', 'Import a trial balance to begin', 'closeaudit'));
     cards.push(!exR.ok
       ? kpiCard('Exports', "Couldn't load", 'Open Export Desk to retry', 'exportdesk', 'danger')
       : exPick
         ? kpiCard('Exports', `${exScore(exPick) ?? '—'}%`,
             `${exPick.client} · FY ${exPick.fy} · ${inr((exPick.summary || {}).stuck_total)} stuck · ${(exPick.summary || {}).exceptions_open || 0} exceptions (${(exPick.summary || {}).exceptions_overdue || 0} overdue) · realization overdue ${inr((exPick.summary || {}).realization_overdue_amount)}`,
             'exportdesk', exBlocked(exPick) ? 'danger' : 'ok')
-        : kpiCard('Exports', 'Not started', 'Import shipments or incentives to begin', 'exportdesk'));
+        : kpiCard('Exports', 'No data yet', 'Import shipments or incentives to begin', 'exportdesk'));
     cards.push(unmatched === null
       ? kpiCard('Unmatched', "Couldn't load", 'Open Contacts to retry', 'contacts', 'danger')
       : kpiCard('Unmatched counterparties', String(unmatched.length),
@@ -3969,7 +4983,7 @@
     if (retry) retry.addEventListener('click', loadHomeDashboard);
 
     const steps = [
-      [Boolean(state.tallyOnline), 'Connect Tally', 'bridge'],
+      [Boolean(state.connector ? state.connector.online : state.tallyOnline), 'Connect Tally (register company + pair connector)', 'bridge'],
       [hasQueue, 'Import your first client file', 'importcentre'],
       [Boolean(unmatched && unmatched.length === 0 && hasQueue), 'Resolve unmatched counterparties', 'contacts'],
       [Boolean(gstPick), 'Run a GST monthly close', 'gstclose'],
@@ -4915,13 +5929,20 @@
     const itAmt = it ? caNum((it.summary || {}).receivable_at_stake) : 0;
     const exAmt = ex ? caNum((ex.summary || {}).stuck_total) : 0;
     const heroAmt = c.hasQueue ? caNum(s.total_at_stake) : (caAmt + itAmt + exAmt);
+    const isEmptyHome = !c.hasQueue && !ca && !it && !ex && !gst;
     const amtEl = document.getElementById('homeHeroAmount');
-    if (amtEl) amtEl.textContent = heroAmt > 0 ? inr(heroAmt) : '₹0';
+    if (amtEl) {
+      // Never lead a new workspace with "₹0" (critic R3).
+      amtEl.textContent = heroAmt > 0 ? inr(heroAmt)
+        : isEmptyHome ? 'No client data yet' : '₹0';
+      amtEl.classList.toggle('tb-hero-amount-empty', isEmptyHome);
+    }
     const eyebrow = document.getElementById('homeHeroEyebrow');
     if (eyebrow) {
       eyebrow.textContent = c.hasQueue
         ? `Money at stake · ${s.open_items || 0} open items · ${(s.clients || []).length} ${(s.clients || []).length === 1 ? 'client' : 'clients'}`
-        : (ca || it || ex) ? 'At stake · across your close desks' : 'Your accounting ecosystem';
+        : (ca || it || ex) ? 'At stake · across your close desks'
+        : 'Your accounting ecosystem — start here';
     }
     const sub = document.getElementById('homeHeroSub');
     if (sub) {
@@ -4932,19 +5953,22 @@
       if (gst) bits.push(`Net ITC ${inr((gst.summary || {}).net_itc_4c)} (${gst.client || 'client'} ${fmtPeriod(gst.period)})`);
       if (ex) bits.push(`Export stuck ${inr(exAmt)} (${ex.client || 'client'} FY ${ex.fy || ''})`);
       sub.textContent = bits.length ? bits.slice(0, 3).join(' · ') + '.'
-        : 'Import a client file — GST, TDS and balance-sheet close readiness will appear here.';
+        : 'Connect Tally and upload your first document, or import a client file — money at stake, GST/TDS readiness and deadlines will appear here, ranked by what to do next.';
     }
     const rings = document.getElementById('homeRings');
     if (rings) {
+      // Four "Not started" rings help nobody on day one; show them
+      // once at least one desk has data.
+      rings.classList.toggle('hidden', isEmptyHome);
       rings.innerHTML =
         homeRing('GST month-end', gst ? ((gst.checklist || {}).readiness_score ?? null) : null,
-          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'Not started', 'gstclose') +
+          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'Import to begin', 'gstclose') +
         homeRing('Income tax / TDS', it ? ((it.checklist || {}).readiness_score ?? null) : null,
-          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'Not started', 'incometax') +
+          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'Import to begin', 'incometax') +
         homeRing('Balance sheet', ca ? caScore(ca) : null,
-          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'Not started', 'closeaudit') +
+          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'Import to begin', 'closeaudit') +
         homeRing('Exports', ex ? exScore(ex) : null,
-          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'Not started', 'exportdesk');
+          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'Import to begin', 'exportdesk');
     }
     renderHomeQuickActions({
       stuckmoney: c.hasQueue ? `${inr(s.total_at_stake)} · ${s.open_items || 0} open` : 'Blocked & overdue queue',
@@ -6001,7 +7025,7 @@
               <li>${pill(titleCase(e.action || e.type || 'action'), 'info')}
                 <span class="tb-check-main">${escapeHtml(caText(e.detail || e.note || e.details))}
                 <small>${escapeHtml(e.ts ? fmtDate(e.ts) + (String(e.ts).includes('T') ? ' ' + String(e.ts).slice(11, 16) : '')
-                  : (e.at ? new Date(caNum(e.at) * 1000).toLocaleString('en-IN') : ''))}${e.by ? ' · ' + escapeHtml(caText(e.by)) : ''}</small></span></li>`).join('')
+                  : (e.at ? fmtDDMMYYYYTime(new Date(caNum(e.at) * 1000)) : ''))}${e.by ? ' · ' + escapeHtml(caText(e.by)) : ''}</small></span></li>`).join('')
               || '<li>No actions recorded yet.</li>'}</ul>
           </div>
         </div>
@@ -7023,7 +8047,10 @@
     const mockBtn = document.getElementById('btnTallyMock');
     if (mockBtn) mockBtn.textContent = state.isMock ? 'Turn demo Tally off' : 'Use demo Tally instead';
     if (!box || !d) return;
-    if (d.is_demo) box.innerHTML = '<strong>Demo Tally is on.</strong> Vouchers post to a practice company on this computer — never to real books.';
+    if (d.is_demo) box.innerHTML = '<strong>Demo Tally is on.</strong> Vouchers post to a practice company — never to real books.';
+    else if (d.hosted && d.connector && d.connector.online) box.innerHTML = `<strong>Connector online.</strong> ${escapeHtml(d.connector.agent_name || 'Tally connector')} is heartbeating for ${escapeHtml(d.company || '')}${d.connector.queued_jobs ? ` · ${d.connector.queued_jobs} job(s) queued` : ''}. Queued vouchers post to Tally automatically.`;
+    else if (d.hosted && d.connector && d.connector.paired) box.innerHTML = `<strong>Connector paired but offline.</strong> Start the connector on the Tally PC — queued vouchers will post when it reconnects. Last heartbeat: ${escapeHtml(fmtDDMMYYYYTime(d.connector.last_heartbeat_at))}.`;
+    else if (d.hosted) box.innerHTML = '<strong>No connector paired yet.</strong> Register your company and pair the connector in Connect Tally — posting queues signed jobs to it.';
     else if (d.online && d.company_open) box.innerHTML = `<strong>Connected.</strong> Company open in TallyPrime: ${escapeHtml(d.company || '')}. You can post optional vouchers now.`;
     else if (d.online) box.innerHTML = '<strong>TallyPrime is running, but no company is open.</strong> Open your company in Tally, then test again.';
     else box.innerHTML = '<strong>Not connected yet.</strong> Follow the four steps below — it takes about two minutes.';
@@ -7051,11 +8078,13 @@
     });
     document.getElementById('btnTallyTest')?.addEventListener('click', async () => {
       const box = document.getElementById('tallyWizardStatus');
-      if (box) box.textContent = 'Testing connection…';
+      if (box) box.textContent = 'Checking connector status…';
       await fetchTallyStatus();
-      if (state.tallyOnline && state.companyOpen && !state.isMock) showToast('Tally connected — company open and ready.', 'success');
+      if (state.connector && state.connector.online) showToast('Connector online — queued vouchers will post to Tally.', 'success');
+      else if (state.connector && state.connector.paired) showToast('Connector paired but offline. Start it on the Tally PC; queued vouchers post on reconnect.', 'info');
+      else if (state.tallyOnline && state.companyOpen && !state.isMock) showToast('Tally connected — company open and ready.', 'success');
       else if (state.isMock) showToast('Demo Tally is on — safe to practise posting.', 'info');
-      else showToast('Still not connected. Check Tally is open with a company and Connectivity is set to Server with the default connection setting.', 'error');
+      else showToast('Not connected yet. Register your company and pair the connector in Connect Tally.', 'error');
     });
     document.getElementById('btnTallyMock')?.addEventListener('click', async () => {
       try {

@@ -34,3 +34,6 @@ src-tauri/binaries/
 venv/
 .ai_native_state.json
 .completed_vouchers.json
+
+# Platform control plane runtime data
+.platform/

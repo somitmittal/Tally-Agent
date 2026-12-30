@@ -14,6 +14,7 @@ else
     PYTHON_BIN="python3"
 fi
 
+export TALLYBRIDGE_LOCAL="${TALLYBRIDGE_LOCAL:-1}"
 PORT="${1:-8080}"
 echo "Starting Tally AI Web UI on port $PORT..."
 "$PYTHON_BIN" app.py --port "$PORT"

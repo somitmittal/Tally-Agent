@@ -1,0 +1,27 @@
+# Hosted deployment. Put a TLS reverse proxy (Caddy/nginx/Traefik) in
+# front — see DEPLOY.md. Never expose this port directly to the internet
+# without TLS: admin tokens, mobile tokens and pairing codes travel here.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      TALLYBRIDGE_HOSTED: "1"
+    ports:
+      # Bind to loopback; the reverse proxy terminates TLS and forwards.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - bridge-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  bridge-data:

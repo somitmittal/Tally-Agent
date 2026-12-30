@@ -1,9 +1,9 @@
 {
-  "name": "TallyBridge AI — Accounting & GST Suite",
+  "name": "TallyBridge AI \u2014 Accounting & GST Suite",
   "short_name": "TallyBridge AI",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#070B13",
   "theme_color": "#6366F1",
-  "description": "Local-first AI bookkeeping, GSTR-2B reconciliation, TDS/E-Way Bill automation, and TallyPrime XML Bridge."
+  "description": "Hosted bookkeeping workspace: documents processed in your workspace, Tally stays on your PC via the paired connector. GST, TDS and TallyPrime vouchers."
 }

@@ -26,6 +26,59 @@
 
 </div>
 
+## Hosted platform, mobile app, connectors & admin console
+
+The same server also runs the hosted product (see `DEPLOY.md`):
+
+```
+ Mobile app ──Bearer──┐
+ Web ──session────────┤  ┌─────────────────────────────────┐
+ Admin ──token────────┴─▶│ web/server.py                   │
+                         │  /  web app   /admin  console   │
+                         │  /api/platform/*  control plane │
+                         │  /api/mobile/v1/* mobile API    │
+                         │  platform/ SQLite: users,       │
+                         │  workspaces, credits-only       │
+                         │  credits ledger, usage, audit,  │
+                         │  provider-bound cloud consent,  │
+                         │  signed job queue               │
+                         └───────────────┬─────────────────┘
+                            signed jobs  │ ▲ outbound poll only
+                                         ▼ │
+                              connector_agent (Tally PC,
+                              --executor tally) ──▶ TallyPrime
+                              connectors/ ──▶ Odoo / Zoho Books /
+                              QuickBooks / Xero (live APIs) and
+                              Busy / Marg / Vyapar / Excel / GST
+                              portal (honest file import/export)
+```
+
+- **Admin console** at `/admin` (token from `PLATFORM_ADMIN_TOKEN`,
+  fail-closed without it): view users/workspaces, grant credits,
+  suspend/reactivate, pairing-code minting, agents, usage/audit,
+  masked Cloud AI key slot, connector table. Signup is self-serve
+  and active immediately with 100 starter credits (one grant per
+  mailbox; disposable domains refused, IP/device caps) — no approval,
+  no trial; checkout is an honest `payments_not_live` placeholder.
+  Privacy/terms/support pages at `/privacy`, `/terms`, `/support`
+  (support email is an honest not-yet-published placeholder unless
+  `SUPPORT_EMAIL` is set).
+- **Mobile API** implements `mobile/API_CONTRACT.md`: self-serve
+  email/password or web-session exchange → bearer tokens, credits,
+  pending/completed vouchers, local-parse uploads, idempotent approve
+  that enqueues a signed Tally job, connector list + pairing.
+- **Enforcement**: parsing/review/AI drafting are included for
+  registered hosted workspaces; the only charge is 1 credit per
+  voucher posted to Tally (held when queued, refunded on fail/cancel/
+  72h queue expiry). Provider-bound consent grants are needed before
+  cloud egress; demo and local single-user mode are exempt. Ledger
+  masters sync via the connector (`tally.masters` job, cached and
+  shown in Connect Tally/review); auto-create missing ledgers is OFF
+  by default.
+- **Deploy**: `Dockerfile` + `docker-compose.yml` + `.env.example`;
+  TLS, backup and onboarding steps in `DEPLOY.md`.
+
+
 ## 📌 Overview
 
 **TallyBridge AI** is an open-source, production-ready document ingestion pipeline and executive Web Studio designed to bridge the gap between unstructured financial documents (bank statements, vendor invoices, credit card bills, receipt scans) and **TallyPrime / Tally.ERP 9**.
@@ -85,7 +138,7 @@ Traditional automation tools struggle with messy payment rail descriptions (`UPI
 * **Strips Payment Rail Noise**: Cleans prefixes like `EDC/POS SWIPE/AMAZON INDIA` $\rightarrow$ `Amazon India`, `NEFT CR-HDFC0001-Salary` $\rightarrow$ `Salary`, and `TP ACH ICICI BANK` $\rightarrow$ `ICICI Loan EMI`.
 * **Bank Collision Guard**: Prevents corporate name stop-word collisions (e.g. `Amazon India` will never erroneously fuzzy-match `State Bank of India`).
 * **Cash & Contra Auto-Detection**: Correctly classifies ATM withdrawals and cash deposits (`BY CASH CDM DEP`, `MICRO ATM`) into `Contra` vouchers.
-* **Auto-Provisioning of Masters**: Auto-creates missing party ledgers under their correct parent groups (`Sundry Debtors`, `Sundry Creditors`, `Loans (Liability)`, `Indirect Expenses`, `Indirect Incomes`).
+* **Masters sync, safe by default**: ledger masters sync from Tally through the connector and are cached for matching. Auto-create missing ledgers is **off by default** (near-duplicates pollute real books); when explicitly enabled, names matching an existing master map to that master instead of creating a twin.
 
 ### 🛡 Safe Staging: Optional Vouchers in TallyPrime
 * **Non-Destructive Ingestion**: Vouchers are ingested with `<ISOPTIONAL>Yes</ISOPTIONAL>`. They land in Tally's **Optional Voucher Register** under *Exception Reports*.

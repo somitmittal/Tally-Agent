@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support — TallyBridge AI</title><style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:32px 16px;line-height:1.65}
+main{max-width:780px;margin:0 auto}h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:26px 0 8px}
+a{color:#34d399;display:inline-flex;align-items:center;min-height:44px}.muted{color:#94a3b8;font-size:14px}
+.card{background:#111827;border:1px solid #334155;border-radius:16px;padding:20px 24px;margin:18px 0}
+.warn{border-color:#b45309}nav a{margin-right:16px}li{margin:6px 0}*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}main{width:100%}p,li,.muted{overflow-wrap:anywhere}pre{max-width:100%}img{max-width:100%;height:auto}#supportContact,#operatorContact{overflow-wrap:anywhere}</style></head>
+<body><main>
+<nav><a href="/">&larr; TallyBridge AI</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/connector">Connect Tally</a></nav>
+
+<h1>Support</h1>
+<section class="card warn"><h2>Contact — read this first</h2>
+<p id="supportContact">Support contact loading…</p>
+<p id="operatorContact">Operator details loading…</p>
+<p><strong>Until a support address is published above, there is no
+human support channel</strong> — no email, phone or chat to reach.
+That is a pre-launch placeholder, stated plainly rather than hidden:
+a real support address and the operator's legal name/address must be
+published before paid launch. Payments are not live yet, so nobody
+can take payment or sell you credits today — <strong>do not pay
+anyone</strong> (UPI, link or otherwise) who claims they can. If your
+balance is zero, parsing and review still work; posting needs
+credits granted by your workspace administrator until checkout
+launches. The self-help fixes below cover the common cases.</p></section>
+<h2>Common fixes</h2>
+<h2>Out of credits</h2>
+<p>Parsing and review are included and keep working at zero balance.
+Posting charges 1 credit per voucher. Open Credits &amp; plans in
+your account menu to see your balance and full credit ledger
+(grants, charges, refunds).</p>
+<h2>Queued vouchers not posting</h2>
+<p>Check the connector is running on the Tally PC and TallyPrime is
+open with your company. Queued jobs can be cancelled from Credits
+&amp; plans / Connect Tally in the account menu while they are still
+queued — the credit is refunded. Jobs left queued for over 72 hours
+expire automatically with a refund; re-post when the connector is
+online.</p>
+<h2>Ledgers show as "to create" but already exist</h2>
+<p>Masters sync runs automatically when the connector pairs, and the
+Connect Tally panel refreshes live. To re-sync: account menu &rarr;
+Connect Tally &rarr; Sync masters from Tally. Masters older than
+24 hours are flagged stale. Auto-create missing ledgers is off by
+default to avoid near-duplicate ledgers; when posting, the confirm
+step lets you create genuinely missing ledgers for that batch.</p>
+<h2>Tally was closed and my credit was held</h2>
+<p>Posting retries automatically a few times over a few seconds. If
+TallyPrime is still unreachable, the job fails and the credit is
+auto-refunded — the credit ledger shows the hold and the refund with
+the reason, in IST. Open TallyPrime with your company, then re-post;
+retries never double-charge.</p>
+<h2>Connector install</h2>
+<p>See the <a href="/connector">connector download page</a>. The
+bundle is unsigned today; the included Windows script sets up a
+virtual environment, desktop/Start-menu shortcuts and auto-start,
+and prints exactly what it did.</p>
+<h2>Verification email did not arrive</h2>
+<p>Resend it from Account security. If no mail provider is configured
+on this deployment, the app says so honestly instead of claiming an
+email was sent; verification does not block sign-in, parsing or
+review.</p>
+
+<p class="muted">Last updated 30 December 2026. Launch draft — see the placeholder note on this page.</p>
+</main>
+<script>
+fetch('/api/platform/plans').then(function(r){return r.json();}).then(function(p){
+  var el=document.getElementById('supportContact');
+  if(el&&p.support) el.textContent=p.support.published?('Support email: '+p.support.email+' — '+p.support.note)
+    :(p.support.label+'. '+p.support.note);
+  var op=document.getElementById('operatorContact');
+  if(op&&p.operator) op.textContent=p.operator.published?p.operator.note
+    :(p.operator.label+'. '+p.operator.note+' Still to publish before paid launch: '+(p.operator.missing||[]).join('; ')+'.');
+}).catch(function(){});
+</script>
+</body></html>

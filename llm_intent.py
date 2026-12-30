@@ -56,6 +56,47 @@ OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 
 _cache: Dict[str, Any] = {"at": 0.0, "status": None}
 
+# Unified key slot: the web server registers a resolver backed by the
+# admin console's encrypted Cloud AI key slot (platform/llm_keys.py), so
+# a key saved there is the key AI entry uses when the provider env var
+# is unset. Resolver: provider -> (key|None, model|""). It is only ever
+# consulted for the exact provider, and consent gates are unchanged.
+_key_resolver = None
+
+
+def set_key_resolver(resolver) -> None:
+    global _key_resolver
+    _key_resolver = resolver
+    reset_cache()
+
+
+def _provider_key(provider: str) -> str:
+    env_var = {"gemini": "GEMINI_API_KEY",
+               "openrouter": "OPENROUTER_API_KEY"}.get(provider, "")
+    key = (os.environ.get(env_var) or "").strip() if env_var else ""
+    if key:
+        return key
+    if _key_resolver is not None:
+        try:
+            resolved, _model = _key_resolver(provider)
+            return (resolved or "").strip()
+        except Exception:
+            return ""
+    return ""
+
+
+def _provider_model(provider: str, env_model: str, default: str) -> str:
+    if env_model:
+        return env_model
+    if _key_resolver is not None:
+        try:
+            _key, model = _key_resolver(provider)
+            if model:
+                return model
+        except Exception:
+            pass
+    return default
+
 
 def reset_cache() -> None:
     _cache["at"] = 0.0
@@ -91,19 +132,23 @@ def config() -> Dict[str, Any]:
     return {
         "ollama_host": (os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).rstrip("/"),
         "ollama_model": os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
-        "gemini_model": os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL,
-        "gemini_key_set": bool(os.environ.get("GEMINI_API_KEY")),
+        "gemini_model": _provider_model("gemini", os.environ.get("GEMINI_MODEL") or "", DEFAULT_GEMINI_MODEL),
+        "gemini_key_set": bool(_provider_key("gemini")),
         "provider_pref": (os.environ.get("TALLYBRIDGE_LLM_PROVIDER") or "").lower(),
         "disabled": (os.environ.get("TALLYBRIDGE_LLM") or "").lower() in ("off", "0", "no"),
         # Total budget across ALL providers (critic round 7), not per provider.
         "timeout": _timeout_config(),
-        "gemini_consent_env": (os.environ.get("TALLYBRIDGE_GEMINI_CONSENT") or "").lower()
-                              in ("1", "yes", "true"),
+        "gemini_consent_env": ((os.environ.get("TALLYBRIDGE_GEMINI_CONSENT") or "").lower()
+                              in ("1", "yes", "true")
+                              or (os.environ.get("TALLYBRIDGE_CLOUD_CONSENT") or "").lower()
+                              in ("1", "yes", "true")),
         "gemini_base": (os.environ.get("GEMINI_BASE_URL") or GEMINI_BASE).rstrip("/"),
-        "openrouter_model": os.environ.get("OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
-        "openrouter_key_set": bool(os.environ.get("OPENROUTER_API_KEY")),
-        "openrouter_consent_env": (os.environ.get("TALLYBRIDGE_OPENROUTER_CONSENT") or "").lower()
-                                  in ("1", "yes", "true"),
+        "openrouter_model": _provider_model("openrouter", os.environ.get("OPENROUTER_MODEL") or "", DEFAULT_OPENROUTER_MODEL),
+        "openrouter_key_set": bool(_provider_key("openrouter")),
+        "openrouter_consent_env": ((os.environ.get("TALLYBRIDGE_OPENROUTER_CONSENT") or "").lower()
+                                  in ("1", "yes", "true")
+                                  or (os.environ.get("TALLYBRIDGE_CLOUD_CONSENT") or "").lower()
+                                  in ("1", "yes", "true")),
         "openrouter_base": (os.environ.get("OPENROUTER_BASE_URL") or OPENROUTER_BASE).rstrip("/"),
     }
 
@@ -574,9 +619,9 @@ def _gemini_schema(schema: Any) -> Any:
 
 
 def _gemini_call(cfg, system: str, user: str, schema: Dict, timeout: float, cancel_event=None) -> Dict[str, Any]:
-    key = os.environ.get("GEMINI_API_KEY") or ""
+    key = _provider_key("gemini")
     if not key:
-        raise LLMUnavailable("GEMINI_API_KEY not set")
+        raise LLMUnavailable("No Gemini key configured (env or admin key slot)")
     if not _gemini_base_ok(cfg["gemini_base"]):
         raise LLMUnavailable("GEMINI_BASE_URL is not Google's host — refusing to send the key")
     data = _post_json(
@@ -621,9 +666,9 @@ def _openrouter_call(cfg, system: str, user: str, schema: Dict, timeout: float,
     json_schema with require_parameters first; if the provider rejects
     response_format (HTTP 400), retries once with json_object and reports
     that honestly in schema_mode — never silently."""
-    key = os.environ.get("OPENROUTER_API_KEY") or ""
+    key = _provider_key("openrouter")
     if not key:
-        raise LLMUnavailable("OPENROUTER_API_KEY not set")
+        raise LLMUnavailable("No OpenRouter key configured (env or admin key slot)")
     if not _openrouter_base_ok(cfg["openrouter_base"]):
         raise LLMUnavailable("OPENROUTER_BASE_URL is not openrouter.ai — refusing to send the key")
     headers = {"Authorization": f"Bearer {key}",

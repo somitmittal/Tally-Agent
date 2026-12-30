@@ -9,5 +9,6 @@ if [ ! -x .venv/bin/python ]; then
   .venv/bin/python -m pip install --upgrade pip
   .venv/bin/python -m pip install -r requirements.txt
 fi
+export TALLYBRIDGE_LOCAL="${TALLYBRIDGE_LOCAL:-1}"
 echo "Starting TallyBridge at http://127.0.0.1:${1:-8080}  (Ctrl+C to stop)"
 exec .venv/bin/python app.py --port "${1:-8080}"

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terms — TallyBridge AI</title><style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:32px 16px;line-height:1.65}
+main{max-width:780px;margin:0 auto}h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:26px 0 8px}
+a{color:#34d399;display:inline-flex;align-items:center;min-height:44px}.muted{color:#94a3b8;font-size:14px}
+.card{background:#111827;border:1px solid #334155;border-radius:16px;padding:20px 24px;margin:18px 0}
+.warn{border-color:#b45309}nav a{margin-right:16px}li{margin:6px 0}*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}main{width:100%}p,li,.muted{overflow-wrap:anywhere}pre{max-width:100%}img{max-width:100%;height:auto}#supportContact,#operatorContact{overflow-wrap:anywhere}</style></head>
+<body><main>
+<nav><a href="/">&larr; TallyBridge AI</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/connector">Connect Tally</a></nav>
+
+<h1>Terms of use</h1>
+<section class="card warn"><h2>Honest status</h2>
+<p>Launch draft. Operator legal name, registered address, governing
+law and grievance contact are <strong>placeholders to be published
+before paid launch</strong> — the exact missing items are listed
+below. <strong>Payments are not live yet</strong>: checkout cannot
+take money and nobody can sell you credits today, whatever anyone
+claims. The Firm allowance shown (2,000 credits/month proposed at
+~₹7,000/year) is the concrete proposed launch allowance, to be
+confirmed in writing before any charge.</p>
+<p id="operatorContact">Operator details loading…</p>
+<p id="supportContact">Support contact loading…</p></section>
+<h2>What the service does</h2>
+<p>TallyBridge AI turns accounting entries and documents you provide
+into review-ready draft vouchers and, through the paired connector on
+your Tally PC, stages them in TallyPrime — as optional vouchers by
+default, so your accountant approves them in Tally before they affect
+the books. It does not file returns and is not tax or legal advice;
+you remain responsible for reviewing every voucher, ledger and amount
+before approval.</p>
+<h2>Credits</h2>
+<ul>
+<li>Parsing, review and AI drafting are included.</li>
+<li><strong>1 credit = 1 voucher posted to Tally.</strong> The credit
+is held when the voucher is queued and auto-refunded if the job
+fails, is cancelled while queued, or expires after 72 hours queued
+without the connector claiming it.</li>
+<li>Starter credits: one grant per mailbox (aliases share it);
+disposable email domains are refused; repeat grants from the same
+network/device are capped. Credits do not expire.</li>
+<li>Proposed Firm plan: ~₹7,000/year including 2,000 credits/month
+(24,000/year), unused credits rolling over; top-ups at pack rates.
+Proposed until checkout launches and terms are confirmed in
+writing.</li>
+<li>Until payments launch, further credits are granted only by your
+administrator.</li>
+</ul>
+<h2>Ledgers and auto-create</h2>
+<p>Ledger masters sync from Tally through the connector (automatically
+on pairing, re-runnable any time) and are cached for matching.
+<strong>Auto-create missing ledgers is off by default</strong>
+because creating a near-duplicate of an existing ledger pollutes
+real books; enabling it — including for a single batch in the
+confirm step — is your explicit choice, and names matching an
+existing master are mapped to that master instead of creating a
+twin.</p>
+<h2>Connector</h2>
+<p>The connector currently ships as an <strong>unsigned developer
+bundle</strong> (Python source plus a one-click Windows install
+script), not a signed installer. Windows may warn about unsigned
+scripts; verify the published SHA-256 and only download it from this
+server.</p>
+<h2>Your responsibilities</h2>
+<ul>
+<li>Only upload data you are authorised to process.</li>
+<li>Keep your password and pairing codes secret; pairing codes are
+one-time and expire.</li>
+<li>Review optional vouchers in Tally before approving them.</li>
+</ul>
+
+<p class="muted">Last updated 30 December 2026. Launch draft — see the placeholder note on this page.</p>
+</main>
+<script>
+fetch('/api/platform/plans').then(function(r){return r.json();}).then(function(p){
+  var el=document.getElementById('supportContact');
+  if(el&&p.support) el.textContent=p.support.published?('Support email: '+p.support.email+' — '+p.support.note)
+    :(p.support.label+'. '+p.support.note);
+  var op=document.getElementById('operatorContact');
+  if(op&&p.operator) op.textContent=p.operator.published?p.operator.note
+    :(p.operator.label+'. '+p.operator.note+' Still to publish before paid launch: '+(p.operator.missing||[]).join('; ')+'.');
+}).catch(function(){});
+</script>
+</body></html>

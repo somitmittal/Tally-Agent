@@ -44,4 +44,9 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8080, help="Port to bind web server (default: 8080)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
     args = parser.parse_args()
+    # Local launcher: explicit local single-user opt-in (hosted
+    # protections are the server default). Only on a loopback bind —
+    # exposing this launcher on the network stays fail-closed hosted.
+    if args.host in ("127.0.0.1", "localhost", "::1"):
+        os.environ.setdefault("TALLYBRIDGE_LOCAL", "1")
     run_web_server(port=args.port, host=args.host)

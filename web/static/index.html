@@ -64,6 +64,10 @@
           <span class="tally-setup-cta" id="tallySetupCta">Set up</span>
         </button>
 
+        <button type="button" class="ai-engine-pill hidden" id="creditsPill" title="Credits balance — parsing and review included; 1 credit per voucher posted to Tally">Credits: —</button>
+        <a href="#pricing" class="tb-front-link" id="frontPricingLink">Pricing</a>
+        <a href="/connector" class="tb-front-link" id="frontConnectorLink">Connect Tally</a>
+        <a href="#signin" class="tb-front-link tb-front-signin" id="frontSignInLink">Sign in</a>
         <button type="button" class="ai-engine-pill" id="aiEnginePill" title="Processing — Local, Cloud or Offline rules">Offline rules</button>
         <button type="button" class="ai-cmdk-btn" id="btnCopilot" aria-haspopup="dialog" aria-label="Ask AI" title="Ask TallyBridge (Ctrl/⌘ K)"><span aria-hidden="true">✦</span> Ask AI <kbd>⌘K</kbd></button>
         <button class="btn-theme-toggle" id="btnThemeToggle" aria-label="Toggle light or dark mode" title="Toggle Light / Dark mode">
@@ -119,7 +123,7 @@
             </span>
             <span class="dropdown-item-text">
               <span class="dropdown-item-title">Profile</span>
-              <span class="dropdown-item-sub">Google account details</span>
+              <span class="dropdown-item-sub">Account details</span>
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuHistory" role="menuitem">
@@ -132,6 +136,24 @@
             <span class="dropdown-item-text">
               <span class="dropdown-item-title">History</span>
               <span class="dropdown-item-sub">Day-wise processed files</span>
+            </span>
+          </button>
+          <button type="button" class="user-dropdown-item" id="btnMenuCredits" role="menuitem">
+            <span class="dropdown-item-text">
+              <span class="dropdown-item-title">Credits &amp; plans</span>
+              <span class="dropdown-item-sub" id="menuCreditsSub">Balance and credit packs</span>
+            </span>
+          </button>
+          <button type="button" class="user-dropdown-item" id="btnMenuConnector" role="menuitem">
+            <span class="dropdown-item-text">
+              <span class="dropdown-item-title">Connect Tally</span>
+              <span class="dropdown-item-sub">Download connector + pairing wizard</span>
+            </span>
+          </button>
+          <button type="button" class="user-dropdown-item" id="btnMenuSecurity" role="menuitem">
+            <span class="dropdown-item-text">
+              <span class="dropdown-item-title">Account security</span>
+              <span class="dropdown-item-sub">Verify email, change password</span>
             </span>
           </button>
           <div class="user-dropdown-divider"></div>
@@ -202,7 +224,7 @@
           <div class="auth-highlights">
             <div class="auth-highlight-item">
               <span class="hl-icon" aria-hidden="true">✓</span>
-              <span>Works offline on this computer — client files stay local</span>
+              <span id="localityHighlight">Hosted workspace — documents you upload are processed in your workspace; Tally stays on your PC via the paired connector</span>
             </div>
             <div class="auth-highlight-item">
               <span class="hl-icon" aria-hidden="true">✓</span>
@@ -219,6 +241,32 @@
 
             <button type="button" id="btnDemoEntry" class="btn-primary-commit btn-demo-entry">Explore the demo — no sign-in</button>
             <p class="auth-demo-note">Invented clients and amounts. Nothing is filed, sent or posted.</p>
+            <details class="tb-demo-story" id="demoStory">
+              <summary>Watch the short demo (real screens, sample data)</summary>
+              <img src="/static/demo/demo-storyboard.gif" alt="Storyboard of the TallyBridge demo: front door, home dashboard with sample clients, and money-to-recover queue" loading="lazy">
+              <p>Recorded from the real demo workspace with invented data. <a href="/static/demo/storyboard.html">Open the storyboard</a> for stills and captions.</p>
+            </details>
+            <form id="signinForm" class="tb-auth-form" novalidate>
+              <h2 id="signin">Sign in with email</h2>
+              <label>Email
+                <input id="signinEmail" name="email" type="email" autocomplete="email" placeholder="you@firm.in" required></label>
+              <label>Password
+                <input id="signinPassword" name="password" type="password" autocomplete="current-password" required></label>
+              <button type="submit" class="btn-primary-commit" id="btnEmailSignIn">Sign in</button>
+              <p class="tb-auth-links"><button type="button" class="tb-link-btn" id="btnForgot">Forgot password?</button>
+              <span aria-hidden="true">·</span>
+              <button type="button" class="tb-link-btn" id="btnResendVerify">Resend verification email</button></p>
+              <p id="signinStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+            </form>
+            <form id="resetForm" class="tb-auth-form hidden" novalidate>
+              <h2>Set a new password</h2>
+              <p>Your reset link was recognised. Choose a new password (10+ characters); other sessions will be signed out.</p>
+              <label>New password
+                <input id="resetPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+              <button type="submit" class="btn-primary-commit" id="btnResetPassword">Update password</button>
+              <p id="resetStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+            </form>
+            <p id="verifyStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
             <a href="/api/auth/google/login" id="btnGoogleSignIn" class="btn-google-signin" style="text-decoration: none;">
               <svg class="google-g-icon" viewBox="0 0 24 24" width="20" height="20">
                 <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
@@ -228,7 +276,102 @@
               </svg>
               <span>Sign in with Google</span>
             </a>
+            <p class="auth-signup-note">New here? <a href="#signup">Create a workspace</a> — active instantly with <strong>100 free starter credits</strong>. No approval wait, no card.</p>
           </div>
+
+          <div class="tb-wedge" role="note">
+            <strong>Why TallyBridge:</strong> other tools stop at bank entries or
+            one document type. TallyBridge takes <em>any</em> accounting entry —
+            bank, sales, purchase, journal, payment, receipt — stages it as an
+            optional voucher your accountant approves in Tally, and ranks the
+            money blocked across clients by rupees &times; deadline.
+            <span id="localityWedge">Hosted: documents you upload go to your workspace for processing with the Local engine — no cloud AI unless you explicitly consent — and posting reaches Tally only through the paired connector on your PC.</span>
+          </div>
+
+          <section class="tb-signup" id="signup" aria-labelledby="signupTitle">
+            <h2 id="signupTitle">Create your workspace</h2>
+            <p>Sign up with email and password and start immediately —
+               <strong>100 starter credits</strong> on signup (one grant
+               per mailbox; disposable addresses are refused). No
+               approval wait, no trial clock, no card.
+               <strong>Parsing and review are included</strong> — credits
+               are spent only when a voucher posts to Tally
+               (1 credit per posted voucher).</p>
+            <form id="signupForm" novalidate>
+              <label>Firm / workspace name
+                <input id="signupWorkspace" name="workspace_name" autocomplete="organization" placeholder="Sharma &amp; Co" required></label>
+              <label>Your name
+                <input id="signupName" name="display_name" autocomplete="name" placeholder="Full name"></label>
+              <label>Work email
+                <input id="signupEmail" name="email" type="email" autocomplete="email" placeholder="you@firm.in" required></label>
+              <label>Password (10+ characters)
+                <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+              <input id="signupWebsite" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+              <button type="submit" class="btn-primary-commit" id="btnSignup">Create workspace + 100 free credits</button>
+              <p id="signupStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+
+          <section class="tb-pricing" id="pricing" aria-labelledby="pricingTitle">
+            <h2 id="pricingTitle">Pricing — credits only</h2>
+            <p class="tb-pricing-note"><strong>Payments are not live yet — checkout cannot take money today.</strong>
+               Starter credits are free; further credits are granted by
+               your administrator until checkout launches. Indicative
+               anchors from comparable tools: TaxOne at about &#8377;7,000/year and
+               Ira at about &#8377;1/page. The Firm allowance below is
+               concrete (2,000 credits/month proposed) so you can do
+               the maths today.</p>
+            <div class="tb-price-grid" id="priceGrid">
+              <article class="tb-price-card">
+                <h3>Starter</h3><p class="tb-price">&#8377;0</p>
+                <ul><li>100 starter credits on signup (one grant per mailbox)</li>
+                <li>Parsing, review and AI drafting included</li>
+                <li>1 credit per voucher posted to Tally</li>
+                <li>Full entry creation, optional vouchers</li>
+                <li>Connector for your Tally PC included</li>
+                <li>Credits never expire</li></ul>
+                <a class="btn-secondary tb-buy-btn" href="#signup">Start free</a>
+              </article>
+              <article class="tb-price-card tb-price-featured">
+                <h3>Firm (proposed)</h3><p class="tb-price">~&#8377;7,000 <span>/ year</span></p>
+                <ul><li><strong>2,000 credits/month included (24,000/year)</strong> — ~2,000 posted vouchers a month, parsing included</li>
+                <li>Unused monthly credits roll over; credits never expire</li>
+                <li>Top-ups at pack rates (~&#8377;0.80&ndash;1.00 per posted voucher)</li>
+                <li>Connector for your Tally PC included</li>
+                <li>Proposed allowance — confirmed in writing before any charge; checkout is not live yet</li></ul>
+                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="firm">Buy Firm — payments not live</button>
+              </article>
+              <article class="tb-price-card">
+                <h3>Credit packs (indicative)</h3><p class="tb-price">~&#8377;1 <span>/ posted voucher</span></p>
+                <ul><li>500 credits ~&#8377;500 · 2,000 ~&#8377;1,800 · 5,000 ~&#8377;4,000</li>
+                <li>Parsing included — 1 credit per voucher posted to Tally</li>
+                <li>Balance always visible; retries never double-charge</li>
+                <li>Top-ups via checkout once payments launch</li></ul>
+                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-500">Buy 500 credits — payments not live</button>
+                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-2000">Buy 2,000 credits — payments not live</button>
+                <button type="button" class="btn-secondary tb-buy-btn" data-checkout="pack-5000">Buy 5,000 credits — payments not live</button>
+              </article>
+            </div>
+            <p id="checkoutStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
+            <p class="tb-pricing-note"><strong>How credits work:</strong>
+               parsing, review and AI drafting are included. The only
+               charge is 1 credit per voucher posted to Tally, held when
+               queued and auto-refunded if it fails, is cancelled while
+               queued, or expires after 72 hours queued. An empty
+               balance blocks posting only — never parsing or review.
+               Retries never double-charge. The demo and a local install
+               are never billed.</p>
+            <p class="tb-pricing-note"><strong>Connect your Tally PC:</strong>
+               download the connector bundle, double-click the one-click
+               Windows install script (creates a venv, shortcuts and
+               auto-start) and pair it with a one-time code — see the
+               <a href="/connector">connector download page</a>.
+               Honest status: unsigned developer bundle today, signed
+               installer not shipped yet.</p>
+            <p class="tb-pricing-note"><a href="/privacy">Privacy</a> ·
+               <a href="/terms">Terms</a> · <a href="/support">Support</a>
+               <span id="frontSupportNote"></span></p>
+          </section>
         </div>
       </section>
       
@@ -253,6 +396,23 @@
           </div>
           <div class="tb-hero-side">
             <div class="tb-rings" id="homeRings" aria-live="polite" aria-label="Readiness by desk"></div>
+          </div>
+        </div>
+        <div id="zeroCreditsBanner" class="tb-zero-banner hidden" role="alert">
+          <strong>Out of credits — posting is paused, parsing still works.</strong>
+          <span id="zeroCreditsText">You can keep uploading, parsing and reviewing vouchers for free. Posting to Tally needs credits (1 per voucher). Payments are not live yet, so ask your administrator to grant credits.</span>
+          <span class="tb-zero-actions">
+            <button type="button" class="btn-secondary" id="btnZeroCredits">View credits &amp; ledger</button>
+            <a class="btn-secondary tb-zero-support" href="/support">Support</a>
+          </span>
+        </div>
+        <div id="firstRunCta" class="tb-empty hidden" aria-live="polite">
+          <h2>Start here — two steps to your first voucher</h2>
+          <p id="firstRunText">1. Connect Tally: register your company and pair the connector on the Tally PC. &nbsp;&rarr;&nbsp; 2. Upload your first document (bank statement, invoice, journal — any entry) and review the draft vouchers. Posting queues to your connector and lands as optional vouchers you approve in Tally.</p>
+          <p id="firstRunCredits" class="text-dim-sm"></p>
+          <div class="tb-head-actions">
+            <button type="button" class="btn-primary-commit" id="btnFirstRunConnect">Connect Tally</button>
+            <button type="button" class="btn-secondary" id="btnFirstRunUpload">Upload first document</button>
           </div>
         </div>
         <div class="ai-brief hidden" id="homeAgentBrief" aria-live="polite"></div>
@@ -713,10 +873,9 @@
         <div class="engine-selector-container">
           <span class="engine-selector-label">Processing Mode:</span>
           <div class="engine-selector-pills">
-            <button type="button" class="engine-pill active" data-engine="local" id="engineBtnLocal" title="Processed on this computer — nothing sent out">
-              
+            <button type="button" class="engine-pill active" data-engine="local" id="engineBtnLocal" title="Local engine in your workspace — no cloud AI provider">
               <span class="pill-title">Local</span>
-              <span class="pill-badge offline">OFFLINE</span>
+              <span class="pill-badge offline" id="engineLocalBadge">NO CLOUD AI</span>
             </button>
             <button type="button" class="engine-pill" data-engine="llm" id="engineBtnLlm" title="Cloud AI processing — consent required">
               
@@ -740,6 +899,7 @@
             <div class="drop-text-content">
               <h3>Drop your document here, or <span class="browse-link">browse</span></h3>
               <p>PDF, Excel, CSV or scans — statements, invoices, journals and more</p>
+              <p class="text-dim-sm" id="uploadCostPreview"></p>
             </div>
             <div class="file-badges">
               <span class="badge">PDF</span>
@@ -883,7 +1043,7 @@
               <span class="metric-label">LEDGERS</span>
               <div class="ledger-metrics-wrap">
                 <span class="metric-pill matched" id="hudMatchedLedgersCount" title="Already exist in Tally">0 in Tally</span>
-                <span class="metric-pill new" id="hudNewLedgersCount" title="Not in Tally yet — created only if you keep auto-create on">0 to create</span>
+                <span class="metric-pill new" id="hudNewLedgersCount" title="Not in synced Tally masters — auto-create is off by default; sync masters or pick an existing ledger">0 to create</span>
               </div>
             </div>
             <div class="metric-card" id="hudComplianceCard">
@@ -1002,11 +1162,11 @@
 
             <!-- AUTO CREATE MASTERS TOGGLE -->
             <label class="toggle-control">
-              <input type="checkbox" id="checkAutoCreateMasters" checked>
+              <input type="checkbox" id="checkAutoCreateMasters">
               <div class="toggle-slider"></div>
               <div class="toggle-text-block">
-                <span class="toggle-title">Auto-create Missing Ledgers</span>
-                <span class="toggle-caption">Registers new parties under Sundry Creditors/Debtors or Incomes/Expenses</span>
+                <span class="toggle-title">Auto-create Missing Ledgers (off by default)</span>
+                <span class="toggle-caption">Off is safer: a near-duplicate of an existing ledger pollutes your books. Sync masters first; turn this on only for genuinely new parties.</span>
               </div>
             </label>
           </div>
@@ -1706,17 +1866,29 @@
         <button type="button" class="tb-modal-close" id="btnTallyWizardClose" aria-label="Close connection setup">&times;</button>
       </div>
       <p class="tb-modal-status" id="tallyWizardStatus">Checking connection…</p>
-      <ol class="tb-wizard-steps">
-        <li><strong>Open TallyPrime</strong> on this computer and open your company.</li>
-        <li>In Tally, press <strong>F1 (Help) &rarr; Settings &rarr; Connectivity</strong>.</li>
-        <li>Set <strong>&ldquo;TallyPrime acts as&rdquo;</strong> to <strong>Server</strong> and keep the default connection setting. Accept and restart Tally if asked.</li>
-        <li>Come back here and test the connection.</li>
+      <ol class="tb-wizard-steps" id="tallyWizardSteps">
+        <li><strong>Register your company</strong> (name exactly as in Tally) in Connect Tally — this binds it to your workspace, no administrator needed.</li>
+        <li><strong>Download the connector</strong> on the PC where TallyPrime runs and pair it with the one-time code.</li>
+        <li>On that PC, open your company in TallyPrime and enable <strong>F1 (Help) &rarr; Settings &rarr; Connectivity &rarr; &ldquo;TallyPrime acts as&rdquo; Server</strong>.</li>
+        <li>Leave the connector running — the status pill turns green when it heartbeats, and queued vouchers post automatically.</li>
       </ol>
       <div class="tb-modal-actions">
-        <button type="button" class="btn-primary-commit" id="btnTallyTest">Test connection</button>
+        <button type="button" class="btn-primary-commit" id="btnTallyTest">Check connector status</button>
+        <button type="button" class="btn-secondary" id="btnTallyWizardConnect">Open Connect Tally</button>
         <button type="button" class="btn-secondary" id="btnTallyMock">Use demo Tally instead</button>
       </div>
       <p class="text-dim-sm" id="tallyMockNote">Demo Tally is a safe practice company on this computer — vouchers post there, never to your real books. It is always labelled &ldquo;Demo Tally&rdquo;.</p>
+    </div>
+
+    <!-- ACCOUNT PANEL: credits/checkout, connector wizard, security -->
+    <div class="tb-account-backdrop hidden" id="accountBackdrop" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
+      <div class="tb-account-panel">
+        <div class="tb-account-head">
+          <h2 id="accountTitle">Your account</h2>
+          <button type="button" class="btn-secondary" id="btnAccountClose">Close</button>
+        </div>
+        <div id="accountBody"></div>
+      </div>
     </div>
 
     <!-- TOAST NOTIFICATION CONTAINER -->

@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+.env
+.platform
+.web_uploads
+__pycache__
+*.pyc
+node_modules
+mobile/node_modules
+src-tauri/target
+*.mp4
+Test_Output.png

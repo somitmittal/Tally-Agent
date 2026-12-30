@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "web"))
 _TMP = tempfile.mkdtemp(prefix="tb-ws-test-")
 os.environ["TALLYBRIDGE_WORKSPACES_DIR"] = str(Path(_TMP) / "workspaces")
 os.environ["ALLOW_DEMO_AUTH"] = "1"
+os.environ["TALLYBRIDGE_LOCAL"] = "1"  # local/demo harness (fail-closed default otherwise)
 
 import server as srv  # noqa: E402
 from workspace_state import (bind_workspace, migrate_legacy_state,  # noqa: E402
