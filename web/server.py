@@ -2442,10 +2442,43 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 WORKSPACE_ROOT / "web" / "static" / "connector.html",
                 "text/html; charset=utf-8")
         if path == "/api/connector/info":
+            for exe_candidate in (
+                WORKSPACE_ROOT / "web" / "static" / "downloads" / "TallyBridge-Connector.exe",
+                WORKSPACE_ROOT / "connector_agent" / "dist" / "TallyBridge-Connector.exe",
+            ):
+                if exe_candidate.is_file():
+                    raw = exe_candidate.read_bytes()
+                    return self._send_json_raw({
+                        "filename": exe_candidate.name,
+                        "version": "1.0.0",
+                        "size_bytes": len(raw),
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                        "signed": False,
+                        "kind": "windows-standalone-exe",
+                    })
             from connector_agent.bundle import bundle_info
             return self._send_json_raw(
                 bundle_info(self._connector_origin()))
         if path == "/api/connector/download":
+            for exe_candidate in (
+                WORKSPACE_ROOT / "web" / "static" / "downloads" / "TallyBridge-Connector.exe",
+                WORKSPACE_ROOT / "connector_agent" / "dist" / "TallyBridge-Connector.exe",
+            ):
+                if exe_candidate.is_file():
+                    data = exe_candidate.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header(
+                        "Content-Disposition",
+                        f'attachment; filename="{exe_candidate.name}"')
+                    self.send_header(
+                        "X-Bundle-SHA256",
+                        hashlib.sha256(data).hexdigest())
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
             from connector_agent.bundle import BUNDLE_NAME, build_bundle
             data = build_bundle(self._connector_origin())
             self.send_response(200)

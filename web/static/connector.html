@@ -3,101 +3,117 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Connect Tally — Bridge connector download</title>
+<title>Connect TallyPrime — TallyBridge AI</title>
 <style>
-  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:32px 16px;line-height:1.6}
-  main{max-width:760px;margin:0 auto}
-  .card{background:#111827;border:1px solid #334155;border-radius:16px;padding:24px;margin:18px 0}
-  h1{margin:0 0 8px;font-size:30px} h2{margin:0 0 10px;font-size:20px}
-  a{color:#34d399;display:inline-flex;align-items:center;min-height:44px} .muted{color:#94a3b8;font-size:14px}
-  .btn{display:inline-flex;align-items:center;min-height:44px;background:#0d9488;color:#fff;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:12px;margin:8px 0}
+  :root{--bg:#0b1120;--card:#111827;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#0d9488;--accent-hover:#0f766e;--link:#34d399;--warn:#f59e0b}
+  *{box-sizing:border-box}
+  html,body{max-width:100%;overflow-x:hidden}
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);margin:0;padding:32px 16px;line-height:1.6}
+  main{max-width:740px;margin:0 auto;width:100%}
+  .nav{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:14px;margin-bottom:18px}
+  a{color:var(--link);text-decoration:none}
+  a:hover{text-decoration:underline}
+  h1{margin:0 0 8px;font-size:30px;letter-spacing:-0.02em}
+  h2{margin:0 0 10px;font-size:19px}
+  .lead{color:var(--muted);font-size:16px;margin:0 0 22px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin:18px 0}
+  .hero-cta{display:flex;flex-direction:column;gap:10px;align-items:flex-start;border-color:rgba(13,148,136,0.55);background:linear-gradient(135deg,rgba(13,148,136,0.12),rgba(17,24,39,0.95))}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;background:var(--accent);color:#fff;font-weight:700;font-size:15px;text-decoration:none;padding:12px 24px;border-radius:12px;transition:background .15s}
+  .btn:hover{background:var(--accent-hover);text-decoration:none}
+  .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text);font-weight:600;padding:10px 18px;border-radius:10px;min-height:42px;display:inline-flex;align-items:center}
+  .btn-ghost:hover{border-color:var(--link);text-decoration:none}
+  .muted{color:var(--muted);font-size:14px;margin:0}
+  .steps{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:14px}
+  .step{display:flex;gap:14px;align-items:flex-start;padding:14px;border-radius:12px;background:rgba(15,23,42,0.55);border:1px solid rgba(51,65,85,0.65)}
+  .step-num{flex:0 0 30px;height:30px;border-radius:50%;background:rgba(13,148,136,0.2);color:var(--link);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px}
+  .step strong{display:block;margin-bottom:2px}
+  .kbd{display:inline-block;padding:1px 7px;border-radius:6px;border:1px solid var(--border);background:#0f172a;font-size:12px;font-weight:600;color:var(--text)}
+  .badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:rgba(13,148,136,0.18);color:var(--link)}
+  .badge-warn{background:rgba(245,158,11,0.16);color:#fcd34d}
+  .safety-list{padding-left:18px;margin:8px 0 0}
+  .safety-list li{margin:8px 0;color:var(--muted)}
+  details{border:1px solid var(--border);border-radius:14px;background:var(--card);padding:16px 20px;margin:18px 0}
+  summary{cursor:pointer;font-weight:600;color:var(--text);list-style:none;display:flex;align-items:center;justify-content:space-between}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+";color:var(--muted);font-size:18px}
+  details[open] summary::after{content:"\2212"}
+  .adv-body{margin-top:14px;font-size:14px;color:var(--muted)}
   code,.mono{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
-  pre{background:#0b1120;border:1px solid #334155;border-radius:10px;padding:14px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-  ol li{margin:10px 0}
-  .warn{border-color:#b45309}
-  *{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}main{width:100%}p,li,.muted{overflow-wrap:anywhere}pre{max-width:100%}img{max-width:100%;height:auto}
-  #bundleInfo{overflow-wrap:anywhere;word-break:break-word}
+  pre{background:#0b1120;border:1px solid var(--border);border-radius:10px;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}
+  .note{font-size:13px;color:var(--muted);margin-top:10px}
 </style>
 </head>
 <body>
 <main>
-  <p><a href="/">&larr; TallyBridge AI</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a></p>
-  <h1>Connect your Tally PC</h1>
-  <p>The Bridge connector runs on the Windows PC where TallyPrime runs.
-     It only makes <strong>outbound</strong> connections to this server —
-     no port forwarding, no static IP, no firewall hole. Tally itself is
-     only ever talked to locally on that PC.</p>
+  <nav class="nav" aria-label="Primary">
+    <a href="/">&larr; Back to TallyBridge AI</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="/support">Support</a>
+  </nav>
 
-  <section class="card warn">
-    <h2>Honest status</h2>
-    <p>What you can download today is an <strong>unsigned developer
-       bundle</strong> (Python source + a one-click Windows install
-       script), <strong>not a signed Windows installer</strong> and not
-       a tray app. Windows may warn about unsigned scripts. Do not
-       download the connector from anywhere else; verify the SHA-256
-       below matches the file you downloaded.</p>
-    <p class="muted" id="bundleInfo">Loading bundle details…</p>
-    <a class="btn" href="/api/connector/download" id="downloadBtn">Download connector bundle (.zip)</a>
+  <h1>Connect your TallyPrime PC</h1>
+  <p class="lead">Works with your local TallyPrime or our cloud web app — no static IP, no router changes, and no IT setup required.</p>
+
+  <section class="card hero-cta">
+    <span class="badge" id="bundleBadge">Checking installer…</span>
+    <h2 style="margin:2px 0">TallyBridge Connector for Windows</h2>
+    <p class="muted" id="bundleSummary">Install once on the computer where TallyPrime runs. It connects outbound securely and keeps Tally completely local to your office PC.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:6px">
+      <a class="btn" href="/api/connector/download" id="downloadBtn">Download TallyBridge Connector</a>
+      <a class="btn-ghost" href="/">Open Web App</a>
+    </div>
+    <p class="note" id="bundleNote"></p>
   </section>
 
   <section class="card">
-    <h2>Install and pair (about 5 minutes)</h2>
-    <ol>
-      <li><strong>Sign up / sign in</strong> on the <a href="/">web app</a>
-          (100 starter credits, one grant per mailbox; parsing is
-          included, credits are spent only when a voucher posts).</li>
-      <li>Open your account menu &rarr; <strong>Connect Tally</strong>,
-          register your company name exactly as it appears in Tally,
-          and mint a <strong>one-time pairing code</strong> (valid
-          15 minutes).</li>
-      <li>On the Tally PC: install Python 3.11+, unzip the bundle to a
-          permanent folder (e.g. <span class="mono">C:\BridgeAI\Connector</span>),
-          open your company in TallyPrime and enable Tally's
-          connectivity server.</li>
-      <li><strong>Double-click <span class="mono">install-connector.bat</span></strong>
-          in the unzipped folder. It creates a virtual environment,
-          installs the connector's two runtime packages, creates
-          Desktop / Start Menu shortcuts and a Startup shortcut
-          (auto-start at sign-in), asks for this server's address and
-          your pairing code, pairs, and starts the connector.
-          No admin rights and no inbound firewall rule.</li>
-      <li>Back in the web app, <strong>masters sync runs
-          automatically on pairing</strong> — ledger names are fetched
-          from Tally so review matches your real ledgers, and the
-          Connect Tally panel refreshes live. Re-sync any time with
-          <strong>Sync masters from Tally</strong> (masters older than
-          24 hours are flagged stale). Auto-create missing ledgers is
-          off by default; you can enable it for a batch in the
-          confirm step when posting.</li>
+    <h2>Set up in 3 simple steps (about 2 minutes)</h2>
+    <ol class="steps">
+      <li class="step">
+        <span class="step-num">1</span>
+        <div>
+          <strong>Turn on connectivity inside TallyPrime</strong>
+          <span class="muted">Open your company in TallyPrime, press <span class="kbd">F1</span> (Help) &rarr; <span class="kbd">Settings</span> &rarr; <span class="kbd">Connectivity</span>, and set <strong>TallyPrime acts as: Server</strong> (Port <strong>9000</strong>).</span>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-num">2</span>
+        <div>
+          <strong>Download &amp; open the Connector on your Tally PC</strong>
+          <span class="muted">Click the download button above. On Windows, open the downloaded file and follow the simple screen — no administrator rights or firewall changes needed.</span>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-num">3</span>
+        <div>
+          <strong>Enter your 1-time pairing code</strong>
+          <span class="muted">In the TallyBridge web app, open <strong>Account &rarr; Connect Tally</strong> to copy your 1-time code (valid for 15 minutes). Paste it into the Connector and your Tally ledgers sync automatically.</span>
+        </div>
+      </li>
     </ol>
-    <p>Manual alternative (any OS), from the unzipped folder:</p>
-    <pre id="pairCommands">python -m connector_agent --server THIS-SERVER pair --code XXXX-XXXX-XXXX --name "Office PC"
-python -m connector_agent --server THIS-SERVER run --executor tally</pre>
-    <p class="muted">The pairing wizard in the web app fills in this
-       server's address and your code for you, and shows the agent's
-       heartbeat once it connects. The agent token is stored only in
-       <span class="mono">~/.bridge-ai/agent-state.json</span> on the
-       Tally PC.</p>
   </section>
 
   <section class="card">
-    <h2>Safety properties</h2>
-    <ul>
-      <li>Pairing codes are one-time, expire in 15 minutes, and are
-          scoped to the companies you name.</li>
-      <li>Every job is signature-checked and refused if its company is
-          outside the agent's allowed list.</li>
-      <li>Vouchers stage as <em>optional</em> by default — your
-          accountant approves them in Tally. Auto-create missing
-          ledgers is off by default; names matching an existing
-          master map to that master instead of creating a twin.</li>
-      <li>Queued jobs can be cancelled while queued (credit
-          refunded) and expire after 72 hours queued with a refund,
-          so a switched-off PC never strands credits.</li>
-      <li>Revoke an agent any time from the admin console; it stops
-          claiming jobs immediately.</li>
+    <h2>Built for safe CA &amp; client books</h2>
+    <ul class="safety-list">
+      <li><strong style="color:var(--text)">Your books stay on your PC:</strong> TallyPrime is never exposed to the internet. Only outbound encrypted requests are used.</li>
+      <li><strong style="color:var(--text)">Optional vouchers by default:</strong> Entries land as optional drafts for your accountant's final review inside Tally.</li>
+      <li><strong style="color:var(--text)">Strict company isolation:</strong> Each pairing code only accesses the exact Tally company name you approve.</li>
+      <li><strong style="color:var(--text)">Revoke any time:</strong> Disconnect a PC instantly from the web app; any queued vouchers are cancelled with credits refunded.</li>
     </ul>
   </section>
+
+  <details>
+    <summary>For IT Admins, Mac/Linux &amp; Verification Details</summary>
+    <div class="adv-body">
+      <p id="bundleInfo">Loading package details…</p>
+      <p>If your downloaded package is the portable Python bundle (<code>.zip</code>), unzip it to a permanent folder (e.g. <code>C:\BridgeAI\Connector</code>) and double-click <code>install-connector.bat</code> (requires Python 3.11+). Windows SmartScreen may show a warning for unsigned scripts — verify the SHA-256 checksum above before running.</p>
+      <p>Manual setup commands (optional, for IT admins / non-Windows machines):</p>
+      <pre id="pairCommands">python -m connector_agent --server THIS-SERVER pair --code XXXX-XXXX-XXXX --name "Office PC"
+python -m connector_agent --server THIS-SERVER run --executor tally</pre>
+      <p class="muted">Pairing tokens are stored locally at <span class="mono">~/.bridge-ai/agent-state.json</span>.</p>
+    </div>
+  </details>
 </main>
 <script>
 (function(){
@@ -105,14 +121,35 @@ python -m connector_agent --server THIS-SERVER run --executor tally</pre>
   document.getElementById('pairCommands').textContent =
     'python -m connector_agent --server ' + origin + ' pair --code XXXX-XXXX-XXXX --name "Office PC"\n' +
     'python -m connector_agent --server ' + origin + ' run --executor tally';
-  fetch('/api/connector/info').then(function(r){return r.json();}).then(function(info){
+
+  fetch('/api/connector/info').then(function(r){ return r.json(); }).then(function(info){
+    var isExe = Boolean(info.filename && info.filename.toLowerCase().endsWith('.exe'));
+    var badge = document.getElementById('bundleBadge');
+    var btn = document.getElementById('downloadBtn');
+    var note = document.getElementById('bundleNote');
+    var sizeLabel = info.size_bytes ? (info.size_bytes > 1048576
+      ? (info.size_bytes / 1048576).toFixed(1) + ' MB'
+      : Math.round(info.size_bytes / 1024) + ' KB') : '';
+
+    if (isExe) {
+      badge.textContent = 'Ready to install · Windows (.exe)';
+      badge.className = 'badge';
+      btn.textContent = 'Download TallyBridge Connector (.exe)';
+      note.textContent = 'Includes everything needed — no Python or extra software required.' + (sizeLabel ? ' Size: ' + sizeLabel + '.' : '');
+    } else {
+      badge.textContent = 'Portable bundle (.zip) · v' + (info.version || 'dev');
+      badge.className = 'badge badge-warn';
+      btn.textContent = 'Download Connector Package (.zip)';
+      note.textContent = 'Unzip and double-click install-connector.bat on your Tally PC. (Standalone Windows .exe installer is coming once code-signing is complete.)';
+    }
     document.getElementById('bundleInfo').textContent =
-      info.filename + ' · version ' + info.version + ' · ' +
-      Math.round(info.size_bytes/1024) + ' KB · SHA-256 ' + info.sha256 +
-      ' · signed: no (unsigned developer bundle)';
+      info.filename + ' · version ' + (info.version || 'dev') +
+      (sizeLabel ? ' · ' + sizeLabel : '') +
+      (info.sha256 ? ' · SHA-256: ' + info.sha256 : '') +
+      ' · signed: ' + (info.signed ? 'yes' : 'no');
   }).catch(function(){
-    document.getElementById('bundleInfo').textContent =
-      'Bundle details unavailable right now — the download button still works.';
+    document.getElementById('bundleBadge').textContent = 'Connector download ready';
+    document.getElementById('bundleInfo').textContent = 'Package details unavailable right now — the download button still works.';
   });
 })();
 </script>

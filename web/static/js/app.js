@@ -385,6 +385,8 @@
     }
     const demoBtn = document.getElementById('btnDemoEntry');
     if (demoBtn) demoBtn.addEventListener('click', enterDemo);
+    const signupDemoBtn = document.getElementById('btnSignupTryDemo');
+    if (signupDemoBtn) signupDemoBtn.addEventListener('click', enterDemo);
     const signupForm = document.getElementById('signupForm');
     if (signupForm) signupForm.addEventListener('submit', submitSignup);
     const signinForm = document.getElementById('signinForm');
@@ -976,6 +978,19 @@
     body.innerHTML = '<p>Loading your account…</p>';
     const account = await refreshAccount();
     if (!account || !account.registered) {
+      if (section === 'accountConnector') {
+        body.innerHTML =
+          '<h3 id="accountConnector">Connect TallyPrime</h3>' +
+          '<p>Download the TallyBridge Connector on the Windows PC where TallyPrime runs — ' +
+          'no IT setup, static IP, or router changes required.</p>' +
+          '<p style="margin:14px 0"><a class="btn-primary-commit" href="/connector" style="display:inline-flex;align-items:center;text-decoration:none;padding:10px 18px;">Open Connector Download &amp; Guide &rarr;</a></p>' +
+          '<p class="muted">When you are ready to connect your own live Tally company, ' +
+          '<a href="#signup" id="accountSignupLink">create a free workspace</a> ' +
+          '(100 starter credits, no card) to get your 1-time pairing code.</p>';
+        const link = document.getElementById('accountSignupLink');
+        if (link) link.addEventListener('click', closeAccountPanel);
+        return;
+      }
       body.innerHTML = '<p>This sign-in (' + escapeHtml((account && account.email) || (state.user && state.user.email) || '') +
         ') has no workspace yet. Create one here — 100 starter credits ' +
         '(one grant per mailbox), no approval wait. Parsing is included.</p>' +
@@ -1525,7 +1540,7 @@
         const conn = d.connector || {};
         const needsCompany = d.online && !d.is_demo && !state.companyOpen;
         el.statusDot.className = `status-dot ${d.online && !needsCompany ? 'online' : (conn.paired ? 'warning' : 'offline')}`;
-        el.statusEndpoint.textContent = d.is_demo ? 'Demo Tally on'
+        el.statusEndpoint.textContent = d.is_demo ? 'Demo Tally'
           : d.hosted
             ? (conn.online ? 'Connector online'
                : conn.paired ? 'Connector offline' : 'Connect Tally')

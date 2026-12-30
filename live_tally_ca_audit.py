@@ -122,6 +122,7 @@ def query_vouchers(client: TallyClient, from_date: str = "20260401", to_date: st
 def call_push_handler(company: str, vouchers: List[Dict[str, Any]], auto_create: bool = True,
                       is_optional: bool = False, registry_path: Optional[Path] = None) -> Dict[str, Any]:
     handler = object.__new__(TallyApiHandler)
+    handler.headers = {}
     captured: Dict[str, Any] = {}
     handler._send_json = lambda data, status=200, extra_headers=None: captured.update({"_http_status": status, **data})
     handler._send_error = lambda msg, status=400: captured.update({"_http_status": status, "success": False, "error": msg})
@@ -132,13 +133,19 @@ def call_push_handler(company: str, vouchers: List[Dict[str, Any]], auto_create:
         "is_optional": is_optional,
         "edu_mode": False,
     }
-    if registry_path is not None:
-        with patch.object(vs, "REGISTRY_PATH", registry_path), \
-             patch("web.server.load_completed_registry", lambda: vs.load_completed_registry(registry_path)), \
-             patch("web.server.record_completed", lambda fps: vs.record_completed(fps, registry_path)):
+    from web import server as _srv
+    prev_local = getattr(_srv._REQ, "local_mode", False)
+    _srv._REQ.local_mode = True
+    try:
+        if registry_path is not None:
+            with patch.object(vs, "REGISTRY_PATH", registry_path), \
+                 patch("web.server.load_completed_registry", lambda path=None: vs.load_completed_registry(registry_path)), \
+                 patch("web.server.record_completed", lambda fps, path=None: vs.record_completed(fps, registry_path)):
+                handler._handle_push_to_tally(body)
+        else:
             handler._handle_push_to_tally(body)
-    else:
-        handler._handle_push_to_tally(body)
+    finally:
+        _srv._REQ.local_mode = prev_local
     return captured
 
 
