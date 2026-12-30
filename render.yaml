@@ -1,0 +1,30 @@
+# One-click free demo deploy on Render (no card; sign in with GitHub).
+# Dashboard -> New -> Blueprint -> select somitmittal/Tally-Agent.
+# Free tier: 512MB, sleeps after 15 min idle (~1 min wake), NO persistent
+# disk — accounts/credits reset on redeploy/restart. Demo/mock only.
+# For real users use deploy/oracle-cloudflare/ (persistent, India region).
+services:
+  - type: web
+    name: tallybridge-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: TALLYBRIDGE_HOSTED
+        value: "1"
+      - key: ALLOW_DEMO_AUTH
+        value: "1"
+      - key: PLATFORM_DB_PATH
+        value: /tmp/platform.db
+      - key: PLATFORM_SETTINGS_PATH
+        value: /tmp/settings.json
+      - key: TALLYBRIDGE_WORKSPACES_DIR
+        value: /tmp/workspaces
+      - key: PLATFORM_MAIL_SINK_DIR
+        value: /tmp/mail-sink
+      - key: PLATFORM_ADMIN_TOKEN
+        generateValue: true
+      - key: PLATFORM_JOB_SIGNING_SECRET
+        generateValue: true
+      - key: PLATFORM_SETTINGS_KEY
+        generateValue: true

@@ -77,8 +77,35 @@ ROUTES = (
      "auth": "admin", "description": "Undo a workspace suspension."},
     {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/checkout",
      "auth": "member",
-     "description": "Checkout placeholder {item_id}; payments not live, "
-                    "never grants credits or reports success."},
+     "description": "Checkout {item_id, provider?}; honest "
+                    "payments_not_live placeholder until PAYMENTS_LIVE=1 "
+                    "+ provider keys, then Razorpay order / Stripe "
+                    "session. Never grants credits directly."},
+    {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/checkout/verify",
+     "auth": "member",
+     "description": "Verify Razorpay browser-callback signature; "
+                    "grants nothing (webhook grants)."},
+    {"method": "POST", "path": "/api/platform/payments/{provider}/webhook",
+     "auth": "provider_signature",
+     "description": "Razorpay/Stripe webhook; signature-verified, "
+                    "amount-checked, idempotent credit grant."},
+    {"method": "GET", "path": "/api/platform/capture/whatsapp/webhook",
+     "auth": "verify_token",
+     "description": "WhatsApp Cloud API hub challenge handshake."},
+    {"method": "POST", "path": "/api/platform/capture/whatsapp/webhook",
+     "auth": "provider_signature",
+     "description": "WhatsApp Cloud API message events "
+                    "(X-Hub-Signature-256); official API only."},
+    {"method": "GET", "path": "/api/platform/capture/inbox",
+     "auth": "admin", "description": "Captured WhatsApp/email items."},
+    {"method": "POST", "path": "/api/platform/capture/email/poll",
+     "auth": "admin",
+     "description": "Poll configured IMAP mailbox once (honest "
+                    "not_configured without IMAP_* env)."},
+    {"method": "GET", "path": "/api/platform/launch-status",
+     "auth": "admin",
+     "description": "Payments/SMTP/capture configured-or-missing "
+                    "status; never secret values."},
     {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/suspend",
      "auth": "admin", "description": "Suspend workspace {reason}."},
     {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/members",
@@ -250,8 +277,10 @@ def dispatch(service, llm_slot, admin_token, method: str, path: str,
     query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
     try:
         data = _body_dict(body)
+        raw = body if isinstance(body, (bytes, bytearray)) else \
+            json.dumps(data).encode("utf-8")
         payload = _route(service, llm_slot, admin_token, method, route,
-                         query, headers, data)
+                         query, headers, data, raw_body=bytes(raw))
         if payload.get("status") == "payments_not_live":
             # Honest placeholder: not implemented, nothing charged.
             return 501, payload
@@ -263,7 +292,7 @@ def dispatch(service, llm_slot, admin_token, method: str, path: str,
                                "message": "Something went wrong on the server."}}
 
 
-def _route(service, llm_slot, admin_token, method, route, query, headers, data):
+def _route(service, llm_slot, admin_token, method, route, query, headers, data, raw_body=b""):
     def match(pattern):
         regex = re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern)
         found = re.fullmatch(regex, route)
@@ -354,6 +383,37 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data):
     if method == "GET" and route == "/api/platform/plans":
         return service.billing_catalog()
 
+    # -- payment webhooks (signature auth, no session) -----------------
+    params = match("/api/platform/payments/{provider}/webhook")
+    if method == "POST" and params:
+        provider = params["provider"].lower()
+        signature = (_header(headers, "X-Razorpay-Signature")
+                     if provider == "razorpay"
+                     else _header(headers, "Stripe-Signature"))
+        return service.handle_payment_webhook(provider, raw_body, signature)
+
+    # -- capture slots (WhatsApp Cloud API + IMAP) ----------------------
+    if route == "/api/platform/capture/whatsapp/webhook":
+        from . import capture as capture_mod
+        if method == "GET":
+            challenge = capture_mod.whatsapp_verify_challenge(query)
+            return {"_plain_text": challenge}
+        if method == "POST":
+            return capture_mod.ingest_whatsapp_webhook(
+                raw_body, _header(headers, "X-Hub-Signature-256"))
+    if method == "GET" and route == "/api/platform/capture/inbox":
+        _require_admin(headers, admin_token)
+        from . import capture as capture_mod
+        return {"items": capture_mod.CaptureInbox().list(
+            workspace_id=query.get("workspace_id", ""))}
+    if method == "POST" and route == "/api/platform/capture/email/poll":
+        _require_admin(headers, admin_token)
+        from . import capture as capture_mod
+        return capture_mod.poll_email_inbox()
+    if method == "GET" and route == "/api/platform/launch-status":
+        _require_admin(headers, admin_token)
+        return service.capture_status()
+
     # -- admin view / grant / suspend routes -----------------------------
     if method == "GET" and route == "/api/platform/users":
         _require_admin(headers, admin_token)
@@ -421,6 +481,13 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data):
                                _require_user(headers))
         return service.get_masters_cache(
             params["workspace_id"], unquote(params["company_id"]))
+    params = match(
+        "/api/platform/workspaces/{workspace_id}/checkout/verify")
+    if method == "POST" and params:
+        return service.verify_checkout_callback(
+            params["workspace_id"], _require_user(headers),
+            data.get("razorpay_order_id"), data.get("razorpay_payment_id"),
+            data.get("razorpay_signature"))
     params = match("/api/platform/workspaces/{workspace_id}/{action}")
     if params:
         workspace_id, action = params["workspace_id"], params["action"]
@@ -429,7 +496,8 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data):
             return service.reactivate_workspace(workspace_id)
         if method == "POST" and action == "checkout":
             return service.checkout(workspace_id, _require_user(headers),
-                                    data.get("item_id"))
+                                    data.get("item_id"),
+                                    provider=data.get("provider"))
         if method == "POST" and action == "suspend":
             _require_admin(headers, admin_token)
             return service.suspend_workspace(workspace_id,
@@ -582,6 +650,15 @@ class PlatformHTTPMixin:
                 self.platform_service, self.llm_key_slot,
                 self.platform_admin_token, method, self.path,
                 dict(self.headers.items()), body)
+        if isinstance(payload, dict) and "_plain_text" in payload:
+            encoded = str(payload["_plain_text"]).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(encoded)
+            return True
         encoded = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

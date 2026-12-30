@@ -1,0 +1,2 @@
+# Daily backup 02:30 server time; adjust path + timezone on the VM.
+30 2 * * * cd /home/ubuntu/Tally-Agent && bash deploy/oracle-cloudflare/backup.sh /home/ubuntu/backups >> /home/ubuntu/backups/backup.log 2>&1

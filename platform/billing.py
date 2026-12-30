@@ -30,7 +30,14 @@ import os
 from .errors import bad_request
 
 STARTER_CREDITS = 100
+# Default False; payments.payments_live() flips this only when the
+# operator sets PAYMENTS_LIVE=1 AND a provider is fully configured.
 PAYMENTS_LIVE = False
+
+
+def payments_live() -> bool:
+    from . import payments as _payments
+    return _payments.payments_live()
 # Proposed Firm allowance (critic R3: no more "TBC" — a buyer must be
 # able to compare against unlimited/page-priced rivals). 2,000 credits
 # a month covers a firm posting ~2,000 vouchers a month inside the
@@ -131,7 +138,7 @@ PLANS = (
         "credits_per_month": FIRM_CREDITS_PER_MONTH,
         "allowance_status": "proposed",
         "blurb": "Proposed launch plan: ~₹7,000/year including "
-                 "2,000 credits a month (24,000 a year) — enough for "
+                 "24,000 credits granted upfront for the year (~2,000 a month average; no monthly drip yet) — enough for "
                  "~2,000 posted vouchers a month, parsing included. "
                  "Unused credits roll over and never expire; top-ups "
                  "at credit-pack rates. Proposed, not buyable today: "
@@ -139,7 +146,7 @@ PLANS = (
                  "will be confirmed in writing before any charge.",
         "features": [
             "Everything in Starter",
-            "2,000 credits/month included (24,000/year, proposed) "
+            "24,000 credits upfront/year (~2,000/month average, proposed) "
             "— 1 credit per voucher posted, parsing included",
             "Unused monthly credits roll over; credits never expire",
             "Top-ups at pack rates (~₹0.80–1.00 per posted voucher)",
@@ -164,16 +171,22 @@ CREDIT_PACKS = (
 
 def catalog() -> dict:
     """Public pricing catalog. ``payments_live`` is always explicit."""
+    live = payments_live()
     return {
-        "payments_live": PAYMENTS_LIVE,
+        "payments_live": live,
         "starter_credits": STARTER_CREDITS,
         "credit_definition": CREDIT_DEFINITION,
         "support": support_contact(),
         "operator": operator_contact(),
         "plans": [dict(p) for p in PLANS],
         "credit_packs": [dict(p) for p in CREDIT_PACKS],
-        "note": "Checkout is not live yet — nothing below can be "
-                "bought today and nobody can charge you. Starter "
+        "note": ("Checkout is live via the configured payment "
+                 "provider; credits are added only after the "
+                 "provider webhook confirms payment. "
+                 if live else
+                 "Checkout is not live yet — nothing below can be "
+                 "bought today and nobody can charge you. ")
+                + "Starter "
                 "credits are free; the Firm allowance (2,000 "
                 "credits/month, 24,000/year at ~₹7,000/year) is the "
                 "concrete proposed launch allowance so you can do "
@@ -205,7 +218,7 @@ def checkout_attempt(item_id) -> dict:
     if item["id"] == "starter":
         return {
             "status": "already_free",
-            "payments_live": PAYMENTS_LIVE,
+            "payments_live": payments_live(),
             "item": item,
             "message": "Starter is free — starter credits are granted "
                        "on signup (one grant per mailbox). "
@@ -213,7 +226,7 @@ def checkout_attempt(item_id) -> dict:
         }
     return {
         "status": "payments_not_live",
-        "payments_live": PAYMENTS_LIVE,
+        "payments_live": payments_live(),
         "item": item,
         "message": "Payments are not live yet, so nothing was charged "
                    "and no credits were added. Until checkout "

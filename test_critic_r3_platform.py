@@ -233,7 +233,7 @@ class TestFirmAllowanceAndPlaceholders(unittest.TestCase):
         self.assertEqual(firm["credits_per_month"], 2000)
         self.assertEqual(firm["credits"], 24000)
         self.assertEqual(firm["price_inr"], 7000)
-        self.assertIn("2,000 credits a month", firm["blurb"])
+        self.assertIn("24,000 credits granted upfront", firm["blurb"])
         self.assertNotIn("TBC", str(cat))
         self.assertFalse(cat["payments_live"])
 
@@ -296,7 +296,7 @@ class TestStaticContracts(unittest.TestCase):
         self.assertNotIn("'Not started'", self.js)
 
     def test_pricing_and_pages(self):
-        self.assertIn("2,000 credits/month included (24,000/year)",
+        self.assertIn("24,000 credits upfront for the year",
                       self.html)
         self.assertNotIn("TBC", self.html)
         connector = (ROOT / "web/static/connector.html").read_text()

@@ -25,6 +25,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from . import billing as billing_mod
+from . import capture as capture_mod
+from . import payments as payments_mod
 from . import consent as consent_mod
 from .mailer import Mailer
 from .db import PlatformDB
@@ -1323,23 +1325,86 @@ class PlatformService:
     def billing_catalog(self) -> dict:
         return billing_mod.catalog()
 
-    def checkout(self, workspace_id: str, user_id: str, item_id) -> dict:
-        """Honest checkout placeholder: validates the item and the
-        caller's membership, then reports payments are not live.
-        No ledger entry, no credits, no fake success — ever."""
+    def checkout(self, workspace_id: str, user_id: str, item_id,
+                 provider: str | None = None, transport=None) -> dict:
+        """Checkout: honest placeholder until payments are live.
+
+        With PAYMENTS_LIVE=1 and a configured provider this creates a
+        Razorpay order / Stripe Checkout session — but grants NO
+        credits. Credits are added only by handle_payment_webhook
+        after signature-verified provider confirmation."""
         member = self.require_member(workspace_id, user_id)
         if member.get("member_role") == "viewer":
             raise forbidden("Viewers cannot buy credits.",
                             "viewer_read_only")
-        result = billing_mod.checkout_attempt(item_id)
+        # Validate the item first (raises for unknown ids either way).
+        placeholder = billing_mod.checkout_attempt(item_id)
+        if placeholder["status"] == "already_free" \
+                or not payments_mod.payments_live():
+            result = placeholder
+        else:
+            chosen = (str(provider or "").strip().lower()
+                      or payments_mod.default_provider())
+            if chosen not in ("razorpay", "stripe") \
+                    or not payments_mod.provider_configured(chosen):
+                raise bad_request(
+                    "That payment provider is not configured.")
+            result = payments_mod.create_checkout(
+                chosen, workspace_id, placeholder["item"],
+                transport=transport)
         with self.db.transaction() as conn:
             self._audit(conn, "user", user_id, "billing.checkout_attempt",
                         workspace_id=workspace_id, target_type="billing",
                         target_id=result["item"]["id"],
                         details={"status": result["status"],
-                                 "payments_live": False})
+                                 "provider": result.get("provider", ""),
+                                 "payments_live":
+                                     bool(result.get("payments_live"))})
         return {**result, "workspace_id": workspace_id,
                 "credit_balance": self.credit_balance(workspace_id)}
+
+    def verify_checkout_callback(self, workspace_id: str, user_id: str,
+                                 order_id, payment_id, signature) -> dict:
+        """Browser-callback signature check. Grants nothing: the
+        webhook is the only credit-granting path."""
+        self.require_member(workspace_id, user_id)
+        verified = payments_mod.verify_razorpay_checkout_signature(
+            str(order_id or ""), str(payment_id or ""),
+            str(signature or ""))
+        return {"verified": verified, "credits_granted": False,
+                "credit_balance": self.credit_balance(workspace_id),
+                "message": ("Payment signature verified. Credits "
+                            "appear once the provider webhook "
+                            "confirms — refresh in a few seconds."
+                            if verified else
+                            "Payment signature could not be verified; "
+                            "no credits were added.")}
+
+    def handle_payment_webhook(self, provider: str, raw_body,
+                               signature: str) -> dict:
+        """Signature-verified webhook -> idempotent purchase grant."""
+        grant = payments_mod.parse_webhook(provider, raw_body, signature)
+        if grant is None:
+            return {"ok": True, "granted": False,
+                    "note": "Verified non-granting event acknowledged."}
+        result = self.grant_credits(
+            grant["workspace_id"], grant["credits"],
+            grant["idempotency_key"],
+            memo=f"{provider} payment {grant['payment_id']} "
+                 f"({grant['item_id']})",
+            actor=f"webhook:{provider}", kind="purchase")
+        return {"ok": True, "granted": True,
+                "replayed": result["replayed"],
+                "workspace_id": grant["workspace_id"],
+                "item_id": grant["item_id"],
+                "credits": grant["credits"],
+                "balance": result["balance"]}
+
+    # -- capture slots (WhatsApp Cloud API + IMAP) ---------------------
+    def capture_status(self) -> dict:
+        return {"payments": payments_mod.status(),
+                "capture": capture_mod.status(),
+                "mail": self.mailer.status()}
 
     # -- cloud consent grants -------------------------------------------
     def grant_consent(self, workspace_id: str, provider: str, destination: str,

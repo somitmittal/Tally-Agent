@@ -17,9 +17,9 @@ a{color:#34d399;display:inline-flex;align-items:center;min-height:44px}.muted{co
 human support channel</strong> — no email, phone or chat to reach.
 That is a pre-launch placeholder, stated plainly rather than hidden:
 a real support address and the operator's legal name/address must be
-published before paid launch. Payments are not live yet, so nobody
+published before paid launch. <span id="paymentsStatus">Payments are not live yet, so nobody
 can take payment or sell you credits today — <strong>do not pay
-anyone</strong> (UPI, link or otherwise) who claims they can. If your
+anyone</strong> (UPI, link or otherwise) who claims they can.</span> If your
 balance is zero, parsing and review still work; posting needs
 credits granted by your workspace administrator until checkout
 launches. The self-help fixes below cover the common cases.</p></section>
@@ -64,6 +64,8 @@ review.</p>
 </main>
 <script>
 fetch('/api/platform/plans').then(function(r){return r.json();}).then(function(p){
+  if(p.payments_live){var ps=document.getElementById('paymentsStatus');
+    if(ps)ps.textContent='Checkout is live in the app; credits are added only after the payment provider confirms. Never pay anyone outside the in-app checkout.';}
   var el=document.getElementById('supportContact');
   if(el&&p.support) el.textContent=p.support.published?('Support email: '+p.support.email+' — '+p.support.note)
     :(p.support.label+'. '+p.support.note);

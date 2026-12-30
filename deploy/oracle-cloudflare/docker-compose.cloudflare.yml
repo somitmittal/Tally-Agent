@@ -1,0 +1,20 @@
+# Cloudflare Tunnel sidecar: outbound-only ingress, no public port.
+# Usage:
+#   docker compose -f docker-compose.yml \
+#     -f deploy/oracle-cloudflare/docker-compose.cloudflare.yml up -d --build
+# Requires CLOUDFLARE_TUNNEL_TOKEN in .env (secret; never commit it).
+# In the Cloudflare dashboard point the tunnel's public hostname at
+# http://app:8080 (compose service name) — or http://127.0.0.1:8080
+# if you run cloudflared on the host instead of in compose.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      - app
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

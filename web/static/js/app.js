@@ -395,6 +395,19 @@
     if (forgotBtn) forgotBtn.addEventListener('click', () => requestAuthMail('reset'));
     const resendBtn = document.getElementById('btnResendVerify');
     if (resendBtn) resendBtn.addEventListener('click', () => requestAuthMail('verify'));
+    // If the operator has switched payments live, say so plainly
+    // instead of leaving the not-live placeholder copy up.
+    fetch('/api/platform/plans').then(r => r.json()).then(plans => {
+      if (!plans || !plans.payments_live) return;
+      const note = document.getElementById('pricingLiveNote');
+      if (note) note.innerHTML = '<strong>Checkout is live.</strong> ' +
+        'Starter credits are free; paid credits are added only after ' +
+        'the payment provider confirms. 1 credit per voucher posted, ' +
+        'parsing included.';
+      document.querySelectorAll('[data-checkout]').forEach(btn => {
+        btn.textContent = btn.textContent.replace(' — payments not live', '');
+      });
+    }).catch(() => {});
     document.querySelectorAll('[data-checkout]').forEach(btn => {
       btn.addEventListener('click', () =>
         checkout(btn.getAttribute('data-checkout'),
@@ -612,12 +625,24 @@
     } catch (err) { status.textContent = err.message; }
   }
 
+  function loadRazorpayCheckout() {
+    return new Promise((resolve, reject) => {
+      if (window.Razorpay) return resolve(window.Razorpay);
+      const s = document.createElement('script');
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.onload = () => resolve(window.Razorpay);
+      s.onerror = () => reject(new Error('Could not load the payment window. Nothing was charged.'));
+      document.head.appendChild(s);
+    });
+  }
+
   async function checkout(itemId, statusEl) {
-    // Honest placeholder: the server returns 501 payments_not_live and
-    // grants nothing. We show its message verbatim — never a fake
-    // "payment successful".
+    // Server decides: 501 payments_not_live placeholder (grants
+    // nothing) until payments are configured live, then a Razorpay
+    // order / Stripe redirect. Credits arrive only via the provider
+    // webhook — this callback never claims success by itself.
     if (!state.authenticated || !state.account || !state.account.workspace_id) {
-      const msg = 'Create your workspace first (100 starter credits, one grant per mailbox), then buy packs from Credits & plans. Payments are not live yet — nothing can be bought today.';
+      const msg = 'Create your workspace first (100 starter credits, one grant per mailbox), then buy packs from Credits & plans.';
       if (statusEl) statusEl.textContent = msg;
       showToast(msg, 'info');
       const signup = document.getElementById('signup');
@@ -628,6 +653,36 @@
       const data = await apiJson(
         '/api/platform/workspaces/' + state.account.workspace_id + '/checkout',
         { item_id: itemId });
+      if (data.checkout_url) {  // Stripe hosted checkout
+        if (statusEl) statusEl.textContent = data.message || 'Redirecting to secure checkout…';
+        window.location.assign(data.checkout_url);
+        return;
+      }
+      if (data.provider === 'razorpay' && data.razorpay) {
+        const Razorpay = await loadRazorpayCheckout();
+        const rzp = new Razorpay({
+          key: data.razorpay.key_id, order_id: data.razorpay.order_id,
+          amount: data.razorpay.amount, currency: data.razorpay.currency,
+          name: data.razorpay.name, description: data.razorpay.description,
+          handler: async (resp) => {
+            try {
+              const v = await apiJson(
+                '/api/platform/workspaces/' + state.account.workspace_id + '/checkout/verify',
+                resp);
+              if (statusEl) statusEl.textContent = v.message || '';
+              showToast(v.message || 'Payment received — credits appear after confirmation.', 'info');
+              setTimeout(() => refreshAccount(), 3000);
+            } catch (err) {
+              if (statusEl) statusEl.textContent = err.message;
+            }
+          },
+          modal: { ondismiss: () => {
+            if (statusEl) statusEl.textContent = 'Checkout closed — nothing was charged.';
+          } },
+        });
+        rzp.open();
+        return;
+      }
       if (statusEl) statusEl.textContent = data.message || '';
       showToast(data.message || 'Checkout is not live yet.', 'info');
     } catch (err) {
@@ -867,18 +922,20 @@
       '<strong>1 credit per voucher posted to Tally</strong>, held when queued and ' +
       'auto-refunded if it fails, is cancelled while queued, or expires after 72 hours queued. ' +
       'Credits never expire. ' +
-      '<strong>Payments are not live yet</strong> — buying below charges nothing and adds nothing; ' +
-      'ask your administrator to grant credits until checkout launches. ' +
+      (plans && plans.payments_live
+        ? '<strong>Checkout is live.</strong> Credits are added only after the payment provider confirms via webhook. '
+        : '<strong>Payments are not live yet</strong> — buying below charges nothing and adds nothing; ' +
+          'ask your administrator to grant credits until checkout launches. ') +
       escapeHtml(supportNote(account.support || (plans && plans.support))) + '</p>' +
       '<h4>Credit ledger</h4><div id="creditLedger"><p>Loading ledger…</p></div>' +
       '<h4>Queued jobs</h4><div id="queueJobs"><p>Loading queue…</p></div>' +
       packs.map(p =>
         '<div class="tb-pack-row"><span><strong>' + escapeHtml(p.name) + '</strong> — ~₹' +
         p.price_inr + ' (indicative)<br>' + escapeHtml(p.blurb) + '</span>' +
-        '<button type="button" class="btn-secondary" data-account-checkout="' + p.id + '">Buy — payments not live</button></div>'
+        '<button type="button" class="btn-secondary" data-account-checkout="' + p.id + '">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>'
       ).join('') +
       '<div class="tb-pack-row"><span><strong>Firm plan (proposed)</strong> — ~₹7,000/year including <strong>2,000 credits/month (24,000/year)</strong>, parsing included; unused credits roll over and never expire, top-ups at pack rates. Proposed allowance so you can do the maths; confirmed in writing before any charge.</span>' +
-      '<button type="button" class="btn-secondary" data-account-checkout="firm">Buy — payments not live</button></div>' +
+      '<button type="button" class="btn-secondary" data-account-checkout="firm">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>' +
       (plans && plans.operator && !plans.operator.published
         ? '<p class="muted"><strong>Operator placeholder:</strong> ' +
           escapeHtml(plans.operator.note) + '</p>' : '') +

@@ -1810,7 +1810,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     "connector": _connector_summary(user),
                     "selected_company": _selected_company(),
                     "support": _support_contact(),
-                    "payments_live": False,
+                    "payments_live": __import__("platform.payments", fromlist=["payments_live"]).payments_live(),
                 })
             return out
         except Exception:
@@ -1891,6 +1891,16 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         from platform.http_api import dispatch
         status, payload = dispatch(service, slot, _platform_admin_token(),
                                    method, self.path, headers, body)
+        if isinstance(payload, dict) and "_plain_text" in payload:
+            # WhatsApp hub challenge must be echoed verbatim as text.
+            encoded = str(payload["_plain_text"]).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(encoded)
+            return
         if status == 200 and method == "POST" and re.search(
                 r"/api/platform/workspaces/[^/]+/companies/?$",
                 parsed.path):
@@ -2490,7 +2500,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "signup_available": True,
                 "email_login_available": True,
                 "starter_credits": service.starter_credits,
-                "payments_live": False,
+                "payments_live": __import__("platform.payments", fromlist=["payments_live"]).payments_live(),
                 "support": _support_contact(),
                 "mail_delivery": service.mailer.delivery_label,
                 "local_mode": bool(getattr(_REQ, "local_mode", False)),

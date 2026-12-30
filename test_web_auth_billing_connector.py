@@ -177,6 +177,9 @@ class TestAuthTokensUnit(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
+            def starttls(self, **kw):
+                pass
+
             def send_message(self, msg):
                 sent["to"] = msg["To"]
 

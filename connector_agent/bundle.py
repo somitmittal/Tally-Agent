@@ -43,6 +43,7 @@ _FILES = (
     "connector_agent/installer/bridge_connector.spec",
     "connector_agent/installer/tray_service_notes.md",
     "connector_agent/installer/auto_update_stub.py",
+    "connector_agent/installer/verify-bundle.ps1",
 )
 
 
@@ -54,7 +55,9 @@ def _install_text(server_url: str) -> str:
 Honest status: this is an unsigned developer bundle (Python source),
 not a signed Windows installer and not a tray app. Windows may warn
 about unsigned scripts. Verify the SHA-256 on the connector page
-matches this file before running anything.
+matches this file before running anything, then run
+connector_agent\installer\verify-bundle.ps1 to check every
+file against MANIFEST.json (integrity, not publisher identity).
 
 You need: Python 3.11+ on the Tally PC, TallyPrime open with your
 company, and Tally's connectivity (ODBC/XML server) enabled.

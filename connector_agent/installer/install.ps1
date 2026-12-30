@@ -11,10 +11,18 @@ param(
     [Parameter(Mandatory = $true)][string]$ExePath,
     [string]$ServerUrl = "",
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "BridgeAI\Connector"),
-    [switch]$NoStartup
+    [switch]$NoStartup,
+    [switch]$RequireSigned
 )
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path $ExePath)) { throw "Exe not found: $ExePath" }
+$sig = Get-AuthenticodeSignature $ExePath
+if ($sig.Status -ne "Valid") {
+    Write-Warning "BridgeConnector.exe is NOT code-signed (status: $($sig.Status)). Windows SmartScreen may warn. Only continue if you downloaded it from your Bridge AI server and verified its SHA-256."
+    if ($RequireSigned) { throw "Refusing unsigned exe (-RequireSigned)." }
+} else {
+    Write-Host "Code signature valid: $($sig.SignerCertificate.Subject)"
+}
 if ($ServerUrl -and $ServerUrl -notmatch '^https://') {
     throw "ServerUrl must be https:// (the connector refuses plain HTTP except localhost)."
 }

@@ -47,6 +47,21 @@ class Mailer:
             self.mode = "dev_sink"
         self.preview_enabled = _env_flag("PLATFORM_DEV_MAIL_PREVIEW")
 
+    def status(self) -> dict:
+        """Operator-facing status; never includes credentials."""
+        return {"mode": self.mode,
+                "configured": self.mode == "smtp"
+                and bool(os.environ.get("SMTP_HOST", "").strip()),
+                "host_set": bool(os.environ.get("SMTP_HOST", "").strip()),
+                "from_set": bool(os.environ.get("SMTP_FROM", "").strip()),
+                "preview_enabled": self.preview_enabled,
+                "note": ("SMTP configured; verification/reset mail "
+                         "is delivered for real."
+                         if self.mode == "smtp" else
+                         "No SMTP configured: mail goes to a "
+                         "development sink and NO email is sent. "
+                         "Configure SMTP before hosting real users.")}
+
     @property
     def delivery_label(self) -> str:
         return {"smtp": "smtp", "dev_sink": "dev_sink",
@@ -77,7 +92,11 @@ class Mailer:
                     "detail": "No email was sent just now. You can still "
                               "sign in; try resending later or contact "
                               "support if it keeps happening."}
-        port = int(os.environ.get("SMTP_PORT") or "587")
+        try:
+            port = int(os.environ.get("SMTP_PORT") or "587")
+        except ValueError:
+            return {"delivery": "smtp_failed", "email_sent": False,
+                    "detail": "No email was sent just now. You can still sign in; try resending later or contact support if it keeps happening."}
         sender = (os.environ.get("SMTP_FROM") or
                   os.environ.get("SMTP_USER") or "no-reply@localhost").strip()
         message = EmailMessage()
@@ -93,9 +112,25 @@ class Mailer:
             else:
                 server = smtplib.SMTP(host, port, timeout=15)
             with server:
-                if not _env_flag("SMTP_SSL") and _env_flag("SMTP_TLS"):
-                    server.starttls(context=ssl.create_default_context())
+                # STARTTLS by default on submission ports; plaintext
+                # only with the explicit SMTP_ALLOW_PLAINTEXT=1 opt-in
+                # (local relay). Credentials are never sent in clear
+                # text by accident.
+                tls = _env_flag("SMTP_SSL")
+                if not tls and not _env_flag("SMTP_ALLOW_PLAINTEXT"):
+                    if _env_flag("SMTP_TLS") or port in (587, 2587):
+                        server.starttls(
+                            context=ssl.create_default_context())
+                        tls = True
                 user = os.environ.get("SMTP_USER", "").strip()
+                if user and not tls \
+                        and not _env_flag("SMTP_ALLOW_PLAINTEXT"):
+                    return {"delivery": "smtp_failed",
+                            "email_sent": False,
+                            "detail": "No email was sent just now. "
+                                      "You can still sign in; try "
+                                      "resending later or contact "
+                                      "support if it keeps happening."}
                 if user:
                     server.login(user, os.environ.get("SMTP_PASSWORD", ""))
                 server.send_message(message)
@@ -110,7 +145,7 @@ class Mailer:
 
     # -- development sink --------------------------------------------------
     def _write_sink(self, to: str, subject: str, body: str) -> dict:
-        sink = Path(self.sink_dir) if self.sink_dir else Path(".platform") / "mail-sink"
+        sink = Path(self.sink_dir) if self.sink_dir else (Path("/data/mail-sink") if os.environ.get("TALLYBRIDGE_HOSTED") else Path(".platform") / "mail-sink")
         try:
             sink.mkdir(parents=True, exist_ok=True)
             try:

@@ -37,6 +37,30 @@ on the Tally PC, and watch for the agent heartbeat. Until the tray UI
 exists, pairing is that documented CLI flow — that gap is the main
 thing between this scaffolding and a customer-ready installer.
 
+## Code signing (needs a certificate — operator step)
+
+No certificate exists yet, so every build is unsigned and says so.
+To ship a signed installer:
+
+1. Buy an OV or EV code-signing certificate for the legal entity
+   (EV gives instant SmartScreen reputation; OV builds it over
+   downloads). Store the key on the token/HSM the CA requires —
+   never in git or CI secrets as a raw .pfx if avoidable.
+2. Build on Windows (above), then sign exe + installer with
+   `signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 BridgeConnector.exe`
+   (timestamping keeps signatures valid after cert expiry).
+3. Verify: `signtool verify /pa BridgeConnector.exe` and
+   `Get-AuthenticodeSignature` shows `Valid`; `install.ps1
+   -RequireSigned` then passes its gate.
+4. Publish SHA-256 + signer name on the connector page; flip
+   `signed` in `connector_agent/bundle.py` only for the signed
+   artifact, never for the source bundle.
+5. Auto-update must verify the signature + signed manifest before
+   executing anything (stub today: `auto_update_stub.py`).
+
+Until then customers get the unsigned bundle + `verify-bundle.ps1`
+hash check, labelled exactly that way.
+
 ## Release checklist (before any customer download)
 
 - [ ] Tray UI: pairing-code entry, server address, status, Test connection, logs view.
