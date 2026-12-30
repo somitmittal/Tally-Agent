@@ -1,0 +1,425 @@
+/* ==========================================================================
+   TALLYBRIDGE AI — FLAGSHIP POLISH LAYER v2.0 (polish.css)
+   World-class fintech UI/UX: layered elevation, gradient-hairline hero cards,
+   tactile Dr/Cr pills, luminous upload dropzone, crisp data tables,
+   smooth tab transitions, and responsive ergonomics across Dark & Light themes.
+   ========================================================================== */
+
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --surface-glass: rgba(11, 17, 32, 0.72);
+  --surface-glass-strong: rgba(9, 14, 26, 0.92);
+  --surface-elevated: rgba(22, 32, 54, 0.78);
+  --hairline: rgba(148, 163, 184, 0.14);
+  --hairline-strong: rgba(148, 163, 184, 0.28);
+  --inner-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --ring: 0 0 0 3px rgba(99, 102, 241, 0.34);
+  --teal-accent: #14B8A6;
+  --indigo-glow: rgba(99, 102, 241, 0.22);
+  --teal-glow: rgba(20, 184, 166, 0.18);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 12px 32px -18px rgba(0, 0, 0, 0.65);
+  --card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.38), 0 22px 46px -20px rgba(0, 0, 0, 0.78);
+}
+
+:root[data-theme="light"] {
+  --surface-glass: rgba(255, 255, 255, 0.84);
+  --surface-glass-strong: rgba(255, 255, 255, 0.96);
+  --surface-elevated: rgba(255, 255, 255, 0.95);
+  --hairline: rgba(15, 23, 42, 0.085);
+  --hairline-strong: rgba(15, 23, 42, 0.17);
+  --inner-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ring: 0 0 0 3px rgba(79, 70, 229, 0.22);
+  --teal-accent: #0D9488;
+  --indigo-glow: rgba(79, 70, 229, 0.1);
+  --teal-glow: rgba(13, 148, 136, 0.1);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -18px rgba(15, 23, 42, 0.18);
+  --card-shadow-hover: 0 6px 16px rgba(15, 23, 42, 0.07), 0 22px 44px -20px rgba(15, 23, 42, 0.22);
+}
+
+/* 1. Ambient Canvas & Flagship Typography */
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background-image:
+    radial-gradient(1200px 620px at 8% -12%, rgba(99, 102, 241, 0.15), transparent 58%),
+    radial-gradient(960px 520px at 94% -4%, rgba(20, 184, 166, 0.11), transparent 55%),
+    radial-gradient(700px 420px at 50% 105%, rgba(99, 102, 241, 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="light"] body {
+  background-image:
+    radial-gradient(1100px 540px at 10% -10%, rgba(79, 70, 229, 0.065), transparent 58%),
+    radial-gradient(920px 480px at 92% -4%, rgba(13, 148, 136, 0.06), transparent 55%);
+}
+
+h1, h2, h3, .brand-title, .tb-balance-big {
+  letter-spacing: -0.025em;
+}
+
+.front-hero h1, .tb-hero h1 {
+  letter-spacing: -0.032em;
+  line-height: 1.08;
+}
+
+.ai-badge {
+  background: linear-gradient(135deg, #6366F1, #14B8A6) !important;
+  color: #fff !important;
+  border: none !important;
+  box-shadow: 0 2px 10px -2px rgba(99, 102, 241, 0.55);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Precision tabular numerals on every financial figure */
+table td, table th,
+.amount, .metric-value, .stat-value,
+.tb-balance-big, .hud-value, .kpi-value,
+input[type="number"], .entry-amount, .money-val {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* 2. Refined Custom Scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.46);
+  background-clip: content-box;
+}
+
+/* 3. Top Navigation — Frosted Glass + Scroll-Aware Elevation */
+.top-nav {
+  background: var(--surface-glass) !important;
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border-bottom: 1px solid var(--hairline) !important;
+  box-shadow: var(--inner-sheen);
+  transition: background 200ms var(--ease-out-expo), box-shadow 220ms var(--ease-out-expo), border-color 200ms ease;
+}
+
+.top-nav.is-scrolled {
+  background: var(--surface-glass-strong) !important;
+  border-bottom-color: var(--hairline-strong) !important;
+  box-shadow: var(--inner-sheen), 0 12px 32px -18px rgba(0, 0, 0, 0.65);
+}
+
+.brand-icon {
+  box-shadow: 0 6px 18px -4px rgba(99, 102, 241, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 240ms var(--ease-spring);
+}
+.brand:hover .brand-icon { transform: translateY(-1px) scale(1.05) rotate(-2deg); }
+
+/* Horizontal scrollable tabs — zero clipping on narrow/tablet screens */
+.suite-nav-bar, .tab-bar, .sub-nav-tabs, [role="tablist"] {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.suite-nav-bar::-webkit-scrollbar,
+.tab-bar::-webkit-scrollbar,
+.sub-nav-tabs::-webkit-scrollbar,
+[role="tablist"]::-webkit-scrollbar {
+  display: none;
+}
+
+/* 4. Stepper Polish */
+.stepper {
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 4px 8px;
+  background: rgba(15, 23, 42, 0.4);
+  box-shadow: var(--inner-sheen);
+}
+:root[data-theme="light"] .stepper {
+  background: rgba(241, 245, 249, 0.92);
+}
+.step-item {
+  border-radius: 999px;
+  transition: background 180ms var(--ease-out-expo), color 180ms var(--ease-out-expo);
+}
+.step-item.active .step-num {
+  background: linear-gradient(135deg, #6366F1, #14B8A6) !important;
+  color: #fff !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.24), 0 4px 12px -2px rgba(99, 102, 241, 0.45);
+}
+
+/* 5. Buttons — Tactile Lift, Crisp Contrast & Luminous Focus */
+button, .btn, .btn-primary-commit, .btn-secondary, .btn-ghost, .btn-demo-entry {
+  transition:
+    transform 160ms var(--ease-out-expo),
+    box-shadow 190ms var(--ease-out-expo),
+    background-color 160ms var(--ease-out-expo),
+    border-color 160ms var(--ease-out-expo),
+    opacity 150ms ease;
+}
+
+.btn-primary-commit, .btn-demo-entry {
+  box-shadow: var(--inner-sheen), 0 6px 18px -6px rgba(13, 148, 136, 0.5);
+}
+
+.btn-primary-commit:hover:not(:disabled),
+.btn-demo-entry:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: var(--inner-sheen), 0 12px 28px -6px rgba(13, 148, 136, 0.55), 0 4px 14px -4px rgba(99, 102, 241, 0.35);
+}
+
+.btn-primary-commit:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-demo-entry:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--card-shadow);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--ring) !important;
+}
+
+/* 6. Inputs, Selects & Textareas */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="date"],
+input[type="search"],
+select,
+textarea {
+  border-radius: 10px !important;
+  border-color: var(--hairline-strong) !important;
+  transition: border-color 160ms var(--ease-out-expo), box-shadow 160ms var(--ease-out-expo), background 160ms ease;
+}
+
+input:hover:not(:focus):not(:disabled),
+select:hover:not(:focus):not(:disabled),
+textarea:hover:not(:focus):not(:disabled) {
+  border-color: rgba(129, 140, 248, 0.5) !important;
+}
+
+/* 7. Cards, Upload Dropzone & Featured Signup Surface */
+.card, .panel, .tb-signup, .tb-pricing, .voucher-card, .desk-card, .summary-card, .stat-card {
+  border-color: var(--hairline) !important;
+  box-shadow: var(--inner-sheen), var(--card-shadow);
+  transition:
+    border-color 200ms var(--ease-out-expo),
+    box-shadow 240ms var(--ease-out-expo),
+    transform 200ms var(--ease-out-expo);
+}
+
+.voucher-card:hover,
+.desk-card:hover,
+.stat-card:hover {
+  border-color: var(--hairline-strong) !important;
+  box-shadow: var(--inner-sheen), var(--card-shadow-hover);
+  transform: translateY(-1.5px);
+}
+
+.dropzone, .upload-zone {
+  border-radius: 20px !important;
+  border-style: dashed !important;
+  border-width: 1.5px !important;
+  transition: border-color 200ms var(--ease-out-expo), background 200ms ease, box-shadow 220ms var(--ease-out-expo), transform 200ms var(--ease-out-expo);
+}
+.dropzone:hover, .upload-zone:hover, .dropzone.dragover, .upload-zone.dragover {
+  border-color: var(--teal-accent) !important;
+  box-shadow: 0 0 0 4px var(--teal-glow), var(--card-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.tb-signup {
+  border-radius: 22px !important;
+  background-image: linear-gradient(160deg, rgba(99, 102, 241, 0.06), rgba(20, 184, 166, 0.04));
+  box-shadow: var(--inner-sheen), 0 28px 68px -28px rgba(0, 0, 0, 0.65);
+}
+:root[data-theme="light"] .tb-signup {
+  background-image: linear-gradient(160deg, rgba(79, 70, 229, 0.03), rgba(13, 148, 136, 0.03));
+  box-shadow: var(--inner-sheen), 0 24px 54px -26px rgba(15, 23, 42, 0.16);
+}
+
+/* 8. Data Tables — Sticky Crisp Headers & Subtle Hover */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+thead th {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  opacity: 0.86;
+}
+tbody tr {
+  transition: background-color 140ms ease;
+}
+tbody tr:hover {
+  background-color: rgba(99, 102, 241, 0.055);
+}
+:root[data-theme="light"] tbody tr:hover {
+  background-color: rgba(79, 70, 229, 0.035);
+}
+
+/* 9. Modals & Overlays — Elevated Frosted Dialogs */
+.parsing-overlay, .modal-backdrop, .account-backdrop, .tb-cmd-backdrop {
+  backdrop-filter: blur(10px) saturate(135%);
+  -webkit-backdrop-filter: blur(10px) saturate(135%);
+  animation: tbFadeIn 160ms var(--ease-out-expo);
+}
+
+.parsing-dialog, .modal-dialog, .account-panel, .tb-cmd-dialog {
+  border-radius: 20px !important;
+  border: 1px solid var(--hairline-strong) !important;
+  box-shadow: var(--inner-sheen), 0 32px 80px -20px rgba(0, 0, 0, 0.78) !important;
+  animation: tbPopIn 220ms var(--ease-out-expo);
+}
+:root[data-theme="light"] .parsing-dialog,
+:root[data-theme="light"] .modal-dialog,
+:root[data-theme="light"] .account-panel,
+:root[data-theme="light"] .tb-cmd-dialog {
+  box-shadow: var(--inner-sheen), 0 28px 68px -20px rgba(15, 23, 42, 0.24) !important;
+}
+
+/* 10. Status Pills, Badges & Glows */
+.status-pill, .metric-pill, .badge {
+  border: 1px solid var(--hairline);
+  transition: background 180ms ease, border-color 180ms ease, transform 150ms ease;
+}
+.status-dot.online {
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22), 0 0 12px rgba(52, 211, 153, 0.65);
+}
+.status-dot.warning {
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.24), 0 0 10px rgba(251, 191, 36, 0.4);
+}
+.status-dot.offline {
+  box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.2);
+}
+
+/* 11. Command Palette (Cmd/Ctrl + K) */
+.tb-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgba(2, 6, 23, 0.62);
+}
+.tb-cmd-backdrop.hidden { display: none !important; }
+.tb-cmd-dialog {
+  width: min(520px, 92vw);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  overflow: hidden;
+}
+.tb-cmd-input {
+  width: 100%;
+  border: none !important;
+  border-bottom: 1px solid var(--hairline) !important;
+  border-radius: 0 !important;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 15px;
+  padding: 16px 18px;
+  box-shadow: none !important;
+}
+.tb-cmd-list {
+  list-style: none;
+  padding: 8px;
+  margin: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.tb-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 120ms ease;
+}
+.tb-cmd-item:hover, .tb-cmd-item.active {
+  background: rgba(99, 102, 241, 0.16);
+}
+.tb-cmd-kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  opacity: 0.7;
+}
+.tb-cmd-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 14px;
+  font-size: 12px;
+  color: var(--text-dim);
+  border-top: 1px solid var(--hairline);
+}
+
+/* 12. Toast Notifications */
+.toast {
+  border-radius: 12px !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--inner-sheen), 0 18px 42px -12px rgba(0, 0, 0, 0.58) !important;
+  border: 1px solid var(--hairline-strong) !important;
+  animation: tbSlideUp 220ms var(--ease-out-expo);
+}
+
+/* 13. Keyframes */
+@keyframes tbFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tbPopIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes tbSlideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 14. Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 15. Laptop / Tablet Compact Chrome */
+@media (max-width: 1100px) {
+  .review-summary-strip, .hud-strip {
+    gap: 10px !important;
+    padding: 10px 14px !important;
+  }
+  .sticky-footer, .commit-bar {
+    padding: 10px 16px !important;
+  }
+}
