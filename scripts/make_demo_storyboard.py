@@ -91,7 +91,7 @@ def main() -> int:
             for filename, route, _caption in FRAMES:
                 subprocess.run(
                     [chrome, "--headless", "--disable-gpu", "--no-sandbox",
-                     "--hide-scrollbars", "--window-size=1280,800",
+                     "--hide-scrollbars", "--force-prefers-reduced-motion", "--window-size=1280,800",
                      "--virtual-time-budget=9000",
                      f"--screenshot={OUT / filename}",
                      f"http://127.0.0.1:{port}{route}"],
@@ -125,24 +125,13 @@ def main() -> int:
         f'<figure><img src="{name}" alt="{caption}">'
         f"<figcaption>{caption}</figcaption></figure>"
         for name, _route, caption in FRAMES)
-    (OUT / "storyboard.html").write_text(f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TallyBridge AI — demo storyboard</title>
-<style>body{{font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;
-margin:0;padding:32px 16px;line-height:1.6}}main{{max-width:900px;margin:0 auto}}
-img{{width:100%;height:auto;border:1px solid #334155;border-radius:12px}}
-figure{{margin:28px 0}}figcaption{{color:#94a3b8;margin-top:8px}}a{{color:#34d399}}</style>
-</head><body><main>
-<p><a href="/">&larr; TallyBridge AI</a></p>
-<h1>Demo storyboard — real screens, sample data</h1>
-<p>Recorded from the real demo workspace with invented clients and
-amounts. Nothing here is filed, sent or posted. Regenerate with
-<code>python3 scripts/make_demo_storyboard.py</code>.</p>
-<p><img src="demo-storyboard.gif" alt="Animated demo storyboard"></p>
-{cards}
-</main></body></html>
-""", encoding="utf-8")
+    # Keep the shared React header and footer when refreshing sample captures.
+    storyboard = OUT / "storyboard.html"
+    page = storyboard.read_text(encoding="utf-8")
+    before, rest = page.split("<!-- frames -->")
+    _, after = rest.split("<!-- /frames -->")
+    storyboard.write_text(before + "<!-- frames -->\n" + cards +
+                          "\n<!-- /frames -->" + after, encoding="utf-8")
     for name, _route, _caption in FRAMES:
         print(OUT / name)
     print(OUT / "demo-storyboard.gif")

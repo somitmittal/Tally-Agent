@@ -66,9 +66,17 @@
     v.diff = Math.abs(diff);
     v.matched_party_ledger = v.party_ledger;
     st.vouchers = st.vouchers || [];
+    if (!st.vouchers.length) {
+      st.currentFilename = 'Agent draft';
+      $('currentDocFilename').textContent = st.currentFilename;
+      $('hudEngineBadge').textContent = 'Draft';
+      $('hudComplianceScore').textContent = 'Not checked';
+      $('hudComplianceWarnCount').classList.add('hidden');
+    }
     st.vouchers.unshift(v);
     if (TB().switchSuiteTab) TB().switchSuiteTab('bridge');
     if (TB().setStep) TB().setStep(2);
+    TB().updateReviewSummary?.();
     if (TB().renderVouchers) TB().renderVouchers();
   }
   function voucherHtml(v, conf, reasons, flags, basis) {
@@ -97,7 +105,10 @@
     const btn = root.querySelector('[data-ai-stage]');
     const gate = root.querySelector('[data-ai-gate]');
     if (gate && btn) gate.addEventListener('change', () => { btn.disabled = !gate.checked; });
-    if (btn) btn.addEventListener('click', () => stageVoucher(JSON.parse(JSON.stringify(v))));
+    if (btn) btn.addEventListener('click', () => {
+      closeCopilot();
+      stageVoucher(JSON.parse(JSON.stringify(v)));
+    });
     const learn = root.querySelector('[data-ai-learn]');
     if (learn) learn.addEventListener('click', async () => {
       const j = await post('/api/ai/learn', { pattern: learn.dataset.aiLearn, ledger: learn.dataset.aiLedger });
@@ -163,40 +174,47 @@
   // ---------------------------------------------------------- copilot
   function openCopilot() {
     const bd = $('copilotBackdrop'); if (!bd) return;
-    bd.classList.remove('hidden');
+    if (!TB().state?.authenticated || document.querySelector('#quickJump[open], [aria-modal=true]:not(.hidden), .tb-nav-open')) return;
+    if (!bd.open) bd.showModal();
     const inp = $('copilotInput'); if (inp) { inp.focus(); inp.select(); }
   }
-  function closeCopilot() { const bd = $('copilotBackdrop'); if (bd) bd.classList.add('hidden'); }
+  function closeCopilot() { $('copilotBackdrop')?.close(); }
   let copilotAbort = null;
   async function askCopilot(q) {
     const box = $('copilotAnswer'); if (!box || !q.trim()) return;
     if (copilotAbort) copilotAbort.abort();
-    copilotAbort = new AbortController();
+    const request = new AbortController();
+    copilotAbort = request;
+    $('copilotSuggestions').classList.add('hidden');
     const started = Date.now();
-    box.innerHTML = '<p class="ai-note ai-progress"><span class="ai-spinner"></span>'
-      + '<span>Checking your local data (~8s budget)… <span data-ai-elapsed>0s</span></span>'
-      + '<button type="button" class="btn-secondary tb-btn-sm" data-ai-cancel>Cancel</button></p>';
+    box.scrollTop = 0;
+    box.replaceChildren(clone('copilotProgress'));
     const tick = setInterval(() => { const e = box.querySelector('[data-ai-elapsed]');
       if (e) e.textContent = Math.round((Date.now() - started) / 1000) + 's'; }, 500);
     const rid = newRequestId();
     const cancelBtn = box.querySelector('[data-ai-cancel]');
-    if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); copilotAbort && copilotAbort.abort(); });
+    if (cancelBtn) cancelBtn.addEventListener('click', () => { cancelServer(rid); request.abort(); });
     try {
-      const j = await post('/api/ai/copilot', { query: q, client: client(), cloud_consent: cloudConsent(), request_id: rid }, copilotAbort.signal);
+      const j = await post('/api/ai/copilot', { query: q, client: client(), cloud_consent: cloudConsent(), request_id: rid }, request.signal);
       clearInterval(tick);
+      if (request !== copilotAbort) return;
       let html = `<p class="ai-answer ${j.intent === 'cant_answer' ? 'ai-cant' : ''}">${esc(j.answer)}</p>`
         + (j.scope ? `<p class="ai-scope">Scope: ${esc(j.scope)}</p>` : '');
       if (j.voucher) html += voucherHtml(j.voucher, j.confidence, j.reasons, j.flags, j.confidence_basis);
-      if ((j.rows || []).length) {
-        html += '<div class="ai-rows">' + j.rows.map((r) =>
-          `<button type="button" class="ai-row" data-ai-route="${esc(r.route || '#/stuck-money')}">
-             <span><strong>${esc(r.counterparty || '')}</strong> · ${esc(r.client || '')}<small>${esc(r.source || '')} ${esc(r.reference || '')}</small></span>
-             <span class="ai-row-amt">${inr(r.amount)}</span></button>`).join('') + '</div>';
+      box.innerHTML = html;
+      for (const row of j.rows || []) {
+        const button = clone('copilotRow');
+        button.dataset.aiRoute = row.route || '#/stuck-money';
+        button.querySelector('strong').textContent = [row.counterparty, row.client].filter(Boolean).join(' · ');
+        button.querySelector('small').textContent = [row.source, row.reference].filter(Boolean).join(' ');
+        button.querySelector('[data-amount]').textContent = inr(row.amount);
+        box.append(button);
       }
       if (j.route && j.intent !== 'create_entry') {
-        html += `<button type="button" class="btn-secondary ai-open-desk" data-ai-route="${esc(j.route)}">Open in workspace →</button>`;
+        const button = clone('copilotRoute');
+        button.dataset.aiRoute = j.route;
+        box.append(button);
       }
-      box.innerHTML = html;
       if (j.voucher) bindStage(box, j.voucher);
       const mode = $('copilotMode');
       if (mode) mode.textContent = (j.parser ? j.parser.label
@@ -211,9 +229,10 @@
         if (suite && TB().switchSuiteTab) TB().switchSuiteTab(suite);
       }));
       if (j.intent === 'navigate' && j.route) {
-        setTimeout(() => { const b = box.querySelector('[data-ai-route]'); if (b) b.click(); }, 350);
+        setTimeout(() => { if ($('copilotBackdrop').open && request === copilotAbort) box.querySelector('[data-ai-route]')?.click(); }, 350);
       }
     } catch (e) { clearInterval(tick);
+      if (request !== copilotAbort) return;
       box.innerHTML = e.name === 'AbortError'
         ? '<p class="ai-note">Cancelled — nothing was sent.</p>'
         : `<p class="ai-flag">${esc(e.message)}</p>`; }
@@ -222,32 +241,55 @@
     const sugg = ['Show money to recover', 'GST blockers', 'Why is the top item critical?',
       'Draft chases for critical items', 'Paid rent 45000 from HDFC yesterday', 'Open agent inbox'];
     const box = $('copilotSuggestions');
-    if (box) box.innerHTML = sugg.map((s) => `<button type="button" class="ai-chip" data-copilot-q="${esc(s)}">${esc(s)}</button>`).join('');
-    document.addEventListener('click', (e) => {
-      const chip = e.target.closest('[data-copilot-q]');
-      if (chip) { const inp = $('copilotInput'); if (inp) inp.value = chip.dataset.copilotQ; askCopilot(chip.dataset.copilotQ); }
+    for (const question of sugg) {
+      const button = clone('suggestion');
+      button.querySelector('span').textContent = question;
+      button.addEventListener('click', () => {
+        $('copilotInput').value = question;
+        askCopilot(question);
+      });
+      box.append(button);
+    }
+    $('btnBriefAsk').addEventListener('click', openCopilot);
+    $('copilotForm').addEventListener('submit', event => {
+      event.preventDefault();
+      askCopilot($('copilotInput').value);
     });
     const btn = $('btnCopilot');
     if (btn) btn.addEventListener('click', openCopilot);
     const bd = $('copilotBackdrop');
-    if (bd) bd.addEventListener('click', (e) => { if (e.target === bd) closeCopilot(); });
+    bd.addEventListener('click', (e) => {
+      if (e.target !== bd) return;
+      const rect = bd.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) closeCopilot();
+    });
     const closeBtn = $('btnCopilotClose'); if (closeBtn) closeBtn.addEventListener('click', closeCopilot);
     const inp = $('copilotInput');
-    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') askCopilot(inp.value); });
+    inp.addEventListener('input', () => {
+      if (!inp.value.trim()) {
+        copilotAbort?.abort();
+        copilotAbort = null;
+        $('copilotAnswer').replaceChildren();
+        box.classList.remove('hidden');
+      }
+    });
     document.addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCopilot(); }
-      if (e.key === 'Escape') closeCopilot();
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k' && TB().state?.authenticated) {
+        e.preventDefault();
+        openCopilot();
+        return;
+      }
+      if (bd.open || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       // Agent inbox keyboard: J/K move, A approve, R reject (not while typing)
       const view = $('viewAgentInbox');
       if (!view || view.classList.contains('hidden')) return;
-      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-      const cards = [...view.querySelectorAll('.ai-action:not(.decided)')];
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.querySelector('dialog[open], [aria-modal=true]:not(.hidden)')) return;
+      const cards = [...view.querySelectorAll('[data-action-id]:not(.decided):not(.hidden)')];
       if (!cards.length) return;
-      let idx = cards.findIndex((c) => c.classList.contains('focused'));
+      let idx = cards.indexOf(document.activeElement);
       const key = e.key.toLowerCase();
       if (key === 'j' || key === 'k') {
         idx = key === 'j' ? Math.min(cards.length - 1, idx + 1) : Math.max(0, idx - 1);
-        cards.forEach((c, i) => c.classList.toggle('focused', i === idx));
         cards[idx].scrollIntoView({ block: 'nearest' }); cards[idx].focus();
       } else if ((key === 'a' || key === 'r') && idx >= 0) {
         const btn = cards[idx].querySelector(`[data-ai-decide="${key === 'a' ? 'approved' : 'rejected'}"]`);
@@ -257,17 +299,29 @@
   }
 
   // ---------------------------------------------------------- agent inbox
+  const clone = id => $(id).content.firstElementChild.cloneNode(true);
   let lastInbox = null;
+  let inboxVersion = 0;
   async function loadAgentInbox() {
     const list = $('agentActionList'); if (!list) return;
+    const version = ++inboxVersion;
+    $('agentCards').replaceChildren();
+    $('agentAudit').replaceChildren();
+    $('agentLearned').replaceChildren();
+    $('agentBriefLine').textContent = 'Review proposals before sending or posting.';
+    $('btnResetDecisions').classList.add('hidden');
+    $('btnBulkApprove').classList.add('hidden');
+    $('agentPendingLabel').textContent = '';
+    $('bulkNote').textContent = '';
     list.innerHTML = '<p class="ai-note">Agents are checking your clients…</p>';
     try {
       const j = await post('/api/ai/inbox', { client: client() });
+      if (version !== inboxVersion) return;
       lastInbox = j;
       renderAgentInbox(j);
       updateBadge(j.pending_count);
       renderBrief(j.brief);
-    } catch (e) { list.innerHTML = `<p class="ai-flag">${esc(e.message)}</p>`; }
+    } catch (e) { if (version === inboxVersion) list.innerHTML = `<p class="ai-flag">${esc(e.message)}</p>`; }
   }
   function updateBadge(n) {
     const b = $('agentNavBadge'); if (!b) return;
@@ -276,64 +330,72 @@
   function renderBrief(brief) {
     const elx = $('homeAgentBrief'); if (!elx || !brief) return;
     elx.classList.remove('hidden');
-    elx.innerHTML = `<span class="ai-spark" aria-hidden="true">✦</span>
-      <div><strong>Agent brief</strong><span>${esc(brief.headline)}</span></div>
-      <button type="button" class="btn-primary-commit" data-goto="agentinbox">Review decisions</button>
-      <button type="button" class="btn-secondary" id="btnBriefAsk">Ask AI</button>`;
-    const ask = $('btnBriefAsk'); if (ask) ask.addEventListener('click', openCopilot);
+    $('homeBriefText').textContent = brief.headline;
   }
+
   function renderAgentInbox(j) {
-    const cards = $('agentCards');
-    if (cards) cards.innerHTML = (j.agents || []).map((a) =>
-      `<div class="ai-agent-card"><strong>${esc(a.label)}</strong><span>${esc(a.does)}</span>
-       <em>${a.pending} waiting</em>${a.empty_reason ? `<small>${esc(a.empty_reason)}</small>` : ''}</div>`).join('');
-    const label = $('agentPendingLabel');
-    const pendingAll = (j.actions || []).filter((a) => a.status === 'pending');
-    const hiConf = pendingAll.filter((a) => a.bulk_eligible);
-    const bulkExcluded = pendingAll.filter((a) => a.confidence >= 85 && !a.bulk_eligible).length;
-    if (label) label.innerHTML = (j.pending_count
-      ? `${j.pending_count} decision${j.pending_count === 1 ? '' : 's'} · ${inr(j.pending_amount)} at stake`
-      : 'All decisions cleared')
-      + ` <span class="ai-kbd-hint">Keys: <kbd>J</kbd>/<kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject</span>`
-      + (hiConf.length ? ` <button type="button" class="btn-secondary" id="btnBulkApprove">Approve ${hiConf.length} high-confidence (≥85%)</button>` : '')
-      + (bulkExcluded ? ` <span class="ai-note">${bulkExcluded} high-confidence item${bulkExcluded === 1 ? '' : 's'} excluded from bulk (chase/large/assumptions) — review individually.</span>` : '')
-      + ((TB().state && TB().state.isDemo) ? ' <button type="button" class="btn-secondary" id="btnResetDecisions">Reset demo decisions</button>' : '');
+    const list = $('agentActionList');
+    const pending = (j.actions || []).filter(a => a.status === 'pending');
+    const decided = (j.actions || []).filter(a => a.status !== 'pending');
+    const eligible = pending.filter(a => a.bulk_eligible);
+    const excluded = pending.filter(a => a.confidence >= 85 && !a.bulk_eligible).length;
+    $('agentModeNote').textContent = j.mode?.label || '';
+    $('agentBriefLine').textContent = j.brief?.headline || 'Review each proposal before sending or posting.';
+    $('bulkNote').textContent = excluded
+      ? `${excluded} high-confidence ${excluded === 1 ? 'item needs' : 'items need'} individual review because of the amount, draft or assumptions.` : '';
     const bulk = $('btnBulkApprove');
-    if (bulk) bulk.addEventListener('click', async () => {
-      bulk.disabled = true;
-      const r = await post('/api/ai/decide-bulk', { ids: hiConf.map((a) => a.id), decision: 'approved' });
-      if (TB().showToast) TB().showToast(r.message, 'success');
-      loadAgentInbox();
+    bulk.disabled = false;
+    bulk.textContent = `Approve ${eligible.length} high-confidence (≥85%)`;
+    bulk.onclick = () => runInboxAction(bulk, '/api/ai/decide-bulk', {
+      ids: eligible.map(a => a.id), decision: 'approved',
     });
     const reset = $('btnResetDecisions');
-    if (reset) reset.addEventListener('click', async () => {
-      const r = await post('/api/ai/reset-decisions', {});
-      if (TB().showToast) TB().showToast(r.message, 'success');
-      loadAgentInbox();
-    });
-    const mode = $('agentModeNote');
-    if (mode && j.mode) mode.textContent = j.mode.label;
-    const brief = $('agentBriefLine');
-    if (brief && j.brief) brief.textContent = j.brief.headline;
-    const list = $('agentActionList');
-    const pending = (j.actions || []).filter((a) => a.status === 'pending');
-    const done = (j.actions || []).filter((a) => a.status !== 'pending');
-    list.innerHTML = (pending.length ? pending.map(actionHtml).join('')
-      : '<div class="ai-empty"><strong>Nothing waiting.</strong><span>Agents will surface new proposals here as imports and deadlines change.</span></div>')
-      + (done.length ? `<details class="tb-details"><summary>${done.length} decided</summary>${done.map(actionHtml).join('')}</details>` : '');
-    list.querySelectorAll('[data-ai-decide]').forEach((btn) => btn.addEventListener('click', () => decide(btn)));
+    reset.classList.toggle('hidden', !TB().state?.isDemo);
+    reset.onclick = () => runInboxAction(reset, '/api/ai/reset-decisions', {});
+
+    const cards = pending.map(decisionCard);
+    const empty = document.createElement('p');
+    empty.className = 'rounded-xl border border-dashed border-zinc-400 p-8 text-center text-sm';
+    list.replaceChildren(...cards, empty);
+    if (decided.length) {
+      const history = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.className = 'cursor-pointer py-3 font-semibold';
+      summary.textContent = `${decided.length} decided`;
+      history.append(summary, ...decided.map(decisionCard));
+      list.append(history);
+    }
+    const filters = $('agentCards');
+    const agents = [{key: '', label: 'All agents', pending: pending.length}, ...(j.agents || [])];
+    filters.replaceChildren(...agents.map(agent => {
+      const button = clone('agentFilter');
+      button.querySelector('[data-label]').textContent = agent.label;
+      button.querySelector('[data-count]').textContent = agent.pending;
+      button.title = agent.does || 'Show all pending decisions';
+      button.onclick = () => {
+        for (const item of filters.children) item.setAttribute('aria-pressed', String(item === button));
+        cards.forEach((card, i) => card.classList.toggle('hidden', !!agent.key && pending[i].agent !== agent.key));
+        $('agentPendingLabel').textContent = agent.key ? `${agent.label} · ${agent.pending} pending`
+          : pending.length ? `${pending.length} pending · ${inr(j.pending_amount)} at stake` : 'All decisions cleared';
+        empty.textContent = agent.empty_reason || 'Nothing waiting. New proposals appear as imports and deadlines change.';
+        empty.classList.toggle('hidden', agent.pending > 0);
+        // Never offer a bulk decision for cards hidden by a filter.
+        bulk.classList.toggle('hidden', !!agent.key || !eligible.length);
+        $('bulkNote').classList.toggle('hidden', !!agent.key);
+      };
+      return button;
+    }));
+    filters.firstElementChild.click();
     const learned = $('agentLearned');
     if (learned) {
-      learned.innerHTML = (j.learned || []).length
-        ? '<h4>Learned from your approvals</h4>' + j.learned.map((r) =>
-            `<p class="ai-learned">Learned: “${esc(r.pattern)}” → <strong>${esc(r.ledger)}</strong> `
-            + `<button type="button" class="btn-secondary tb-btn-sm" data-ai-unlearn="${esc(r.pattern)}">Undo</button></p>`).join('')
-        : '<p class="ai-note">No learned rules yet — correct a ledger once and TallyBridge remembers it, visibly, with undo.</p>';
-      learned.querySelectorAll('[data-ai-unlearn]').forEach((b) => b.addEventListener('click', async () => {
-        const r = await post('/api/ai/unlearn', { pattern: b.dataset.aiUnlearn });
-        if (TB().showToast) TB().showToast(r.message, 'success');
-        loadAgentInbox();
-      }));
+      learned.textContent = j.learned?.length ? 'Learned from your approvals' : 'No learned rules yet.';
+      for (const rule of j.learned || []) {
+        const row = document.createElement('p');
+        const undo = clone('undoLearned');
+        undo.onclick = () => runInboxAction(undo, '/api/ai/unlearn', { pattern: rule.pattern });
+        row.append(`“${rule.pattern}” → ${rule.ledger} `, undo);
+        learned.append(row);
+      }
     }
     const audit = $('agentAudit');
     if (audit) audit.innerHTML = (j.audit || []).length
@@ -341,34 +403,61 @@
           `<p class="ai-audit-row"><span>${esc(String(a.at).replace('T', ' '))}</span> ${esc(a.action)} — ${esc(a.detail)}</p>`).join('')
       : '';
   }
-  function actionHtml(a) {
+  async function runInboxAction(button, path, body) {
+    button.disabled = true;
+    try {
+      const result = await post(path, body);
+      TB().showToast?.(result.message, 'success');
+      await loadAgentInbox();
+    } catch (error) { TB().showToast?.(error.message, 'error'); }
+    finally { button.disabled = false; }
+  }
+
+  function decisionCard(a) {
+    const card = clone('decision');
     const decided = a.status !== 'pending';
-    const draftPreview = a.draft ? a.draft.replace(/\s+/g, ' ').slice(0, 110) + '…' : '';
-    return `<article class="ai-action compact ${decided ? 'decided' : ''}" data-action-id="${esc(a.id)}" tabindex="0">
-      <div class="ai-action-main">
-        <div class="ai-action-top"><span class="ai-agent-tag">${esc(a.agent_label)}</span>
-          <span class="tb-pill tb-pill-${a.priority_bucket === 'critical' ? 'danger' : a.priority_bucket === 'high' ? 'warn' : 'info'}">${esc(a.priority_bucket)}</span>
-          ${confPill(a.confidence, a.confidence_basis)}<span class="ai-action-amt">${inr(a.amount)}</span></div>
-        <h3>${esc(a.title)}</h3>
-        <p class="ai-reason-1">${esc(a.reason)}</p>
-        <p class="ai-why">${esc(a.why_ranked)} · ${esc(a.source_label)} ${esc(a.reference)}</p>
-        ${basisHtml(a.confidence_basis)}
-        ${a.draft ? `<details class="ai-draft-wrap"><summary>Chase draft — ${esc(draftPreview)}</summary>
-          <textarea class="ai-draft" rows="4" aria-label="Chase draft — edit before approving">${esc(a.draft)}</textarea></details>` : ''}
-        ${decided ? `<p class="ai-status">${esc(a.status)} — recorded in audit trail. Nothing was sent automatically.</p>` : `
-        <div class="ai-action-btns">
-          <button type="button" class="btn-primary-commit" data-ai-decide="approved">Approve${a.draft ? ' draft' : ''}</button>
-          ${a.draft ? '<button type="button" class="btn-secondary" data-ai-copy>Copy draft</button>' : ''}
-          <button type="button" class="btn-secondary" data-ai-decide="rejected">Reject</button>
-          <a class="ai-open-link" href="${esc(a.route)}">Open desk →</a>
-        </div>`}
-      </div></article>`;
+    const set = (key, value) => {
+      const node = card.querySelector(`[data-${key}]`);
+      node.textContent = value;
+      return node;
+    };
+    card.dataset.actionId = a.id;
+    card.classList.toggle('decided', decided);
+    set('agent-label', a.agent_label);
+    const badge = set('priority', a.priority_bucket);
+    const color = a.priority_bucket === 'critical' ? 'bg-rose-50 text-rose-800'
+      : a.priority_bucket === 'high' ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-900';
+    badge.classList.add(...color.split(' '));
+    set('confidence', `${a.confidence}% confident`);
+    set('amount', inr(a.amount));
+    set('title', a.title.replace(' — ' + inr(a.amount), ''));
+    set('client', a.client || '');
+    set('reason', a.reason);
+    set('why', [a.why_ranked, a.source_label, a.reference].filter(Boolean).join(' · '));
+    set('basis', (a.confidence_basis || []).join(' · '));
+    if (a.draft) {
+      card.querySelector('textarea').value = a.draft;
+      card.querySelector('textarea').readOnly = decided;
+      card.querySelector('[data-ai-decide] span').textContent = 'Approve draft';
+    } else {
+      card.querySelector('[data-draft]').remove();
+      card.querySelector('[data-ai-copy]').remove();
+    }
+    if (decided) {
+      card.querySelector('[data-actions]').remove();
+      set('status', `${a.status} — recorded in the audit trail. Nothing was sent automatically.`);
+    } else {
+      card.querySelector('[data-desk]').href = a.route;
+      card.querySelectorAll('[data-ai-decide]').forEach(button => button.onclick = () => decide(button));
+    }
+    return card;
   }
   async function decide(btn) {
     const card = btn.closest('[data-action-id]'); if (!card) return;
     const id = card.dataset.actionId;
-    const draftEl = card.querySelector('.ai-draft');
-    btn.disabled = true;
+    const draftEl = card.querySelector('textarea');
+    const decisions = card.querySelectorAll('[data-ai-decide]');
+    decisions.forEach(button => button.disabled = true);
     try {
       const r = await post('/api/ai/decide', { id, decision: btn.dataset.aiDecide,
                                      edited_draft: draftEl ? draftEl.value : '' });
@@ -379,14 +468,21 @@
         if (TB().showToast) TB().showToast('Draft staged in review — nothing posts until you commit.', 'success');
       }
       loadAgentInbox();
-    } catch (e) { btn.disabled = false; if (TB().showToast) TB().showToast(e.message, 'error'); }
+    } catch (e) { decisions.forEach(button => button.disabled = false); TB().showToast?.(e.message, 'error'); }
   }
   document.addEventListener('click', async (e) => {
     const copy = e.target.closest('[data-ai-copy]');
     if (!copy) return;
     const card = copy.closest('[data-action-id]');
-    const draft = card && card.querySelector('.ai-draft');
-    if (draft) { await navigator.clipboard.writeText(draft.value).catch(() => {}); 
+    const draft = card && card.querySelector('textarea');
+    if (draft) {
+      try { await navigator.clipboard.writeText(draft.value); }
+      catch {
+        draft.closest('details').open = true;
+        draft.select();
+        TB().showToast?.('Copy the selected draft using your keyboard.', 'info');
+        return;
+      }
       if (TB().showToast) TB().showToast('Draft copied — paste it into WhatsApp or email.', 'success'); }
   });
 
@@ -460,7 +556,10 @@
     if (pill) pill.addEventListener('click', () => {
       if (TB().switchSuiteTab) TB().switchSuiteTab('bridge');
       setTimeout(() => { const card = $('aiEngineCard');
-        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 80);
+        if (card) {
+          card.open = true;
+          card.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block:'center'});
+        } }, 80);
     });
     const btn = $('btnEngineTest');
     if (btn) btn.addEventListener('click', async () => {
@@ -475,9 +574,12 @@
       btn.disabled = false; btn.textContent = 'Test connection';
     });
   }
+  let statusVersion = 0;
   async function refreshStatus() {
+    const version = ++statusVersion;
     try {
       const j = await post('/api/ai/status', { client: client() });
+      if (statusVersion !== version) return;
       renderEngine(j.mode);
       updateBadge(j.pending_decisions);
       renderBrief(j.brief);
@@ -492,24 +594,37 @@
       const n = $('p2FileName');
       if (n) n.textContent = file.files && file.files[0] ? file.files[0].name : 'Choose file…';
     });
-    // brief + badge once authenticated (poll briefly, then stop)
+    // Deep links are handled after the session has started.
     const params = new URLSearchParams(window.location.search);
-    if (params.get('theme') === 'dark') { localStorage.setItem('tally_theme', 'dark'); document.documentElement.removeAttribute('data-theme'); }
-    if (params.get('theme') === 'light') { localStorage.setItem('tally_theme', 'light'); document.documentElement.setAttribute('data-theme', 'light'); }
     if (params.get('demo')) setTimeout(() => { const b = $('btnDemoEntry'); if (b) b.click(); }, 400);
     const deepDelay = params.get('demo') ? 2200 : 900;
     if (params.get('ask')) setTimeout(() => { openCopilot(); const i = $('copilotInput'); if (i) i.value = params.get('ask'); askCopilot(params.get('ask')); }, deepDelay);
     if (params.get('nl')) setTimeout(() => { const i = $('nlEntryInput'); if (i) i.value = params.get('nl'); draftFromText(params.get('nl')); }, deepDelay);
-    let tries = 0;
-    const t = setInterval(() => {
-      tries += 1;
-      if (TB().state && TB().state.authenticated) { refreshStatus(); clearInterval(t); }
-      if (tries > 40) clearInterval(t);
-    }, 500);
+  }
+
+  function clearSession() {
+    ++statusVersion;
+    ++inboxVersion;
+    lastInbox = null;
+    $('agentActionList').replaceChildren();
+    $('agentAudit').replaceChildren();
+    $('agentLearned').replaceChildren();
+    $('homeAgentBrief').classList.add('hidden');
+    updateBadge(0);
+    closeCopilot();
+    $('copilotInput').value = '';
+    $('copilotInput').dispatchEvent(new Event('input'));
+    $('copilotMode').textContent = 'Answers use your workspace data. You review each draft before posting.';
+  }
+
+  function onClientChange() {
+    clearSession();
+    if (TB().suiteState.activeSuite === 'agentinbox') loadAgentInbox();
+    refreshStatus();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
   window.TBAI = { loadAgentInbox, loadInboxStrip, refreshClientMaster, openCopilot,
-                  draftFromText, onClientChange: () => { refreshStatus(); } };
+                  draftFromText, refreshStatus, onClientChange, clearSession };
 })();

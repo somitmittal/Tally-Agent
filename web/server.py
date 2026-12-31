@@ -8,6 +8,7 @@ Provides REST APIs for document upload, AI parsing, review staging, and Tally vo
 import base64
 import hashlib
 import hmac
+from html import escape as escape_html
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2632,15 +2633,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
             if flow == "desktop" and login_id:
                 _PENDING_DESKTOP_LOGINS[login_id] = {"user": user, "exp": time.time() + 300}
-                html_ok = (
-                    "<!DOCTYPE html><html><head><meta charset='utf-8'><title>TallyBridge AI — Signed In</title>"
-                    "<style>body{font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;display:flex;"
-                    "align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;}"
-                    ".box{background:#111827;border:1px solid #334155;border-radius:16px;padding:36px 40px;max-width:420px;}"
-                    "h2{color:#34d399;margin:0 0 10px;}p{color:#94a3b8;font-size:15px;line-height:1.5;}</style></head>"
-                    "<body><div class='box'><h2>&#10004; Signed in to TallyBridge AI</h2>"
-                    "<p>Google authorization succeeded for <strong>" + user.get("email", "") + "</strong>.<br>"
-                    "You can close this browser tab and return to the TallyBridge AI desktop app.</p></div></body></html>"
+                template = WORKSPACE_ROOT / "web" / "static" / "desktop-signin.html"
+                html_ok = template.read_text(encoding="utf-8").replace(
+                    "__ACCOUNT_EMAIL__", escape_html(user.get("email") or "")
                 ).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")

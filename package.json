@@ -4,9 +4,22 @@
   "private": true,
   "description": "TallyBridge AI Desktop App (Tauri + Python Sidecar)",
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:ui": "node --import tsx web/ui/build.tsx && tailwindcss -i web/global.css -o web/static/css/global.css --minify"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.2.0"
+    "@emotion/cache": "^11.14.0",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource-variable/newsreader": "^6.0.3",
+    "@mui/material": "^5.18.0",
+    "@tailwindcss/cli": "^4.3.5",
+    "@tauri-apps/cli": "^2.2.0",
+    "lucide-react": "^1.98.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.18"
   }
 }

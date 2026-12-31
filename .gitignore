@@ -37,3 +37,4 @@ venv/
 
 # Platform control plane runtime data
 .platform/
+/web/ui/kit.generated.css

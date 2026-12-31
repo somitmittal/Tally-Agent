@@ -108,6 +108,8 @@
       : ' No verification email was sent just now; you can still sign in and resend it later from Account security.';
   }
 
+  const scrollBehavior = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+
   // Global State
   const state = {
     localMode: false,
@@ -309,10 +311,6 @@
 
   function applyLocalityCopy() {
     const local = Boolean(state.localMode);
-    const hl = document.getElementById('localityHighlight');
-    if (hl) hl.textContent = local
-      ? 'Works offline on this computer — client files stay local'
-      : 'Hosted workspace — documents you upload are processed in your workspace; Tally stays on your PC via the paired connector';
     const wedge = document.getElementById('localityWedge');
     if (wedge) wedge.textContent = local
       ? 'Local-first: client files stay on your machine unless you explicitly choose Cloud.'
@@ -353,7 +351,7 @@
   }
 
   async function init() {
-    initTheme();
+    applyTheme(document.documentElement.dataset.theme || 'dark');
     hideParsingOverlay();
     setupEventListeners();
     setupAuthEventListeners();
@@ -385,8 +383,26 @@
     }
     const demoBtn = document.getElementById('btnDemoEntry');
     if (demoBtn) demoBtn.addEventListener('click', enterDemo);
-    const signupDemoBtn = document.getElementById('btnSignupTryDemo');
-    if (signupDemoBtn) signupDemoBtn.addEventListener('click', enterDemo);
+    const about = document.getElementById('aboutTally');
+    const story = document.getElementById('demoStory');
+    story.addEventListener('toggle', () => {
+      const image = story.querySelector('img');
+      if (story.open && !image.src) image.src = matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? '/static/demo/frame-2-home.png' : image.dataset.src;
+    });
+    document.getElementById('btnAbout').addEventListener('click', () => about.showModal());
+    document.getElementById('authTheme').addEventListener('click', toggleTheme);
+    const reveal = document.getElementById('showPassword');
+    reveal.addEventListener('click', () => {
+      const input = document.getElementById('signinPassword');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      reveal.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      reveal.querySelectorAll('svg').forEach(icon => icon.classList.toggle('hidden'));
+    });
+    window.addEventListener('hashchange', () => {
+      if (!state.authenticated) showAuthForm(true);
+    });
     const signupForm = document.getElementById('signupForm');
     if (signupForm) signupForm.addEventListener('submit', submitSignup);
     const signinForm = document.getElementById('signinForm');
@@ -396,7 +412,11 @@
     const forgotBtn = document.getElementById('btnForgot');
     if (forgotBtn) forgotBtn.addEventListener('click', () => requestAuthMail('reset'));
     const resendBtn = document.getElementById('btnResendVerify');
-    if (resendBtn) resendBtn.addEventListener('click', () => requestAuthMail('verify'));
+    if (resendBtn) resendBtn.addEventListener('click', () => {
+      about.close();
+      requestAuthMail('verify');
+      document.getElementById('signinEmail').focus();
+    });
     // If the operator has switched payments live, say so plainly
     // instead of leaving the not-live placeholder copy up.
     fetch('/api/platform/plans').then(r => r.json()).then(plans => {
@@ -605,8 +625,7 @@
     }
     if (resetToken) {
       pendingResetToken = resetToken;
-      const form = document.getElementById('resetForm');
-      if (form) { form.classList.remove('hidden'); form.scrollIntoView({ behavior: 'smooth' }); }
+      showAuthForm(true);
     }
   }
 
@@ -622,7 +641,7 @@
       pendingResetToken = '';
       document.getElementById('resetPassword').value = '';
       status.textContent = data.message || 'Password updated. Sign in now.';
-      document.getElementById('resetForm').classList.add('hidden');
+      showAuthForm(true);
       showToast('Password updated — sign in with your new password.', 'success');
     } catch (err) { status.textContent = err.message; }
   }
@@ -648,7 +667,7 @@
       if (statusEl) statusEl.textContent = msg;
       showToast(msg, 'info');
       const signup = document.getElementById('signup');
-      if (signup) signup.scrollIntoView({ behavior: 'smooth' });
+      if (signup) signup.scrollIntoView({ behavior: scrollBehavior() });
       return;
     }
     try {
@@ -919,7 +938,7 @@
         '<input data-provider-field="' + escapeHtml(c.name) + '" type="' +
         (c.secret ? 'password' : 'text') + '" autocomplete="off" placeholder="' +
         escapeHtml(c.help || c.name) + '"></label>').join('') : '';
-      return '<div class="tb-pack-row" style="display:block" data-provider="' + escapeHtml(pr.provider) + '">' +
+      return '<div class="tb-pack-row block" data-provider="' + escapeHtml(pr.provider) + '">' +
         '<p><strong>' + escapeHtml(pr.display_name) + '</strong> · ' +
         (live ? 'API connect' : 'File import') + '<br>' + stateLine + '</p>' + fields +
         (live
@@ -983,7 +1002,7 @@
           '<h3 id="accountConnector">Connect TallyPrime</h3>' +
           '<p>Download the TallyBridge Connector on the Windows PC where TallyPrime runs — ' +
           'no IT setup, static IP, or router changes required.</p>' +
-          '<p style="margin:14px 0"><a class="btn-primary-commit" href="/connector" style="display:inline-flex;align-items:center;text-decoration:none;padding:10px 18px;">Open Connector Download &amp; Guide &rarr;</a></p>' +
+          '<p class="my-3.5"><a class="btn-primary-commit" href="/connector">Open Connector Download &amp; Guide &rarr;</a></p>' +
           '<p class="muted">When you are ready to connect your own live Tally company, ' +
           '<a href="#signup" id="accountSignupLink">create a free workspace</a> ' +
           '(100 starter credits, no card) to get your 1-time pairing code.</p>';
@@ -1060,7 +1079,7 @@
       '<div id="mastersStatus"><p>Loading synced Tally masters…</p></div>' +
       '<button type="button" class="btn-secondary" id="btnSyncMasters">Sync masters from Tally</button>' +
       '<p id="mastersSyncStatus" role="status" aria-live="polite"></p>' +
-      '<p><a class="btn-primary-commit" href="/api/connector/download" style="display:inline-block;text-decoration:none;padding:12px 18px;border-radius:12px">Download connector bundle (.zip)</a></p>' +
+      '<p><a class="btn-primary-commit" href="/api/connector/download">Download connector bundle (.zip)</a></p>' +
       '<p class="muted" id="connectorBundleInfo">Loading bundle checksum…</p>' +
       '<label>Company name exactly as in Tally' +
       '<input id="pairCompany" placeholder="e.g. Sharma Traders" value="' +
@@ -1128,7 +1147,7 @@
                      security: 'accountSecurity' }[section];
     if (target) {
       const node = document.getElementById(target);
-      if (node) node.scrollIntoView({ behavior: 'smooth' });
+      if (node) node.scrollIntoView({ behavior: scrollBehavior() });
     }
   }
 
@@ -1205,15 +1224,8 @@
       state.localMode = Boolean(data.local_mode);
       applyLocalityCopy();
       state.demoAvailable = data.demo_available !== false;
-      const demoBtn = document.getElementById('btnDemoEntry');
-      if (demoBtn) demoBtn.classList.toggle('hidden', !state.demoAvailable);
-      const demoNote = document.querySelector('.auth-demo-note');
-      if (demoNote && !state.demoAvailable) demoNote.textContent = 'Demo is not enabled on this deployment. Sign in, or create a workspace below.';
-      if (!data.oauth_configured && el.btnGoogleSignIn) {
-        el.btnGoogleSignIn.classList.add('hidden');
-        const note = document.querySelector('.auth-demo-note');
-        if (note && state.demoAvailable) note.textContent = 'Demo uses invented clients and amounts. Nothing is filed, sent or posted.';
-      }
+      document.getElementById('demoEntry').classList.toggle('hidden', !state.demoAvailable);
+      document.getElementById('googleOption').classList.toggle('hidden', !data.oauth_configured);
     } catch (err) {
       state.authenticated = false;
       state.user = null;
@@ -1226,21 +1238,24 @@
     renderAuthState();
   }
 
+  function showAuthForm(focus = false) {
+    const active = pendingResetToken ? 'resetForm' : location.hash === '#signup' ? 'signup' : 'signin';
+    for (const id of ['signin', 'signup', 'resetForm']) {
+      document.getElementById(id).classList.toggle('hidden', id !== active);
+    }
+    document.getElementById('btnResendVerify').classList.toggle('hidden', active !== 'signin');
+    if (focus) document.getElementById(active).querySelector('input').focus();
+  }
+
   function renderAuthState() {
-    // Front door: logged-out visitors get sign-in/pricing links and NO
-    // Tally-connection nag (nothing to connect before they have an account).
-    const tallyPill = document.getElementById('tallyStatusPill');
-    const frontSignIn = document.getElementById('frontSignInLink');
-    const frontPricing = document.getElementById('frontPricingLink');
-    if (tallyPill) tallyPill.classList.toggle('hidden', !state.authenticated);
-    ['aiEnginePill', 'btnCopilot'].forEach(id => {
-      const n = document.getElementById(id);
-      if (n) n.classList.toggle('hidden', !state.authenticated);
-    });
-    if (frontSignIn) frontSignIn.classList.toggle('hidden', Boolean(state.authenticated));
-    if (frontPricing) frontPricing.classList.toggle('hidden', Boolean(state.authenticated));
-    const frontConnector = document.getElementById('frontConnectorLink');
-    if (frontConnector) frontConnector.classList.toggle('hidden', Boolean(state.authenticated));
+    const signedIn = Boolean(state.authenticated && state.user);
+    if (signedIn && document.getElementById('aboutTally').open) document.getElementById('aboutTally').close();
+    document.getElementById('workspace').classList.toggle('hidden', !signedIn);
+    if (!signedIn) {
+      window.TBAI?.clearSession();
+      document.title = 'TallyBridge AI — Your AI agent for Tally';
+      showAuthForm();
+    }
     const menuCreditsSub = document.getElementById('menuCreditsSub');
     if (menuCreditsSub && state.account && state.account.registered) {
       menuCreditsSub.textContent = state.account.credit_balance + ' credits · ' +
@@ -1295,6 +1310,7 @@
       const csw = document.getElementById('clientSwitchWrap');
       if (csw) csw.classList.remove('hidden');
       routeFromHashOrHome();
+      window.TBAI?.refreshStatus();
       renderResumeDraftBanner();
       return;
     }
@@ -1378,7 +1394,7 @@
     if (!el.viewHistory) return;
     showFullScreenAccountView(el.viewHistory);
     if (el.historyTableBody) {
-      el.historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Loading processing history...</td></tr>';
+      el.historyTableBody.innerHTML = '<tr><td colspan="7" class="text-center p-6 text-zinc-600 dark:text-zinc-300">Loading processing history...</td></tr>';
     }
     try {
       const res = await fetch('/api/user/history');
@@ -1425,7 +1441,7 @@
     const items = (state.userHistory || []).filter(it => filter === 'all' || it.file_type === filter);
 
     if (!items.length) {
-      el.historyTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:28px;">No ${filter === 'all' ? '' : escapeHtml(filter.toUpperCase()) + ' '}files processed yet.</td></tr>`;
+      el.historyTableBody.innerHTML = `<tr><td colspan="7" class="text-center p-7 text-zinc-600 dark:text-zinc-300">No ${filter === 'all' ? '' : escapeHtml(filter.toUpperCase()) + ' '}files processed yet.</td></tr>`;
       return;
     }
 
@@ -1465,7 +1481,7 @@
             <td>₹${escapeHtml(amt)}</td>
             <td>${escapeHtml(/baidu|rapidocr|offline|local/i.test(it.engine_used || '') ? 'Local' : (it.engine_used ? 'Cloud' : '—'))}</td>
             <td>${escapeHtml(it.file_account || '—')}</td>
-            <td style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(tm)}</td>
+            <td class="text-xs text-zinc-600 dark:text-zinc-300">${escapeHtml(tm)}</td>
           </tr>
         `;
       }).join('');
@@ -1483,17 +1499,9 @@
     state.user = null;
     state.vouchers = [];
     state.currentStep = 1;
+    window.history.replaceState({}, '', location.pathname);
     renderAuthState();
     showToast('Signed out.', 'info');
-  }
-
-  function initTheme() {
-    const savedTheme = localStorage.getItem('tally_theme');
-    let theme = savedTheme;
-    if (!theme) {
-      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
-    }
-    applyTheme(theme);
   }
 
   function applyTheme(theme) {
@@ -1505,13 +1513,13 @@
       document.documentElement.removeAttribute('data-theme');
       if (el.themeToggleText) el.themeToggleText.textContent = 'Light';
     }
+    document.getElementById('authTheme').setAttribute('aria-pressed', String(theme === 'dark'));
     localStorage.setItem('tally_theme', theme);
   }
 
   function toggleTheme() {
     const nextTheme = state.currentTheme === 'light' ? 'dark' : 'light';
     applyTheme(nextTheme);
-    showToast(`Switched to ${nextTheme === 'light' ? 'Light' : 'Dark'} mode`, 'info');
   }
 
   async function fetchTallyStatus() {
@@ -1604,6 +1612,19 @@
   // ==========================================================================
   function setupEventListeners() {
     // Drag & Drop
+    document.getElementById('p2ContactSearch')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) document.getElementById('btnP2ContactSearch').click();
+    });
+    const exportsMenu = document.getElementById('contactExports');
+    exportsMenu?.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        exportsMenu.open = false;
+        exportsMenu.querySelector('summary').focus();
+      }
+    });
+    document.addEventListener('click', e => {
+      if (exportsMenu?.open && (!exportsMenu.contains(e.target) || e.target.closest('button'))) exportsMenu.open = false;
+    });
     const dz = el.dropZone;
     ['dragenter', 'dragover'].forEach(name => {
       dz.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); });
@@ -1619,7 +1640,11 @@
         handleFileUpload(files[0]);
       }
     });
-    dz.addEventListener('click', () => el.fileInput.click());
+    dz.addEventListener('click', (event) => {
+      if (event.target === el.fileInput) return;
+      if (event.target.closest('#btnCameraSnap')) document.getElementById('cameraInput').click();
+      else el.fileInput.click();
+    });
     el.fileInput.addEventListener('change', (e) => {
       const files = e.target.files;
       const picked = files ? [...files] : [];
@@ -1726,8 +1751,15 @@
       if (!suiteNavBar || !btnMobileNav) return;
       suiteNavBar.classList.toggle('tb-nav-open', open);
       if (navScrim) navScrim.classList.toggle('hidden', !open);
-      document.body.style.overflow = open ? 'hidden' : '';
-      document.documentElement.style.overflow = open ? 'hidden' : '';
+      const wasOpen = btnMobileNav.getAttribute('aria-expanded') === 'true';
+      if (wasOpen !== open) {
+        document.body.classList.toggle('overflow-hidden', open);
+        document.documentElement.classList.toggle('overflow-hidden', open);
+        document.querySelector('.top-nav').inert = open;
+        document.getElementById('mainContent').inert = open;
+        if (open) document.getElementById('btnMobileNavClose').focus();
+        else btnMobileNav.focus();
+      }
       btnMobileNav.setAttribute('aria-expanded', String(open));
       btnMobileNav.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
     }
@@ -1735,6 +1767,7 @@
       e.stopPropagation();
       setMobileNav(!suiteNavBar.classList.contains('tb-nav-open'));
     });
+    matchMedia('(max-width: 900px)').addEventListener('change', () => setMobileNav(false));
     if (navScrim) navScrim.addEventListener('click', () => setMobileNav(false));
     const btnNavClose = document.getElementById('btnMobileNavClose');
     if (btnNavClose) btnNavClose.addEventListener('click', () => setMobileNav(false));
@@ -1875,7 +1908,7 @@
         el.resultsModal.classList.add('hidden');
         const firstFailed = document.querySelector('.voucher-card.failed-card');
         if (firstFailed) {
-          firstFailed.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          firstFailed.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         }
       });
     }
@@ -2010,8 +2043,7 @@
     if (el.hudEngineBadge) {
       const isLocal = state.ocrEngine === 'local';
       el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
-      el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
-      el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
+      el.hudEngineBadge.classList.toggle('cloud', !isLocal);
     }
     setStep(2);
     renderFileAccountBar();
@@ -2022,6 +2054,9 @@
 
   function setEngine(engine) {
     state.ocrEngine = engine;
+    el.engineBtnLocal?.setAttribute('aria-pressed', String(engine === 'local'));
+    el.engineBtnLlm?.setAttribute('aria-pressed', String(engine === 'llm'));
+    if (engine === 'llm') document.getElementById('aiEngineCard').open = true;
     if (engine === 'local') {
       if (el.engineBtnLocal) el.engineBtnLocal.classList.add('active');
       if (el.engineBtnLlm) el.engineBtnLlm.classList.remove('active');
@@ -2213,12 +2248,11 @@
     }
     state.fileAccount = json.file_account || null;
     state.currentFilename = json.filename || '';
-    el.currentDocFilename.textContent = json.filename;
+    el.currentDocFilename.textContent = json.filename || 'Imported entries';
     if (el.hudEngineBadge) {
       const isLocal = (json.engine_used && /baidu|offline|local/i.test(json.engine_used)) || state.ocrEngine === 'local';
       el.hudEngineBadge.textContent = isLocal ? 'Local' : 'Cloud';
-      el.hudEngineBadge.style.color = isLocal ? 'var(--accent-emerald)' : 'var(--accent-primary)';
-      el.hudEngineBadge.style.borderColor = isLocal ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)';
+      el.hudEngineBadge.classList.toggle('cloud', !isLocal);
     }
     updateComplianceHud(json.compliance_audit);
     showToast(`Successfully extracted ${state.vouchers.length} vouchers!`, 'success');
@@ -2703,11 +2737,7 @@
   }
 
   function recalculateVouchers() {
-    let globalDr = 0.0;
-    let globalCr = 0.0;
-    let allBalanced = true;
-
-    state.vouchers.forEach((v, idx) => {
+    state.vouchers.forEach((v) => {
       let vDr = 0.0;
       let vCr = 0.0;
 
@@ -2722,13 +2752,16 @@
       const diff = Math.abs(vDr - vCr);
       v.is_balanced = diff < 0.05;
       v.diff = Math.round(diff * 100) / 100;
-
-      if (!v.is_balanced) allBalanced = false;
-
-      globalDr += vDr;
-      globalCr += vCr;
     });
+    updateReviewSummary();
+    saveDraftState();
+  }
 
+  // Typed drafts and imported documents share one summary. Reading the entries
+  // here preserves the validation result of the workflow that produced them.
+  function updateReviewSummary() {
+    let globalDr = 0, globalCr = 0;
+    const allBalanced = state.vouchers.every(v => v.is_balanced);
     // Calculate matched vs new ledgers
     const masterSet = new Set((state.knownMasters || []).map(m => m.toLowerCase().trim()));
     const matchedLedgers = new Set();
@@ -2736,6 +2769,9 @@
 
     state.vouchers.forEach(v => {
       (v.entries || []).forEach(e => {
+        const amount = parseFloat(e.amount) || 0;
+        if (amount < 0) globalDr -= amount;
+        else globalCr += amount;
         const led = (e.ledger || '').trim();
         if (led) {
           if (masterSet.has(led.toLowerCase())) {
@@ -2773,7 +2809,6 @@
       el.hudBalanceBadge.textContent = 'Not balanced yet';
     }
     updateSelectionUI();
-    saveDraftState();
   }
 
   function renderVouchers() {
@@ -2960,7 +2995,7 @@
             ${typeOptions}
           </select>
           <input type="text" class="vcard-date-input" value="${escapeHtml(displayDate)}" data-field="date" title="Voucher date (DD/MM/YYYY)" placeholder="DD/MM/YYYY" inputmode="numeric" aria-label="Voucher date DD/MM/YYYY">
-          <input type="text" class="vcard-ref-input" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference" style="width: 130px;">
+          <input type="text" class="vcard-ref-input w-32" value="${escapeHtml(v.reference || '')}" placeholder="Ref / Cheque #" data-field="reference">
           ${v.source_file ? `<span class="badge" title="Source file">${escapeHtml(v.source_file)}</span>` : ''}
         </div>
         <div class="vcard-header-right">
@@ -2995,11 +3030,11 @@
         <table class="line-items-table">
           <thead>
             <tr>
-              <th style="width: 50%;">${isCompactMode ? 'Party / Expense / Income Ledger' : 'Ledger Account & Tally Mapping'}</th>
-              <th style="width: 20%;">Category (Tally Group)</th>
-              <th style="width: 11%;">Dr / Cr</th>
-              <th style="width: 15%; text-align: right;">Amount (₹)</th>
-              <th style="width: 4%;"></th>
+              <th class="w-1/2">${isCompactMode ? 'Party / Expense / Income Ledger' : 'Ledger Account & Tally Mapping'}</th>
+              <th class="w-1/5">Category (Tally Group)</th>
+              <th class="w-1/9">Dr / Cr</th>
+              <th class="w-3/20 text-right">Amount (₹)</th>
+              <th class="w-1/25"></th>
             </tr>
           </thead>
           <tbody class="line-items-body">
@@ -3256,7 +3291,7 @@
     if (isFileAccount) {
       ledgerInput.addEventListener('click', () => {
         if (el.fileAccountInput) {
-          el.fileAccountInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.fileAccountInput.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
           el.fileAccountInput.focus();
         }
       });
@@ -3975,7 +4010,7 @@
     el.resMastersCount.textContent = data.new_masters_created || 0;
     el.resFailCount.textContent = failCount + skippedCount;
     el.resModeBadge.textContent = data.is_optional ? 'OPTIONAL' : 'REGULAR';
-    el.resModeBadge.style.color = data.is_optional ? 'var(--accent-cyan)' : 'var(--accent-purple)';
+    el.resModeBadge.classList.toggle('optional', data.is_optional);
 
     const tbody = el.resultsTableBody;
     tbody.innerHTML = '';
@@ -3992,12 +4027,12 @@
       const isOk = r.status === 'SUCCESS';
       tr.className = isOk ? 'res-row-success' : 'res-row-failed';
       const statusBadge = isOk
-        ? `<span style="color: var(--accent-emerald); font-weight: 700;">✔ Completed</span>`
+        ? `<span class="text-emerald-700 dark:text-emerald-300 font-bold">✔ Completed</span>`
         : (r.status === 'QUEUED'
-          ? `<span style="color: var(--accent-amber, #f59e0b); font-weight: 700;">◐ Queued for connector</span>`
+          ? `<span class="text-amber-700 dark:text-amber-300 font-bold">◐ Queued for connector</span>`
           : (r.status === 'SKIPPED'
-          ? `<span style="color: var(--accent-amber, #f59e0b); font-weight: 700;">◐ Skipped — review</span>`
-          : `<span style="color: var(--accent-rose); font-weight: 700;">✘ Failed — still pending</span>`));
+          ? `<span class="text-amber-700 dark:text-amber-300 font-bold">◐ Skipped — review</span>`
+          : `<span class="text-rose-700 dark:text-rose-300 font-bold">✘ Failed — still pending</span>`));
       const detailsHtml = isOk
         ? `<span class="result-ok-text">Posted</span>`
         : (r.status === 'QUEUED'
@@ -4016,7 +4051,7 @@
         <td><strong>${escapeHtml(r.voucher_type)}</strong></td>
         <td>${escapeHtml(r.party_ledger)}</td>
         <td>₹${parseFloat(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-        <td><span style="font-size: 0.7rem; font-weight: 700; color: ${r.is_optional ? '#22D3EE' : '#CBD5E1'}">${r.is_optional ? 'Optional' : 'Regular'}</span></td>
+        <td><span class="text-xs font-semibold ${r.is_optional ? 'text-teal-700 dark:text-teal-300' : 'text-zinc-600 dark:text-zinc-300'}">${r.is_optional ? 'Optional' : 'Regular'}</span></td>
         <td>${statusBadge}</td>
         <td>${detailsHtml}</td>
       `;
@@ -4076,8 +4111,7 @@
     portal.style.top = `${rect.bottom + window.scrollY + 4}px`;
     portal.style.left = `${rect.left + window.scrollX}px`;
     portal.style.width = `${Math.max(rect.width, 240)}px`;
-    portal.style.maxHeight = '280px';
-    portal.style.overflowY = 'auto';
+    portal.classList.add('max-h-70', 'overflow-y-auto');
     portal.classList.remove('hidden');
 
     matches.forEach(m => {
@@ -4111,7 +4145,7 @@
     toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     toast.innerHTML = `<span class="toast-msg">${escapeHtml(clean)}</span>` +
       '<button type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>';
-    const dismiss = () => { toast.style.opacity = '0'; document.body.classList.remove('tb-toast-open'); setTimeout(() => toast.remove(), 250); };
+    const dismiss = () => { toast.classList.add('opacity-0'); document.body.classList.remove('tb-toast-open'); setTimeout(() => toast.remove(), 250); };
     toast.querySelector('.toast-close').addEventListener('click', dismiss);
     el.toastContainer.appendChild(toast);
     document.body.classList.add('tb-toast-open');
@@ -4258,7 +4292,7 @@
       setTimeout(() => { suppressHashRoute = false; }, 0);
     }
     const stepper = document.querySelector('.stepper');
-    if (stepper) stepper.style.display = suite === 'bridge' ? '' : 'none';
+    if (stepper) stepper.classList.toggle('hidden', suite !== 'bridge');
 
     ['viewUpload', 'viewReview', 'viewProfile', 'viewHistory', 'viewHome', 'viewGstClose', 'viewIncomeTax', 'viewCloseAudit', 'viewExportDesk', 'viewGstr2b', 'viewMis', 'viewRules', 'viewStatutory', 'viewStuckMoney', 'viewIntake', 'viewImportCentre', 'viewContacts', 'viewAgentInbox'].forEach(id => {
       const node = document.getElementById(id);
@@ -4385,15 +4419,15 @@
     tbody.innerHTML = rows.length ? rows.map(r => `
       <tr>
         <td><span class="recon-status-pill ${escapeHtml(r.status)}">${escapeHtml(r.status.replace(/_/g, ' '))}</span></td>
-        <td style="font-family:var(--font-mono);font-size:0.75rem;">${escapeHtml(r.gstin || '-')}</td>
+        <td class="font-mono text-xs">${escapeHtml(r.gstin || '-')}</td>
         <td>${escapeHtml(r.party_name)}</td>
-        <td style="font-family:var(--font-mono);">${escapeHtml(r.invoice_no || '-')}</td>
+        <td class="font-mono">${escapeHtml(r.invoice_no || '-')}</td>
         <td>${escapeHtml(r.invoice_date || '-')}</td>
         <td>${fmt(r.gstr2b_value)} <br><small class="text-dim-sm">Tax: ${fmt(r.gstr2b_tax)}</small></td>
         <td>${fmt(r.books_value)} <br><small class="text-dim-sm">Tax: ${fmt(r.books_tax)}</small></td>
-        <td style="font-size:0.78rem;">${escapeHtml(r.note)}</td>
+        <td class="text-xs">${escapeHtml(r.note)}</td>
       </tr>
-    `).join('') : '<tr><td colspan="8" style="text-align:center;padding:24px;">No records in this filter.</td></tr>';
+    `).join('') : '<tr><td colspan="8" class="text-center p-6">No records in this filter.</td></tr>';
   }
 
   async function loadMisAnalytics() {
@@ -4420,10 +4454,10 @@
       const maxVal = Math.max(1, ...series.map(s => Math.max(s.inflow, s.outflow)));
       chart.innerHTML = series.length ? series.map(s => `
         <div class="mis-bar-row">
-          <span style="font-family:var(--font-mono);">${escapeHtml(s.period)}</span>
-          <div class="mis-bar-track" title="Inflow: ${fmt(s.inflow)}"><div class="mis-bar-fill inflow" style="width:${Math.round((s.inflow / maxVal) * 100)}%"></div></div>
-          <div class="mis-bar-track" title="Outflow: ${fmt(s.outflow)}"><div class="mis-bar-fill outflow" style="width:${Math.round((s.outflow / maxVal) * 100)}%"></div></div>
-          <span style="text-align:right;font-family:var(--font-mono);color:${s.net >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)'};">${fmt(s.net)}</span>
+          <span class="font-mono">${escapeHtml(s.period)}</span>
+          <div class="mis-bar-track" title="Inflow: ${fmt(s.inflow)}">${chartBar(s.inflow / maxVal * 100, 'text-emerald-500')}</div>
+          <div class="mis-bar-track" title="Outflow: ${fmt(s.outflow)}">${chartBar(s.outflow / maxVal * 100, 'text-rose-500')}</div>
+          <span class="text-right font-mono ${s.net >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}">${fmt(s.net)}</span>
         </div>
       `).join('') : '<p class="text-dim-sm">Upload bank statements / invoices or connect Tally to view monthly cash flow.</p>';
 
@@ -4442,7 +4476,7 @@
         renderAgeRow('Payables (AP)', ag.payables || {});
 
       const renderTop = (arr, emptyMsg) => arr && arr.length
-        ? arr.map(x => `<div class="mis-top-row"><span>${escapeHtml(x.ledger)}</span><strong style="font-family:var(--font-mono);">${fmt(x.amount)}</strong></div>`).join('')
+        ? arr.map(x => `<div class="mis-top-row"><span>${escapeHtml(x.ledger)}</span><strong class="font-mono">${fmt(x.amount)}</strong></div>`).join('')
         : `<p class="text-dim-sm">${emptyMsg}</p>`;
       document.getElementById('misTopExpenses').innerHTML = renderTop(json.top_expenses, 'No expense vouchers yet.');
       document.getElementById('misTopIncomes').innerHTML = renderTop(json.top_incomes, 'No revenue vouchers yet.');
@@ -4472,11 +4506,11 @@
         <td><strong>${escapeHtml(r.pattern)}</strong></td>
         <td>${escapeHtml(r.ledger_name)}</td>
         <td>${escapeHtml(r.voucher_type || 'Any')}</td>
-        <td style="font-family:var(--font-mono);font-size:0.75rem;">${escapeHtml(r.gstin || '-')}</td>
+        <td class="font-mono text-xs">${escapeHtml(r.gstin || '-')}</td>
         <td>${r.hits || 0}</td>
-        <td><button type="button" class="btn-secondary" data-del-rule="${escapeHtml(r.id)}" style="padding:4px 10px;font-size:0.75rem;">Delete</button></td>
+        <td><button type="button" class="btn-secondary" data-del-rule="${escapeHtml(r.id)}">Delete</button></td>
       </tr>
-    `).join('') : '<tr><td colspan="6" style="text-align:center;padding:24px;">No saved ledger rules yet. Add one above or click "Save rule" on any voucher.</td></tr>';
+    `).join('') : '<tr><td colspan="6" class="text-center p-6">No saved ledger rules yet. Add one above or click "Save rule" on any voucher.</td></tr>';
   }
 
   async function saveRuleApi(pattern, ledgerName, voucherType, gstin) {
@@ -4566,7 +4600,7 @@
         <td>${item.deadline ? fmtDate(item.deadline) : 'No deadline'}${relDeadline(item) ? `<span class="tb-cell-sub">${relDeadline(item)}</span>` : ''}</td>
         <td>${statusPill(item.status)}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm tb-open-btn" data-stuck-idx="${idx}">Evidence &amp; chase</button></td>
-      </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:20px;">${stuckState.items.length ? 'No items match this search/filter.' : 'Nothing blocked yet. Import client files to build your queue.'}</td></tr>`;
+      </tr>`).join('') || `<tr><td colspan="7" class="text-center p-5">${stuckState.items.length ? 'No items match this search/filter.' : 'Nothing blocked yet. Import client files to build your queue.'}</td></tr>`;
     body.querySelectorAll('[data-stuck-idx]').forEach(btn => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); renderStuckDetail(stuckState.items[Number(btn.dataset.stuckIdx)]); });
     });
@@ -4607,11 +4641,11 @@
       <div class="tb-approve"><label><input type="checkbox" id="stuckApprove"> I reviewed this draft</label>
       <button type="button" class="btn-secondary tb-btn-sm" id="btnStuckCopy" disabled>Copy draft</button>
       <span class="text-dim-sm">TallyBridge sends nothing — you send it.</span></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center;">
+      <div class="flex flex-wrap gap-2 mt-2 items-center">
         <label>Status
           <select id="stuckStatusSelect">${statuses.map(st => `<option value="${st}"${st === item.status ? ' selected' : ''}>${st}</option>`).join('')}</select>
         </label>
-        <label>Recovered ₹ <input type="number" id="stuckRecoveredInput" min="0" value="${item.recovered_amount || 0}" style="width:130px;"></label>
+        <label>Recovered ₹ <input type="number" id="stuckRecoveredInput" min="0" value="${item.recovered_amount || 0}" class="w-32"></label>
         <button type="button" class="btn-primary-commit" id="btnStuckSave">Save status</button>
       </div>`;
     const closeBtn = document.getElementById('btnStuckClose');
@@ -4680,7 +4714,7 @@
       (json.exceptions || []).map(e => `
         <tr><td>${statusPill(e.severity)}</td><td><strong>${escapeHtml(e.title)}</strong></td>
         <td>${escapeHtml(e.detail)}</td><td>${escapeHtml(e.action)}</td></tr>`).join('')
-      || '<tr><td colspan="4" style="text-align:center;padding:20px;">No exceptions — this client-month is ready to post.</td></tr>';
+      || '<tr><td colspan="4" class="text-center p-5">No exceptions — this client-month is ready to post.</td></tr>';
     document.getElementById('intakeQuery').value = json.client_query || '';
   }
 
@@ -4782,7 +4816,7 @@
         <td>${item.contact ? pill('Matched: ' + item.contact.name, 'ok') : pill('Unmatched', 'warn')}</td>
         <td>${statusPill(item.status)}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-p2-idx="${idx}">Timeline</button></td>
-      </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:20px;">${p2State.items.length ? 'No items match this search/filter.' : 'No open items from imports yet. Import a file to get started.'}</td></tr>`;
+      </tr>`).join('') || `<tr><td colspan="10" class="text-center p-5">${p2State.items.length ? 'No items match this search/filter.' : 'No open items from imports yet. Import a file to get started.'}</td></tr>`;
     body.querySelectorAll('[data-p2-idx]').forEach(btn => {
       btn.addEventListener('click', () => renderP2ItemDetail(p2State.items[Number(btn.dataset.p2Idx)]));
     });
@@ -4815,7 +4849,7 @@
       <button type="button" class="btn-secondary tb-btn-sm" id="btnP2Copy" disabled>Copy draft</button></div>
       <h4>Reply timeline</h4>
       <ul>${timeline || '<li>No events yet.</li>'}</ul>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;">
+      <div class="flex flex-wrap gap-2 items-end">
         <label>Event<br><select id="p2EventType">
           <option value="chase_approved">Chase approved</option>
           <option value="chase_sent">Chase sent (by human)</option>
@@ -4828,8 +4862,8 @@
           <option value="note">Note</option>
         </select></label>
         <label>Promise date<br><input type="date" id="p2PromiseDate"></label>
-        <label>Amount promised ₹<br><input type="number" id="p2AmountPromised" min="0" style="width:130px;"></label>
-        <label>Amount recovered ₹<br><input type="number" id="p2AmountRecovered" min="0" style="width:130px;"></label>
+        <label>Amount promised ₹<br><input type="number" id="p2AmountPromised" min="0" class="w-32"></label>
+        <label>Amount recovered ₹<br><input type="number" id="p2AmountRecovered" min="0" class="w-32"></label>
         <label>Next follow-up<br><input type="date" id="p2NextFollowUp"></label>
         <label>Evidence note<br><input type="text" id="p2EvidenceNote" placeholder="bank credit / 2B / 26AS"></label>
         <label>Note<br><input type="text" id="p2EventNote"></label>
@@ -4909,7 +4943,7 @@
           <td>${escapeHtml(c.tan || '')}</td><td>${escapeHtml(c.email || '')}</td>
           <td>${escapeHtml(c.phone || '')}</td><td>${escapeHtml(c.udyam_category || '')}</td>
           <td><button type="button" class="btn-secondary tb-btn-sm" data-p2-contact="${idx}">Edit</button></td></tr>`).join('')
-        || `<tr><td colspan="9" style="text-align:center;padding:20px;">${p2State.contacts.length ? 'No contacts of this type.' : 'No contacts yet — import contacts or add one below.'}</td></tr>`;
+        || `<tr><td colspan="9" class="text-center p-5">${p2State.contacts.length ? 'No contacts of this type.' : 'No contacts yet — import contacts or add one below.'}</td></tr>`;
       document.querySelectorAll('[data-p2-contact]').forEach(btn => {
         btn.addEventListener('click', () => {
           const c = p2State.contacts[Number(btn.dataset.p2Contact)];
@@ -5038,7 +5072,7 @@
     homeState.loading = true;
     const greet = document.getElementById('homeGreeting');
     const today = new Date();
-    if (greet) greet.textContent = `${fmtDDMMYYYY(today)} · Start with the money that is blocked or overdue, then clear month-end blockers.`;
+    if (greet) greet.textContent = fmtDDMMYYYY(today);
     const settle = async (fn) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: e }; } };
     const [queueR, followR, gstR, itR, caR, exR] = await Promise.all([
       settle(() => p2Post('/api/phase2/queue', {})),
@@ -5159,7 +5193,7 @@
       if (p2State.lastJson) renderP2Queue(p2State.lastJson);
       renderP2ItemDetail(item);
       const d = document.getElementById('p2ItemDetail');
-      if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (d) d.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     }));
     const retry = document.getElementById('btnHomeRetry');
     if (retry) retry.addEventListener('click', loadHomeDashboard);
@@ -5175,7 +5209,7 @@
       [Boolean(gate), 'Run the Month-Close gate', 'intake'],
     ];
     document.getElementById('homeChecklist').innerHTML = steps.map(([done, label, suite]) =>
-      `<li class="${done ? 'done' : ''}">${done ? '✓' : '○'} <a href="${SUITE_HASH[suite]}" data-goto="${suite}">${escapeHtml(label)}</a></li>`).join('');
+      `<li><a class="flex min-h-11 items-center gap-2 hover:underline ${done ? 'text-teal-700 dark:text-teal-300' : 'text-inherit'}" href="${SUITE_HASH[suite]}" data-goto="${suite}"><span aria-label="${done ? 'Done' : 'Pending'}">${done ? '✓' : '○'}</span>${escapeHtml(label)}</a></li>`).join('');
     renderHomeWow({ s, hasQueue, gstPick, itPick, caPick, exPick });
   }
 
@@ -5265,7 +5299,7 @@
       <div class="tb-card">
         <div class="tb-readiness">
           <div><div class="tb-score">${escapeHtml(score)}%</div><div class="text-dim-sm">readiness · ${escapeHtml(ws.client)} · ${escapeHtml(fmtPeriod(ws.period))}</div></div>
-          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="GST close readiness"><div style="width:${Math.max(0, Math.min(100, Number(score) || 0))}%"></div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="GST close readiness">${chartBar(score)}</div>
           ${statusPill(cl.status || s.close_status || '')}
         </div>
         <div class="tb-kpi-row">
@@ -5275,7 +5309,7 @@
           <div><strong>${inr(s.interest_estimate_total)}</strong><br><span class="text-dim-sm">Interest estimate (screening)</span></div>
         </div>
         ${(cl.blockers || []).length ? `<h3>Blockers — fix before filing</h3><ul class="tb-check-rows">${cl.blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(b)}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
-        ${(cl.warnings || []).length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
+        ${(cl.warnings || []).length ? `<h3 class="mt-3">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
       </div>
       <div class="tb-card">
         <div class="tb-card-head"><h2>Close checklist</h2>
@@ -5318,7 +5352,7 @@
           <caption class="tb-sr">Table 4 rows with drilldown</caption>
           <thead><tr><th scope="col">Row</th><th scope="col" class="tb-num">IGST</th><th scope="col" class="tb-num">CGST</th><th scope="col" class="tb-num">SGST</th><th scope="col" class="tb-num">Total</th><th scope="col">Drilldown</th></tr></thead>
           <tbody>${order.filter(k => rows[k]).map(k => { const r = rows[k]; return `
-            <tr${k === '4C' ? ' style="font-weight:700;"' : ''}>
+            <tr${k === '4C' ? ' class="font-bold"' : ''}>
               <td>${escapeHtml(r.label || k)}</td>
               <td class="tb-num">${inr(r.igst)}</td><td class="tb-num">${inr(r.cgst)}</td>
               <td class="tb-num">${inr(r.sgst)}</td><td class="tb-num"><strong>${inr(r.total)}</strong></td>
@@ -5326,7 +5360,7 @@
                 ${r.drilldown.map(d => `<div>${escapeHtml(d.supplier)} · <span class="tb-mono">${escapeHtml(d.invoice_no)}</span> · ${inr(d.total)} · ${escapeHtml(String(d.state).replace(/_/g, ' '))}</div>`).join('')}</details>` : '—'}</td>
             </tr>`; }).join('')}
           </tbody></table></div>
-        ${(t.excluded_from_table4 || []).length ? `<h3 style="margin-top:12px;">Excluded from Table 4</h3><ul class="tb-check-rows">${t.excluded_from_table4.map(x => `<li>${gstStatePill(x.state)}<span class="tb-check-main">${escapeHtml(x.supplier)} · <span class="tb-mono">${escapeHtml(x.invoice_no)}</span> · ${inr(x.itc_total)}<small>${escapeHtml(x.reason || '')}</small></span></li>`).join('')}</ul>` : ''}
+        ${(t.excluded_from_table4 || []).length ? `<h3 class="mt-3">Excluded from Table 4</h3><ul class="tb-check-rows">${t.excluded_from_table4.map(x => `<li>${gstStatePill(x.state)}<span class="tb-check-main">${escapeHtml(x.supplier)} · <span class="tb-mono">${escapeHtml(x.invoice_no)}</span> · ${inr(x.itc_total)}<small>${escapeHtml(x.reason || '')}</small></span></li>`).join('')}</ul>` : ''}
         ${t.reclaim_ledger_check ? `<details class="tb-details"><summary>Reversal / reclaim ledger check</summary><p>Opening balance ${inr(t.reclaim_ledger_check.opening_reversal_ledger_balance)} · current 4B(2) ${inr(t.reclaim_ledger_check.current_4B2)} · computed 4D(1) ${inr(t.reclaim_ledger_check.computed_4D1)}${t.reclaim_ledger_check.exceeds ? ' · <strong>exceeds the ledger balance — portal warning likely</strong>' : ''}. ${escapeHtml(t.reclaim_ledger_check.note || '')}</p></details>` : ''}
         <p class="text-dim-sm">Screening aid only — verify on the GST portal before filing.</p>
       </div>`;
@@ -5379,7 +5413,7 @@
         <td>${statusPill((e.ims || {}).action || e.ims_action || 'unknown')}</td>
         <td>${gstStatePill(e.state)}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-gst-entry-btn="${escapeHtml(e.id)}">Detail</button></td>
-      </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;padding:20px;">No entries match this search/filter.</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="9" class="text-center p-5">No entries match this search/filter.</td></tr>';
     document.querySelectorAll('[data-gst-entry-btn]').forEach(b =>
       b.addEventListener('click', () => renderGstEntryDetail(b.dataset.gstEntryBtn)));
     document.querySelectorAll('[data-gst-entry]').forEach(r =>
@@ -5414,7 +5448,7 @@
       <h3>${escapeHtml(e.supplier)} · <span class="tb-mono">${escapeHtml(e.invoice_no)}</span> · ${inr(e.itc_total)} ITC</h3>
       <p>${gstStatePill(e.state)} ${statusPill('IMS ' + ((e.ims || {}).action || 'unknown'))}
       ${e.decision ? pill('Decision: ' + e.decision.decision, 'info') : ''}</p>
-      <p style="margin-top:8px;"><strong>Next action:</strong> ${escapeHtml(e.next_action || '—')}</p>
+      <p class="mt-2"><strong>Next action:</strong> ${escapeHtml(e.next_action || '—')}</p>
       <p class="text-dim-sm">Invoice ${fmtDate(e.invoice_date)} · taxable ${inr(e.taxable_value)} · IGST ${inr((e.heads || {}).igst)} · CGST ${inr((e.heads || {}).cgst)} · SGST ${inr((e.heads || {}).sgst)}
       · in books ${e.in_books ? 'yes' : 'no'} · in GSTR-2B ${e.in_gstr2b ? 'yes' : 'no'}
       ${(e.flags || []).length ? ' · flags: ' + escapeHtml(e.flags.join(', ')) : ''}
@@ -5426,7 +5460,7 @@
       ${decisionFormHtml(e.id)}
     </div>`;
     wireDecisionForms(box);
-    if (!keep) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!keep) box.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
   }
 
   function wireDecisionForms(root) {
@@ -5459,7 +5493,7 @@
   }
 
   function ruleTable(title, explain, rows, cols) {
-    return `<div class="tb-card"><h2>${escapeHtml(title)}</h2><p class="text-dim-sm" style="margin-bottom:10px;">${escapeHtml(explain)}</p>
+    return `<div class="tb-card"><h2>${escapeHtml(title)}</h2><p class="text-dim-sm mb-2.5">${escapeHtml(explain)}</p>
       ${rows.length ? `<div class="results-table-wrap tb-table-wrap"><table class="results-table tb-table">
         <thead><tr>${cols.map(c => `<th scope="col"${c.num ? ' class="tb-num"' : ''}>${escapeHtml(c.label)}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(r => `<tr>${cols.map(c => `<td${c.num ? ' class="tb-num"' : ''}>${c.fn(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
@@ -5507,7 +5541,7 @@
         <h2>IMS by action</h2>
         <ul class="tb-check-rows">${Object.entries(ims.by_action || {}).map(([k, v]) =>
           `<li>${statusPill(k)}<span class="tb-check-main">${v.items} item(s) · ${inr(v.itc_value)} ITC</span></li>`).join('') || '<li>No IMS records.</li>'}</ul>
-        <p class="text-dim-sm" style="margin-top:8px;">${escapeHtml(ims.note || 'No action in IMS means deemed accepted when draft GSTR-2B generates; pending/rejected stay out.')}</p>
+        <p class="text-dim-sm mt-2">${escapeHtml(ims.note || 'No action in IMS means deemed accepted when draft GSTR-2B generates; pending/rejected stay out.')}</p>
       </div>
       <div class="tb-card"><h2>Pending IMS decisions (${pending.length})</h2>
       ${pending.length ? pending.map(p => `
@@ -5656,7 +5690,7 @@
         <div class="tb-readiness">
           <div><div class="tb-score">${escapeHtml(score)}%</div>
           <div class="text-dim-sm">readiness · ${escapeHtml(ws.client)} · FY ${escapeHtml(ws.fy)} (AY ${escapeHtml(ws.assessment_year)})</div></div>
-          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="Income tax readiness"><div style="width:${Math.max(0, Math.min(100, Number(score) || 0))}%"></div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${escapeHtml(score)}" aria-valuemin="0" aria-valuemax="100" aria-label="Income tax readiness">${chartBar(score)}</div>
           ${statusPill(cl.status || '')}
         </div>
         <p class="text-dim-sm">${escapeHtml(ws.regime.act)} · ${escapeHtml(ws.regime.note)}</p>
@@ -5667,7 +5701,7 @@
           <div><strong>${s.advance_next_due ? inr(s.advance_next_due.shortfall) : '—'}</strong><br><span class="text-dim-sm">${s.advance_next_due ? 'Advance tax by ' + fmtDate(s.advance_next_due.due_date) : 'No advance-tax instalment due'}</span></div>
         </div>
         ${(cl.blockers || []).length ? `<h3>Blockers</h3><ul class="tb-check-rows">${cl.blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(b)}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
-        ${(cl.warnings || []).length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
+        ${(cl.warnings || []).length ? `<h3 class="mt-3">Warnings</h3><ul class="tb-check-rows">${cl.warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(w)}</span></li>`).join('')}</ul>` : ''}
       </div>
       <div class="tb-card">
         <div class="tb-card-head"><h2>FY checklist</h2>
@@ -5717,7 +5751,7 @@
         <td>${escapeHtml(titleCase(r.correction.status))}${r.correction.follow_up_overdue ? '<br>' + pill('Follow-up overdue', 'danger') : ''}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-it-recv="${escapeHtml(r.id)}" aria-label="Detail for ${escapeHtml(r.deductor || 'deductor')}">Detail</button></td>
       </tr>`).join('')
-      || '<tr><td colspan="9" style="text-align:center;padding:20px;">No TDS receivable rows match.</td></tr>';
+      || '<tr><td colspan="9" class="text-center p-5">No TDS receivable rows match.</td></tr>';
     document.querySelectorAll('[data-it-recv]').forEach(btn => btn.addEventListener('click', () => {
       itState.selectedRecv = rows.find(r => r.id === btn.dataset.itRecv) || null;
       renderItRecvDetail();
@@ -5738,7 +5772,7 @@
         <p>Books ${inr(r.books_tds)} · Form 26AS ${r.credit_26as === null ? '—' : inr(r.credit_26as)} · AIS ${r.credit_ais === null ? '—' : inr(r.credit_ais)} · Form 16A ${r.form16a_tds === null ? '—' : inr(r.form16a_tds)} · variance ${inr(r.variance)} · contact: ${escapeHtml(r.contact_match.contact || titleCase(r.contact_match.status))}${(r.contact_match.candidates || []).length ? ' (fuzzy: ' + escapeHtml(r.contact_match.candidates.join(', ')) + ' — confirm, never auto-matched)' : ''}</p>
         <h3>Evidence checklist</h3>
         <ul class="tb-check-rows">${Object.entries(ev).map(([k, v]) => `<li>${pill(v ? 'Have' : 'Missing', v ? 'ok' : 'warn')}<span class="tb-check-main">${escapeHtml(titleCase(k))}</span></li>`).join('')}</ul>
-        <h3 style="margin-top:12px;">Deductor correction tracker</h3>
+        <h3 class="mt-3">Deductor correction tracker</h3>
         <p class="text-dim-sm">Type: ${escapeHtml(titleCase(corr.type || '—'))} · requested ${fmtDate(corr.request_date)} · response: ${escapeHtml(corr.response || '—')} · acknowledgement: ${escapeHtml(corr.acknowledgement || '—')} · follow-up ${fmtDate(corr.follow_up_due)}${corr.closure_proof ? ' · closure proof: ' + escapeHtml(corr.closure_proof) : ''}</p>
         <div class="tb-toolbar">
           <label class="tb-field"><span>Correction status (manual)</span>
@@ -5749,7 +5783,7 @@
           <label class="tb-field"><span>Closure proof (needed to close)</span><input type="text" id="itCorrProof" value="${escapeHtml(corr.closure_proof || '')}" placeholder="Updated 26AS reference" aria-label="Closure proof"></label>
           <button type="button" class="btn-secondary" id="btnItCorrSave">Save correction status</button>
         </div>
-        ${r.chase_draft ? `<h3 style="margin-top:12px;">Chase draft (human sends)</h3>
+        ${r.chase_draft ? `<h3 class="mt-3">Chase draft (human sends)</h3>
         <textarea class="tb-draft" id="itChaseDraft" rows="9" aria-label="Chase draft">${escapeHtml(r.chase_draft)}</textarea>
         <div class="tb-toolbar"><label><input type="checkbox" id="itChaseApprove"> I reviewed this draft</label>
         <button type="button" class="btn-secondary tb-btn-sm" id="btnItChaseCopy" disabled>Copy draft</button>
@@ -5804,7 +5838,7 @@
         <td>${escapeHtml(titleCase(a.feedback.status))}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-it-ais="${escapeHtml(a.id)}" aria-label="Feedback detail">Detail</button></td>
       </tr>`).join('')
-      || '<tr><td colspan="8" style="text-align:center;padding:20px;">No AIS items match.</td></tr>';
+      || '<tr><td colspan="8" class="text-center p-5">No AIS items match.</td></tr>';
     document.querySelectorAll('[data-it-ais]').forEach(btn => btn.addEventListener('click', () => {
       itState.selectedAis = rows.find(a => a.id === btn.dataset.itAis) || null;
       renderItAisDetail();
@@ -5878,7 +5912,7 @@
             <td class="tb-num">${inr(p.challan.amount_mapped)}<br><span class="text-dim-sm">${escapeHtml(p.challan.bsr || '')} ${escapeHtml(p.challan.serial || '')} ${fmtDate(p.challan.date)}</span></td>
             <td class="tb-num"><strong>${inr(p.deposit_shortfall)}</strong>${p.interest_estimate.total ? '<br><span class="text-dim-sm">interest est. ' + inr(p.interest_estimate.total) + '</span>' : ''}</td>
             <td>${itPill(p.state)}</td></tr>`).join('')
-            || '<tr><td colspan="8" style="text-align:center;padding:20px;">No payable rows.</td></tr>'}
+            || '<tr><td colspan="8" class="text-center p-5">No payable rows.</td></tr>'}
           </tbody></table></div>
       </div>
       <div class="tb-two-col">
@@ -5925,7 +5959,7 @@
         234C screening total ${inr(adv.interest_234c_estimate)} · 234B ${adv.interest_234b_estimate.applicable ? inr(adv.interest_234b_estimate.interest) : 'not applicable on current inputs'} (new-Act 425/424 for tax year 2026-27).</p>
         <details class="tb-details"><summary>Assumptions — read before relying on estimates</summary>
           <ul>${adv.assumptions.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>
-        <h3 style="margin-top:12px;">Client reminder draft (human sends)</h3>
+        <h3 class="mt-3">Client reminder draft (human sends)</h3>
         <textarea class="tb-draft" id="itAdvDraft" rows="6" aria-label="Advance tax reminder draft">${escapeHtml(adv.reminder_draft || '')}</textarea>
         <div class="tb-toolbar"><label><input type="checkbox" id="itAdvApprove"> I reviewed this draft</label>
         <button type="button" class="btn-secondary tb-btn-sm" id="btnItAdvCopy" disabled>Copy draft</button></div>
@@ -6078,10 +6112,14 @@
   function homeRing(label, score, sub, suite) {
     const pct = score === null || score === undefined ? 0 : caPct(score);
     const shown = score === null || score === undefined ? '—' : `${pct}%`;
-    return `<button type="button" class="tb-ring-wrap" data-goto="${suite}" aria-label="${escapeHtml(label)} readiness ${escapeHtml(shown)}. ${escapeHtml(sub)}">
-      <span class="tb-ring" style="--pct:${pct}" role="img" aria-hidden="true"><span class="tb-ring-value">${escapeHtml(shown)}</span></span>
-      <span class="tb-ring-label">${escapeHtml(label)}</span>
-      <span class="tb-ring-sub">${escapeHtml(sub)}</span></button>`;
+    const row = document.getElementById('readinessRow').content.firstElementChild.cloneNode(true);
+    row.dataset.goto = suite;
+    row.title = sub;
+    row.setAttribute('aria-label', `${label} readiness ${shown}. ${sub}`);
+    row.querySelector('[data-label]').textContent = label;
+    row.querySelector('[data-score]').textContent = shown;
+    row.querySelector('progress').value = pct;
+    return row;
   }
   function renderHomeQuickActions(subs) {
     const box = document.getElementById('homeQuickActions');
@@ -6142,15 +6180,15 @@
       // Four "Not started" rings help nobody on day one; show them
       // once at least one desk has data.
       rings.classList.toggle('hidden', isEmptyHome);
-      rings.innerHTML =
+      rings.replaceChildren(
         homeRing('GST month-end', gst ? ((gst.checklist || {}).readiness_score ?? null) : null,
-          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'Import to begin', 'gstclose') +
+          gst ? `${gst.client || ''} · ${fmtPeriod(gst.period)}` : 'Import to begin', 'gstclose'),
         homeRing('Income tax / TDS', it ? ((it.checklist || {}).readiness_score ?? null) : null,
-          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'Import to begin', 'incometax') +
+          it ? `${it.client || ''} · FY ${it.fy || ''}` : 'Import to begin', 'incometax'),
         homeRing('Balance sheet', ca ? caScore(ca) : null,
-          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'Import to begin', 'closeaudit') +
+          ca ? `${ca.client || ''} · FY ${ca.fy || ''}${caBlocked(ca) ? ' · blocked' : ''}` : 'Import to begin', 'closeaudit'),
         homeRing('Exports', ex ? exScore(ex) : null,
-          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'Import to begin', 'exportdesk');
+          ex ? `${ex.client || ''} · FY ${ex.fy || ''}${exBlocked(ex) ? ' · blocked' : ''}` : 'Import to begin', 'exportdesk'));
     }
     renderHomeQuickActions({
       stuckmoney: c.hasQueue ? `${inr(s.total_at_stake)} · ${s.open_items || 0} open` : 'Blocked & overdue queue',
@@ -6337,10 +6375,10 @@
     panel.innerHTML = `
       <div class="tb-card">
         <div class="tb-readiness">
-          <span class="tb-ring" style="--pct:${score}" role="img" aria-label="Balance-sheet readiness ${score}%"><span class="tb-ring-value">${score}%</span></span>
+          ${readinessRing('Balance-sheet', score)}
           <div><div class="tb-score">${score}%</div>
           <div class="text-dim-sm">balance-sheet readiness · ${escapeHtml(ws.client || '')} · ${escapeHtml(ws.fy_label || ('FY ' + (ws.fy || '')))}${ws.entity_type ? ' · ' + escapeHtml(ws.entity_type) : ''}</div></div>
-          <div class="tb-progress" role="progressbar" aria-valuenow="${score}" aria-valuemin="0" aria-valuemax="100" aria-label="Close readiness"><div style="width:${score}%"></div></div>
+          <div class="tb-progress" role="progressbar" aria-valuenow="${score}" aria-valuemin="0" aria-valuemax="100" aria-label="Close readiness">${chartBar(score)}</div>
           ${caBlocked(ws) ? pill('Blocked', 'danger') : pill('Not blocked', 'ok')}
           ${lock.locked ? pill('Locked', 'info') : ''}
         </div>
@@ -6355,7 +6393,7 @@
           ${kpi(`${s.schedules_ready || 0}/${s.schedules_total || 0}`, 'Schedules ready')}
         </div>
         ${blockers.length ? `<h3>Blockers</h3><ul class="tb-check-rows">${blockers.map(b => `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(caText(b))}</span></li>`).join('')}</ul>` : '<p>No blockers recorded.</p>'}
-        ${warnings.length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(caText(w))}</span></li>`).join('')}</ul>` : ''}
+        ${warnings.length ? `<h3 class="mt-3">Warnings</h3><ul class="tb-check-rows">${warnings.map(w => `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(caText(w))}</span></li>`).join('')}</ul>` : ''}
       </div>
       <div class="tb-card">
         <div class="tb-card-head"><h2>Close checklist</h2><span class="tb-count">${checklist.filter(i => i.done).length} of ${checklist.length} done</span></div>
@@ -6451,7 +6489,7 @@
           <td class="tb-num">${varPct(r.variance_pct)}</td>
           <td>${r.age_days === null || r.age_days === undefined ? '—' : `${caNum(r.age_days)}d`}</td>
           <td>${caFlags(r.flags)}</td></tr>`).join('')
-          || '<tr><td colspan="8" style="text-align:center;padding:20px;">No trial-balance rows.</td></tr>'}</tbody>
+          || '<tr><td colspan="8" class="text-center p-5">No trial-balance rows.</td></tr>'}</tbody>
         <tfoot><tr><td colspan="2"><strong>Totals</strong></td><td class="tb-num"><strong>${inr(totals.debit)}</strong></td><td class="tb-num"><strong>${inr(totals.credit)}</strong></td><td colspan="4"><span class="text-dim-sm">Difference ${inr(totals.difference ?? (ws.summary || {}).tb_difference)}</span></td></tr></tfoot>
       </table></div></div>`;
   }
@@ -6468,7 +6506,7 @@
       return `<div class="tb-card">
         <div class="tb-card-head"><h2>${escapeHtml(sc.label || titleCase(sc.key || 'Schedule'))}</h2>${pct >= 100 ? pill('Ready', 'ok') : pill(`${pct}%`, pct >= 60 ? 'warn' : 'danger')}</div>
         <p><strong>${inr(sc.amount)}</strong> <span class="text-dim-sm">· evidence ${sc.evidence_have ?? ev.filter(e => e.have).length}/${sc.evidence_total ?? ev.length}</span></p>
-        <div class="tb-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(sc.label || 'Schedule')} readiness"><div style="width:${pct}%"></div></div>
+        <div class="tb-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(sc.label || 'Schedule')} readiness">${chartBar(pct)}</div>
         <ul class="tb-check-rows">${ev.map(e => {
           const idx = caState._evidence.push({ schedule_key: sc.key, label: e.label }) - 1;
           return `<li>${pill(e.have ? 'Have' : 'Missing', e.have ? 'ok' : 'warn')}
@@ -6513,7 +6551,7 @@
           <td class="tb-num">${caNum(r.disallowance_screening) ? `<strong>${inr(r.disallowance_screening)}</strong>` : '—'}</td>
           <td>${r.paid_date ? fmtDate(r.paid_date) : '<span class="text-dim-sm">Unpaid</span>'}</td>
           <td>${caFlags(r.flags)}</td></tr>`).join('')
-          || '<tr><td colspan="8" style="text-align:center;padding:20px;">No MSME vendor rows.</td></tr>'}</tbody>
+          || '<tr><td colspan="8" class="text-center p-5">No MSME vendor rows.</td></tr>'}</tbody>
       </table></div></div>`;
   }
 
@@ -6575,7 +6613,7 @@
         <td>${caPill(r.state)}${r.status && r.status !== r.state ? '<br>' + caPill(r.status) : ''}</td>
         <td>${r.age_days === null || r.age_days === undefined ? '—' : `${caNum(r.age_days)}d`}</td>
         <td><button type="button" class="btn-secondary tb-btn-sm" data-ca-conf="${escapeHtml(caConfKey(r))}" aria-label="Detail for ${escapeHtml(r.party || 'party')}">Detail</button></td></tr>`;
-    const emptyRow = '<tr><td colspan="6" style="text-align:center;padding:20px;">No confirmations match this search/filter.</td></tr>';
+    const emptyRow = '<tr><td colspan="6" class="text-center p-5">No confirmations match this search/filter.</td></tr>';
     if (tbody) {
       tbody.innerHTML = shown.map(rowHtml).join('') || emptyRow;
     } else {
@@ -6590,7 +6628,7 @@
       caState.selectedConf = btn.dataset.caConf;
       renderCaConfDetail();
       const d = document.getElementById('caConfDetail');
-      if (d) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (d) d.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
     }));
     renderCaConfDetail();
   }
@@ -6706,7 +6744,7 @@
             ${caOptions(r.status, ['pending', 'requested', 'received', 'reviewed', 'accepted', 'overdue', 'not_applicable'], statuses)}
           </select></td>
           <td>${escapeHtml(caText(r.evidence) || '—')}</td></tr>`).join('')
-          || '<tr><td colspan="6" style="text-align:center;padding:20px;">No PBC items.</td></tr>'}</tbody>
+          || '<tr><td colspan="6" class="text-center p-5">No PBC items.</td></tr>'}</tbody>
       </table></div></div>`;
     panel.querySelectorAll('[data-ca-pbc]').forEach(sel => sel.addEventListener('change', () => {
       const r = rows[Number(sel.dataset.caPbc)] || {};
@@ -6734,7 +6772,7 @@
           </select></td>
           <td class="tb-num">${r.amount === null || r.amount === undefined ? '—' : inr(r.amount)}</td>
           <td>${escapeHtml(caText(r.evidence) || '—')}</td></tr>`).join('')
-          || '<tr><td colspan="6" style="text-align:center;padding:20px;">No clauses tracked for this entity type.</td></tr>'}</tbody>
+          || '<tr><td colspan="6" class="text-center p-5">No clauses tracked for this entity type.</td></tr>'}</tbody>
       </table></div></div>`;
     panel.querySelectorAll('[data-ca-clause]').forEach(sel => sel.addEventListener('change', () => {
       const r = rows[Number(sel.dataset.caClause)] || {};
@@ -6776,11 +6814,11 @@
     ['Incentives', 'incentives'], ['Rfd', 'rfd'], ['Realization', 'realization'],
     ['Obligations', 'obligations']];
   const EX_STUCK_CATS = [
-    ['incentives', 'Incentives', '#2DD4BF'], ['refunds', 'Refunds', '#38BDF8'],
-    ['realization', 'Realization', '#FB7185'], ['scrip_expiring', 'Scrip expiring', '#FBBF24'],
-    ['obligations', 'Obligations', '#A78BFA'],
+    ['incentives', 'Incentives', 'text-teal-500'], ['refunds', 'Refunds', 'text-sky-500'],
+    ['realization', 'Realization', 'text-rose-400'], ['scrip_expiring', 'Scrip expiring', 'text-amber-400'],
+    ['obligations', 'Obligations', 'text-violet-400'],
   ];
-  const EX_AGE_COLORS = ['#34D399', '#2DD4BF', '#FBBF24', '#FB923C', '#FB7185', '#E11D48'];
+  const EX_AGE_COLORS = ['text-emerald-400', 'text-teal-500', 'text-amber-400', 'text-orange-400', 'text-rose-400', 'text-rose-600'];
 
   function exScore(ws) {
     if (!ws) return null;
@@ -7011,6 +7049,30 @@
     renderExRfd(); renderExRealization(); renderExObligations();
   }
 
+  // Chart values are data attributes of SVG geometry. The colors come
+  // from Tailwind and are shared with the accompanying text legend.
+  function chartBar(percent, color = 'text-teal-600 dark:text-teal-300') {
+    return `<svg class="block h-full w-full ${color}" aria-hidden="true">
+      <rect width="${caPct(percent)}%" height="100%" fill="currentColor" rx="4"/></svg>`;
+  }
+
+  function ringSegment(start, percent, color) {
+    return `<circle cx="50" cy="50" r="44" pathLength="100" class="${color}"
+      fill="none" stroke="currentColor" stroke-width="11"
+      stroke-dasharray="${percent} 100" stroke-dashoffset="${-start}"/>`;
+  }
+
+  function chartRing(segments) {
+    return `<svg viewBox="0 0 100 100" class="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+      ${ringSegment(0, 100, 'text-zinc-400/25')}${segments}</svg>`;
+  }
+
+  function readinessRing(label, score) {
+    return `<span class="relative grid size-24 shrink-0 place-items-center" role="img" aria-label="${label} readiness ${score}%">
+      ${chartRing(ringSegment(0, caPct(score), 'text-teal-400'))}
+      <span class="font-semibold tabular-nums">${score}%</span></span>`;
+  }
+
   function exAgeingBars(buckets) {
     const rows = caArr(buckets);
     if (!rows.length) return '<p class="text-dim-sm">No ageing buckets yet.</p>';
@@ -7019,7 +7081,7 @@
       rows.map((b, i) => `
         <div class="ex-bar-row">
           <span class="ex-bar-label">${escapeHtml(b.label || '—')}</span>
-          <span class="ex-bar-track"><span class="ex-bar-fill" style="width:${Math.round(caNum(b.amount) / max * 100)}%;background:${EX_AGE_COLORS[Math.min(i, EX_AGE_COLORS.length - 1)]}"></span></span>
+          <span class="ex-bar-track">${chartBar(caNum(b.amount) / max * 100, EX_AGE_COLORS[Math.min(i, EX_AGE_COLORS.length - 1)])}</span>
           <span class="ex-bar-amt"><strong>${inr(b.amount)}</strong> <span class="text-dim-sm">(${b.count || 0})</span></span>
         </div>`).join('') + '</div>';
   }
@@ -7033,18 +7095,18 @@
     const sum = cats.reduce((a, c) => a + c.amount, 0);
     const denom = sum > 0 ? sum : 1;
     let acc = 0;
-    const stops = cats.filter(c => c.amount > 0).map(c => {
+    const segments = cats.filter(c => c.amount > 0).map(c => {
       const from = acc / denom * 100; acc += c.amount;
-      return `${c.color} ${from.toFixed(2)}% ${(acc / denom * 100).toFixed(2)}%`;
+      return ringSegment(from, c.amount / denom * 100, c.color);
     });
-    const bg = stops.length ? `conic-gradient(from -90deg, ${stops.join(', ')})` : 'var(--p-track)';
     return `<div class="ex-donut-wrap">
-      <div class="ex-donut" style="background:${bg}" role="img"
+      <div class="relative grid size-36 shrink-0 place-items-center max-sm:mx-auto" role="img"
         aria-label="Stuck money by category: ${escapeHtml(cats.map(c => `${c.label} ${inr(c.amount)}`).join(', '))}">
+        ${chartRing(segments.join(''))}
         <span class="ex-donut-centre"><strong>${inr(total ?? sum)}</strong><small>stuck</small></span>
       </div>
       <ul class="ex-legend">${cats.map(c => `
-        <li><span class="ex-dot" style="background:${c.color}" aria-hidden="true"></span>
+        <li><span class="ex-dot bg-current ${c.color}" aria-hidden="true"></span>
           <span class="ex-legend-label">${escapeHtml(c.label)}</span>
           <strong>${inr(c.amount)}</strong>
           <span class="text-dim-sm">${sum ? Math.round(c.amount / sum * 100) : 0}%</span></li>`).join('')}
@@ -7120,11 +7182,10 @@
             ${signoff.complete || s.signoff_complete ? pill('Sign-off complete', 'ok') : pill('Sign-off pending', 'warn')}</div>
         </div>
         <div class="ex-hero-ring">
-          <span class="tb-ring" style="--pct:${score}" role="img" aria-label="Export readiness ${score}%">
-            <span class="tb-ring-value">${score}%</span></span>
+          ${readinessRing('Export', score)}
           <span class="ex-hero-ring-label">Export readiness</span>
           <div class="tb-progress" role="progressbar" aria-valuenow="${score}" aria-valuemin="0"
-            aria-valuemax="100" aria-label="Export readiness"><div style="width:${score}%"></div></div>
+            aria-valuemax="100" aria-label="Export readiness">${chartBar(score)}</div>
         </div>
       </div>
       <div class="tb-card"><div class="tb-kpi-row">
@@ -7165,7 +7226,7 @@
             <td>${exUrgencyPill(e.urgency)}</td>
             <td>${exPill(e.state || e.status)}</td>
             <td>${escapeHtml(caText(e.next_action) || '—')}</td></tr>`).join('')
-            || '<tr><td colspan="6" style="text-align:center;padding:20px;">No open exceptions — this export desk is clear.</td></tr>'}
+            || '<tr><td colspan="6" class="text-center p-5">No open exceptions — this export desk is clear.</td></tr>'}
           </tbody></table></div>
       </div>
       <div class="tb-two-col">
@@ -7175,9 +7236,9 @@
           ${blockers.length ? `<h3>Blockers</h3><ul class="tb-check-rows">${blockers.map(b =>
             `<li>${pill('Blocker', 'danger')}<span class="tb-check-main">${escapeHtml(caText(b))}</span></li>`).join('')}</ul>`
             : '<p>No blockers recorded.</p>'}
-          ${warnings.length ? `<h3 style="margin-top:12px;">Warnings</h3><ul class="tb-check-rows">${warnings.map(w =>
+          ${warnings.length ? `<h3 class="mt-3">Warnings</h3><ul class="tb-check-rows">${warnings.map(w =>
             `<li>${pill('Warning', 'warn')}<span class="tb-check-main">${escapeHtml(caText(w))}</span></li>`).join('')}</ul>` : ''}
-          <h3 style="margin-top:14px;">Export checklist</h3>
+          <h3 class="mt-3.5">Export checklist</h3>
           <ul class="tb-check-rows">${checklist.map(i => `
             <li>${pill(i.done ? 'Done' : 'Pending', i.done ? 'ok' : 'warn')}
               <span class="tb-check-main"><label><input type="checkbox" data-ex-check="${escapeHtml(i.key || '')}"${i.done ? ' checked' : ''}> ${escapeHtml(i.label || i.key || '')}</label>
@@ -7238,7 +7299,7 @@
       <caption class="tb-sr">${escapeHtml(caption)}</caption>
       <thead><tr>${heads.map(h =>
         `<th scope="col"${h.num ? ' class="tb-num"' : ''}>${escapeHtml(h.label)}</th>`).join('')}</tr></thead>
-      <tbody>${bodyHtml || `<tr><td colspan="${cols}" style="text-align:center;padding:20px;">No rows match this search/filter.</td></tr>`}</tbody>
+      <tbody>${bodyHtml || `<tr><td colspan="${cols}" class="text-center p-5">No rows match this search/filter.</td></tr>`}</tbody>
       </table></div></div>`;
   }
   function exBindRowDetail(root, attr, selKey, renderDetail) {
@@ -7250,7 +7311,7 @@
         root.querySelectorAll('tr[' + attr + ']').forEach(tr =>
           tr.classList.toggle('ex-row-selected', tr.getAttribute(attr) === exState.sel[selKey]));
         const d = document.getElementById(renderDetail.detailId);
-        if (d) d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (d) d.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
       });
     });
   }
@@ -7350,7 +7411,7 @@
           <ul class="tb-check-rows">${caArr(r.mismatches).map(m =>
             `<li>${pill('Mismatch', 'danger')}<span class="tb-check-main">${escapeHtml(caText(m))}</span></li>`).join('')
             || '<li>No mismatches recorded.</li>'}</ul>
-          <p style="margin-top:8px;">${exFlags(r.flags)}</p>
+          <p class="mt-2">${exFlags(r.flags)}</p>
           ${r.next_action ? `<p><strong>Next action:</strong> ${escapeHtml(caText(r.next_action))}</p>` : ''}
         </div>
       </div>
@@ -7636,9 +7697,8 @@
           ${r.valid_until ? '<br><span class="text-dim-sm">valid until ' + fmtDate(r.valid_until) + '</span>' : ''}</p>
         <div class="tb-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
           aria-label="Export obligation fulfilled ${pct}%">
-          <div class="tb-bar-fill ${pct >= 100 ? 'ok' : pct >= 60 ? '' : pct >= 30 ? 'warn' : 'bad'}"
-            style="--pct:${pct}"></div></div>
-        <p class="text-dim-sm" style="margin-top:6px;">EO ${pct}% fulfilled ·
+          ${chartBar(pct, pct >= 100 ? 'text-emerald-500' : pct >= 60 ? 'text-teal-500' : pct >= 30 ? 'text-amber-500' : 'text-rose-500')}</div>
+        <p class="text-dim-sm mt-1.5">EO ${pct}% fulfilled ·
           ${inr(r.eo_fulfilled)} of ${inr(r.eo_required)} · remaining <strong>${inr(r.eo_remaining)}</strong></p>
         <p>${exFlags(r.flags)}</p>
         <div class="tb-toolbar">
@@ -7812,7 +7872,10 @@
       if (suite && suite !== suiteState.activeSuite) switchSuiteTab(suite);
     });
     const bind = (id, ev, fn) => { const n = document.getElementById(id); if (n) n.addEventListener(ev, fn); };
-    bind('btnHomeRefresh', 'click', loadHomeDashboard);
+    bind('btnHomeRefresh', 'click', () => {
+      loadHomeDashboard();
+      window.TBAI?.refreshStatus();
+    });
     bind('btnHomeSample', 'click', async () => {
       try {
         await p2Post('/api/demo/load', {});
@@ -7895,7 +7958,7 @@
       const relevant = kindSel.value === 'tally_outstanding';
       dirWrap.disabled = !relevant;
       dirWrap.title = relevant ? '' : 'Direction only applies to Tally outstanding imports';
-      if (dirWrap.parentElement) dirWrap.parentElement.style.opacity = relevant ? '' : '0.55';
+      if (dirWrap.parentElement) dirWrap.parentElement.classList.toggle('opacity-60', !relevant);
     };
     const invalidatePreview = () => {
       const b = document.getElementById('btnP2Commit');
@@ -8175,13 +8238,13 @@
       <tr>
         <td>${escapeHtml(c.date)}</td>
         <td><strong>${escapeHtml(c.party)}</strong></td>
-        <td style="font-family:var(--font-mono);">${fmt(c.gross_amount)}</td>
+        <td class="font-mono">${fmt(c.gross_amount)}</td>
         <td><span class="recon-status-pill FUZZY_MATCH">${escapeHtml(c.label)}</span></td>
-        <td style="font-family:var(--font-mono);color:var(--accent-amber);">${fmt(c.tds_amount)}</td>
-        <td style="font-family:var(--font-mono);">${fmt(c.net_payable)}</td>
+        <td class="font-mono text-amber-700 dark:text-amber-300">${fmt(c.tds_amount)}</td>
+        <td class="font-mono">${fmt(c.net_payable)}</td>
         <td><button type="button" class="btn-save-rule-mini" data-apply-tds="${c.voucher_index}" data-tds-section="${escapeHtml(c.section_code)}">Deduct &amp; Split TDS</button></td>
       </tr>
-    `).join('') : '<tr><td colspan="7" style="text-align:center;padding:20px;">No threshold-crossing TDS candidates detected in staged vouchers.</td></tr>';
+    `).join('') : '<tr><td colspan="7" class="text-center p-5">No threshold-crossing TDS candidates detected in staged vouchers.</td></tr>';
   }
 
   async function scanEwayCandidates() {
@@ -8207,7 +8270,9 @@
   // ---- Critic round-1 fixes: demo entry, Tally wizard, global client, banners ----
   async function enterDemo() {
     const btn = document.getElementById('btnDemoEntry');
-    if (btn) { btn.disabled = true; btn.textContent = 'Opening demo…'; }
+    const label = btn.querySelector('span');
+    btn.disabled = true;
+    label.textContent = 'Opening demo…';
     try {
       const res = await fetch('/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const data = await res.json();
@@ -8220,7 +8285,8 @@
     } catch (err) {
       if (el.authErrorBanner) { el.authErrorBanner.textContent = err.message; el.authErrorBanner.classList.remove('hidden'); }
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Explore the demo — no sign-in'; }
+      btn.disabled = false;
+      label.textContent = 'Explore demo';
     }
   }
 
@@ -8349,7 +8415,7 @@
     });
   }
 
-  window.TB = { state, suiteState, switchSuiteTab, showToast, renderVouchers, setStep,
+  window.TB = { state, suiteState, switchSuiteTab, showToast, renderVouchers, updateReviewSummary, setStep,
                 escapeHtml, inr, syncGlobalClients, enterDemo, renderP2Queue, p2Post,
                 activeClient: () => (document.getElementById('globalClientSelect') || {}).value || '' };
 

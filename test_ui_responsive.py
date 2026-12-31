@@ -19,6 +19,26 @@ CSS = (ROOT / "web/static/css/style.css").read_text(encoding="utf-8")
 LAYER = CSS.split("Responsive topbar fix (2026-12-24)", 1)[1]
 
 
+class TestSharedPages(unittest.TestCase):
+    def test_all_pages_use_the_shared_bundle(self):
+        for path in (ROOT / "web/static").rglob("*.html"):
+            with self.subTest(page=path.name):
+                page = path.read_text(encoding="utf-8")
+                self.assertIn('name="viewport"', page)
+                self.assertIn('/static/js/theme.js', page)
+                self.assertEqual(page.count('/static/css/global.css'), 1)
+                self.assertNotRegex(page, r'<style\b|\sstyle\s*=')
+                ids = re.findall(r'\sid="([^"]+)"', page)
+                self.assertEqual(len(ids), len(set(ids)))
+
+    def test_entry_picker_and_review_are_accessible(self):
+        for element in ('browseDocuments', 'btnCameraSnap', 'btnNlDraft'):
+            self.assertRegex(HTML, rf'<button [^>]*id="{element}"')
+        self.assertIn('aria-controls="aiEngineCard"', HTML)
+        self.assertIn('id="reviewTitle"', HTML)
+        self.assertNotIn('>bank_statement.pdf</span>', HTML)
+
+
 class TestProfilePlacement(unittest.TestCase):
     def test_profile_outside_nav_right(self):
         header = HTML.split("</header>", 1)[0]

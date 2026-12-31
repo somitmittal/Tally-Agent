@@ -270,7 +270,11 @@ LLM into strict JSON slots; **every figure is computed and validated locally**
 
 ## 🖥 Executive Web Studio
 
-TallyBridge AI includes an interactive, executive dark-themed Web Studio.
+The web app supports light and dark themes. Use Ctrl/⌘ K to ask the agent and Ctrl/⌘ Shift K to jump between desks.
+
+The Python server and Tauri use the checked-in static assets. For UI changes, run `npm ci` and `npm run build:ui`. Edit the React components in `web/ui` and Tailwind v4 tokens in `web/global.css`. The build updates the marked regions across the HTML pages in `web/static` and compiles `web/static/css/global.css`. Existing desk layouts stay in a lower cascade layer. Run the build before refreshing the demo captures with `scripts/make_demo_storyboard.py`.
+
+The [Cross UI Kit button](https://github.com/crossuikit/crossuikit/tree/3d58055a3655124aa506f5a47d97a8259e0ee33f/packages/core/src/components/Button) and its MIT license are in `web/ui/cross-ui`. The build renders components to static HTML and templates, so the browser needs no React runtime.
 
 ```bash
 # Launch the Web Studio (default port 8080)

@@ -3,7 +3,7 @@
    Adds:
      1. Scroll-aware top-nav shadow (.is-scrolled)
      2. Escape-key closing for modals (#filePasswordModal, command palette)
-     3. Instant Cmd/Ctrl + K Command Palette to jump anywhere in 1 keystroke
+     3. Instant Cmd/Ctrl + Shift + K Command Palette to jump anywhere in 1 keystroke
    ========================================================================== */
 (function () {
   'use strict';
@@ -21,114 +21,89 @@
 
   // 2. Command Palette actions
   const ACTIONS = [
-    { label: 'Home dashboard', hint: 'Route', run: () => { window.location.hash = '#/home'; } },
-    { label: 'Stuck-Money Desk', hint: 'Route', run: () => { window.location.hash = '#/stuck-money'; } },
-    { label: 'Vouchers & Upload', hint: 'Route', run: () => { window.location.hash = '#/vouchers'; } },
-    { label: 'GST Month-End Close', hint: 'Route', run: () => { window.location.hash = '#/gst-close'; } },
-    { label: 'Income Tax & TDS', hint: 'Route', run: () => { window.location.hash = '#/income-tax'; } },
-    { label: 'Imports & Statements', hint: 'Route', run: () => { window.location.hash = '#/imports'; } },
+    ...Array.from(document.querySelectorAll('#suiteNavBar [data-suite]'), button => ({
+      label: button.querySelector('.tb-nav-label')?.textContent.trim() || button.textContent.trim(),
+      hint: 'Workspace',
+      run: () => button.click(),
+    })),
     { label: 'Connect TallyPrime (Download & Guide)', hint: 'Page', run: () => { window.location.href = '/connector'; } },
     { label: 'Toggle Light / Dark Theme', hint: 'Action', run: () => { const b = document.getElementById('btnThemeToggle') || document.querySelector('.btn-theme-toggle'); if (b) b.click(); } },
   ];
 
-  let backdrop, input, listEl, activeIdx = 0, filtered = ACTIONS.slice();
+  const palette = document.getElementById('quickJump');
+  const input = document.getElementById('jumpInput');
+  const list = document.getElementById('jumpList');
+  let active = 0, filtered = ACTIONS;
 
-  function buildPalette() {
-    if (backdrop) return;
-    backdrop = document.createElement('div');
-    backdrop.className = 'tb-cmd-backdrop hidden';
-    backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
-    backdrop.setAttribute('aria-label', 'Quick jump command palette');
-    backdrop.innerHTML =
-      '<div class="tb-cmd-dialog">' +
-        '<input type="text" class="tb-cmd-input" placeholder="Jump to a workspace, page, or action…" autocomplete="off">' +
-        '<ul class="tb-cmd-list"></ul>' +
-        '<div class="tb-cmd-footer"><span>↑↓ Navigate · Enter Open</span><span>Esc Close</span></div>' +
-      '</div>';
-    document.body.appendChild(backdrop);
-
-    input = backdrop.querySelector('.tb-cmd-input');
-    listEl = backdrop.querySelector('.tb-cmd-list');
-
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closePalette();
-    });
-    input.addEventListener('input', () => {
-      const q = input.value.trim().toLowerCase();
-      filtered = ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q) || a.hint.toLowerCase().includes(q));
-      activeIdx = 0;
-      renderList();
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        activeIdx = Math.min(filtered.length - 1, activeIdx + 1);
-        renderList();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        activeIdx = Math.max(0, activeIdx - 1);
-        renderList();
-      } else if (e.key === 'Enter' && filtered[activeIdx]) {
-        e.preventDefault();
-        const act = filtered[activeIdx];
-        closePalette();
-        act.run();
-      }
-    });
+  function highlight(index, scroll = false) {
+    const option = list.children[index];
+    if (!filtered[index] || !option) return;
+    list.children[active]?.setAttribute('aria-selected', 'false');
+    active = index;
+    option.setAttribute('aria-selected', 'true');
+    input.setAttribute('aria-activedescendant', option.id);
+    if (scroll) option.scrollIntoView({block: 'nearest'});
   }
 
-  function renderList() {
-    listEl.innerHTML = '';
+  function search() {
+    const query = input.value.trim().toLowerCase();
+    filtered = ACTIONS.filter(action => (action.label + ' ' + action.hint).toLowerCase().includes(query));
+    list.replaceChildren();
+    input.removeAttribute('aria-activedescendant');
     if (!filtered.length) {
-      const li = document.createElement('li');
-      li.className = 'tb-cmd-item';
-      li.style.opacity = '0.6';
-      li.textContent = 'No matching commands';
-      listEl.appendChild(li);
+      const empty = document.createElement('li');
+      empty.textContent = 'No matching commands';
+      empty.setAttribute('role', 'status');
+      list.append(empty);
       return;
     }
-    filtered.forEach((act, idx) => {
-      const li = document.createElement('li');
-      li.className = 'tb-cmd-item' + (idx === activeIdx ? ' active' : '');
-      li.innerHTML = '<span>' + act.label + '</span><span class="tb-cmd-kbd">' + act.hint + '</span>';
-      li.addEventListener('mouseenter', () => { activeIdx = idx; renderList(); });
-      li.addEventListener('click', () => { closePalette(); act.run(); });
-      listEl.appendChild(li);
+    filtered.forEach((action, index) => {
+      const option = document.createElement('li');
+      option.id = 'jumpOption' + index;
+      option.className = 'tb-cmd-item';
+      option.setAttribute('role', 'option');
+      option.textContent = action.label;
+      const hint = document.createElement('span');
+      hint.className = 'tb-cmd-kbd';
+      hint.textContent = action.hint;
+      option.append(hint);
+      option.addEventListener('pointermove', () => highlight(index));
+      option.addEventListener('click', () => { palette.close(); action.run(); });
+      list.append(option);
     });
+    highlight(0, true);
   }
 
-  function openPalette() {
-    buildPalette();
-    input.value = '';
-    filtered = ACTIONS.slice();
-    activeIdx = 0;
-    renderList();
-    backdrop.classList.remove('hidden');
-    setTimeout(() => input.focus(), 20);
-  }
-
-  function closePalette() {
-    if (backdrop) backdrop.classList.add('hidden');
-  }
-
-  // 3. Global keyboard shortcuts
-  document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  input.addEventListener('input', search);
+  input.addEventListener('keydown', e => {
+    if (e.isComposing || !filtered.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      if (backdrop && !backdrop.classList.contains('hidden')) closePalette();
-      else openPalette();
-      return;
+      const direction = e.key === 'ArrowDown' ? 1 : -1;
+      highlight((active + direction + filtered.length) % filtered.length, true);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      list.children[active].click();
     }
-    if (e.key === 'Escape') {
-      if (backdrop && !backdrop.classList.contains('hidden')) {
-        closePalette();
-        return;
-      }
-      const pwModal = document.getElementById('filePasswordModal');
-      if (pwModal && !pwModal.classList.contains('hidden')) {
-        pwModal.classList.add('hidden');
-      }
+  });
+  palette.addEventListener('click', e => {
+    if (e.target !== palette) return;
+    const box = palette.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) palette.close();
+  });
+
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'k' && window.TB?.state.authenticated) {
+      e.preventDefault();
+      if (palette.open) return palette.close();
+      if (document.querySelector('dialog[open], [aria-modal=true]:not(.hidden), .tb-nav-open')) return;
+      palette.showModal();
+      input.value = '';
+      search();
+      input.focus();
+    }
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      document.getElementById('filePasswordModal')?.classList.add('hidden');
     }
   });
 
