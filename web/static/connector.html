@@ -41,6 +41,7 @@
   code,.mono{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}
   pre{background:#0b1120;border:1px solid var(--border);border-radius:10px;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#cbd5e1}
   .note{font-size:13px;color:var(--muted);margin-top:10px}
+  #bundleInfo{overflow-wrap:anywhere;word-break:break-all;font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.6}
 </style>
 </head>
 <body>
@@ -54,14 +55,14 @@
 
   <h1>Connect your TallyPrime PC</h1>
   <p class="lead">Works with your local TallyPrime or our cloud web app — no static IP, no router changes, and no IT setup required.</p>
-  <p class="lead"><strong>Tally on cloud?</strong> If TallyPrime runs on a cloud VM (Tally Cloud / AWS / Azure), download the same .exe inside that VM and pair it there — there is no separate Tally Cloud login.</p>
+  <p class="lead"><strong>Tally on cloud?</strong> If TallyPrime runs on a cloud VM (Tally Cloud / AWS / Azure), download the same connector package inside that VM and pair it there — there is no separate Tally Cloud login.</p>
 
   <section class="card hero-cta">
     <span class="badge" id="bundleBadge">Checking installer…</span>
     <h2 style="margin:2px 0">TallyBridge Connector for Windows</h2>
     <p class="muted" id="bundleSummary">Install once on the computer where TallyPrime runs. It connects outbound securely and keeps Tally completely local to your office PC.</p>
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:6px">
-      <a class="btn" href="/api/connector/download" id="downloadBtn">Download TallyBridge Connector (.exe)</a>
+      <a class="btn" href="/api/connector/download" id="downloadBtn">Download TallyBridge Connector</a>
       <a class="btn-ghost" href="/">Open Web App</a>
     </div>
     <p class="note" id="bundleNote"></p>
@@ -81,7 +82,7 @@
         <span class="step-num">2</span>
         <div>
           <strong>Download &amp; open the Connector on your Tally PC</strong>
-          <span class="muted">Click the download button above. On Windows, double-click <strong>TallyBridge-Connector.exe</strong> — one file, nothing to install, no Python, no administrator rights. It asks for the pairing code, then starts automatically when you sign in to Windows. Windows may warn because the exe is not code-signed yet: choose <strong>More info &rarr; Run anyway</strong>.</span>
+          <span class="muted" id="downloadStepText">Click the download button above — checking which package this deployment serves…</span>
         </div>
       </li>
       <li class="step">
@@ -132,16 +133,19 @@ python -m connector_agent --server THIS-SERVER run --executor tally</pre>
       ? (info.size_bytes / 1048576).toFixed(1) + ' MB'
       : Math.round(info.size_bytes / 1024) + ' KB') : '';
 
+    var stepText = document.getElementById('downloadStepText');
     if (isExe) {
-      badge.textContent = 'Ready to install · Windows (.exe)';
+      badge.textContent = 'Windows app (.exe) · unsigned';
       badge.className = 'badge';
       btn.textContent = 'Download TallyBridge Connector (.exe)';
       note.textContent = 'Includes everything needed — no Python or extra software required.' + (sizeLabel ? ' Size: ' + sizeLabel + '.' : '');
+      if (stepText) stepText.textContent = 'Click the download button above. On Windows, double-click ' + info.filename + ' — one file, nothing to install, no Python, no administrator rights. It asks for the pairing code, then starts automatically when you sign in to Windows. Windows may warn because the .exe is not code-signed yet: choose More info \u2192 Run anyway.';
     } else {
-      badge.textContent = 'Portable bundle (.zip) · v' + (info.version || 'dev');
+      badge.textContent = 'Developer bundle (.zip) · v' + (info.version || 'dev') + ' · unsigned · needs Python 3.11+';
       badge.className = 'badge badge-warn';
-      btn.textContent = 'Download Connector Package (.zip)';
-      note.textContent = 'Unzip and double-click install-connector.bat on your Tally PC. (Standalone Windows .exe installer is coming once code-signing is complete.)';
+      btn.textContent = 'Download Connector Package (.zip developer bundle)';
+      note.textContent = 'This deployment serves the unsigned developer bundle (.zip), not a standalone .exe yet. Unzip it to a permanent folder and double-click install-connector.bat on your Tally PC (Python 3.11+ required).' + (sizeLabel ? ' Size: ' + sizeLabel + '.' : '');
+      if (stepText) stepText.textContent = 'Click the download button above. You will get ' + (info.filename || 'a .zip developer bundle') + ' — unzip it to a permanent folder (e.g. C:\\BridgeAI\\Connector), then double-click install-connector.bat (Python 3.11+ required, no administrator rights). It asks for the pairing code and starts automatically at Windows sign-in. Windows may warn about unsigned scripts — verify the SHA-256 in the verification section below first.';
     }
     document.getElementById('bundleInfo').textContent =
       info.filename + ' · version ' + (info.version || 'dev') +
@@ -149,7 +153,9 @@ python -m connector_agent --server THIS-SERVER run --executor tally</pre>
       (info.sha256 ? ' · SHA-256: ' + info.sha256 : '') +
       ' · signed: ' + (info.signed ? 'yes' : 'no');
   }).catch(function(){
-    document.getElementById('bundleBadge').textContent = 'Connector download ready';
+    document.getElementById('bundleBadge').textContent = 'Checking package unavailable — check the downloaded file name';
+    var st = document.getElementById('downloadStepText');
+    if (st) st.textContent = 'Download the package above and follow the instructions matching the file you receive: a .exe is double-clicked directly; a .zip developer bundle is unzipped first, then install-connector.bat is run (Python 3.11+).';
     document.getElementById('bundleInfo').textContent = 'Package details unavailable right now — the download button still works.';
   });
 })();

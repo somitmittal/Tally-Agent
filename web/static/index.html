@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json">
   <title>TallyBridge AI — Any entries to review-ready Tally vouchers</title>
   <link rel="stylesheet" href="/static/css/style.css?v=10.1">
-  <link rel="stylesheet" href="/static/css/polish.css?v=2.0">
+  <link rel="stylesheet" href="/static/css/polish.css?v=2.2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -49,7 +49,10 @@
 
       <div class="nav-right">
         <span class="tb-demo-badge hidden" id="demoBadge" title="You are exploring with invented sample data">Demo</span>
-        <label class="tb-client-switch hidden" id="clientSwitchWrap"><span>Client</span>
+        <label class="tb-client-switch tb-ws-switch hidden" id="workspaceSwitchWrap"><span class="tb-switch-label">Workspace</span>
+          <select id="globalWorkspaceSelect" aria-label="Active workspace"></select>
+        </label>
+        <label class="tb-client-switch hidden" id="clientSwitchWrap"><span class="tb-switch-label">Client</span>
           <select id="globalClientSelect" aria-label="Active client across desks"><option value="">All clients</option></select>
         </label>
         <!-- Tally connection: click for guided setup -->
@@ -97,7 +100,8 @@
           <span class="user-avatar-fallback" id="userAvatarFallback">U</span>
           <div class="user-meta">
             <span class="user-name" id="userNameLabel">User</span>
-            <span class="user-email" id="userEmailLabel"></span>
+            <span class="user-email user-workspace" id="userWorkspaceLabel"></span>
+            <span class="user-email hidden" id="userEmailLabel"></span>
           </div>
           <svg class="user-menu-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="6 9 12 15 18 9"></polyline>
@@ -111,6 +115,7 @@
             <div class="user-dropdown-identity">
               <span class="user-dropdown-name" id="dropdownUserName">User</span>
               <span class="user-dropdown-email" id="dropdownUserEmail"></span>
+              <span class="user-dropdown-email" id="dropdownWorkspaceLabel"></span>
             </div>
           </div>
           <div class="user-dropdown-divider"></div>
@@ -148,8 +153,8 @@
           <button type="button" class="user-dropdown-item" id="btnMenuConnector" role="menuitem">
             <span class="dropdown-item-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg></span>
             <span class="dropdown-item-text">
-              <span class="dropdown-item-title">Connect Tally &amp; providers</span>
-              <span class="dropdown-item-sub">Connector download, pairing, providers</span>
+              <span class="dropdown-item-title">Connectors</span>
+              <span class="dropdown-item-sub">Tally, Odoo, Zoho, QuickBooks, Xero &amp; file import</span>
             </span>
           </button>
           <button type="button" class="user-dropdown-item" id="btnMenuSecurity" role="menuitem">
@@ -257,11 +262,11 @@
           <p id="verifyStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
 
           <section class="tb-signup hidden" id="signup" aria-labelledby="signupTitle">
-            <h2 id="signupTitle">Create your workspace</h2>
-            <p class="tb-home-note">100 free starter credits. No card.</p>
+            <h2 id="signupTitle">Create your account</h2>
+            <p class="tb-home-note">Your workspace is set up automatically. 100 free starter credits. No card.</p>
             <form id="signupForm" novalidate>
-              <label>Firm / workspace name
-                <input id="signupWorkspace" name="workspace_name" autocomplete="organization" placeholder="Sharma &amp; Co" required></label>
+              <label>Firm name <span class="tb-optional">(optional — workspace is created automatically)</span>
+                <input id="signupWorkspace" name="workspace_name" autocomplete="organization" placeholder="Sharma &amp; Co"></label>
               <label>Your name
                 <input id="signupName" name="display_name" autocomplete="name" placeholder="Full name"></label>
               <label>Work email
@@ -269,18 +274,18 @@
               <label>Password (10+ characters)
                 <input id="signupPassword" name="password" type="password" autocomplete="new-password" minlength="10" required></label>
               <input id="signupWebsite" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
-              <button type="submit" class="btn-primary-commit" id="btnSignup">Create workspace</button>
+              <button type="submit" class="btn-primary-commit" id="btnSignup">Create account</button>
               <p id="signupStatus" class="tb-signup-status" role="status" aria-live="polite"></p>
             </form>
           </section>
 
-          <p class="tb-home-switch" id="homeSwitchToSignup">New here? <button type="button" class="tb-link-btn" id="btnShowSignup">Create a workspace</button></p>
-          <p class="tb-home-switch hidden" id="homeSwitchToSignin">Already have a workspace? <button type="button" class="tb-link-btn" id="btnShowSignin">Sign in</button></p>
+          <p class="tb-home-switch" id="homeSwitchToSignup">New here? <button type="button" class="tb-link-btn" id="btnShowSignup">Create an account</button></p>
+          <p class="tb-home-switch hidden" id="homeSwitchToSignin">Already have an account? <button type="button" class="tb-link-btn" id="btnShowSignin">Sign in</button></p>
 
           <p class="tb-home-links">
             <button type="button" class="tb-link-btn" id="btnDemoEntry">Explore the demo</button>
             <span aria-hidden="true">·</span>
-            <a href="/api/connector/download">Download Tally connector (.exe)</a>
+            <a href="/connector">Download Tally connector</a>
             <span aria-hidden="true">·</span>
             <a href="/connector">Connector guide</a>
           </p>
@@ -732,6 +737,10 @@
            STEP 1: UPLOAD & EXTRACTION SCREEN
            ============================================== -->
       <section class="view-panel hidden" id="viewUpload">
+        <div class="tb-zero-banner tb-zero-banner-upload hidden" role="alert">
+          <strong>Out of credits in this workspace — posting is paused, parsing still works.</strong>
+          <span class="tb-zero-text"></span>
+        </div>
         <div class="resume-draft-banner hidden" id="resumeDraftBanner">
           <div class="resume-draft-info">
             <span class="resume-draft-icon">↩</span>
@@ -926,7 +935,7 @@
             </button>
             <div class="meta-details">
               <span class="meta-label">DOCUMENT</span>
-              <span class="meta-filename" id="currentDocFilename">bank_statement.pdf</span>
+              <span class="meta-filename" id="currentDocFilename">No document yet</span>
             </div>
             <span class="engine-badge-hud" id="hudEngineBadge">Local</span>
           </div>
@@ -1812,9 +1821,9 @@
     <div class="autocomplete-portal hidden" id="autocompletePortal"></div>
   </div>
 
-  <script src="/static/js/app.js?v=10.4"></script>
+  <script src="/static/js/app.js?v=10.6"></script>
   <script src="/static/js/ux-polish.js?v=1.0"></script>
-  <script src="/static/js/ai.js?v=10.0"></script>
+  <script src="/static/js/ai.js?v=10.2"></script>
 <div class="ai-copilot-backdrop hidden" id="copilotBackdrop" role="dialog" aria-modal="true" aria-label="Ask TallyBridge">
       <div class="ai-copilot">
         <div class="ai-copilot-head"><span class="ai-spark" aria-hidden="true">✦</span>

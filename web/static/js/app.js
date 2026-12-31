@@ -295,16 +295,27 @@
         : (state.isDemo ? 'Demo — no credits are charged.' : '');
     }
     const fr = document.getElementById('firstRunCredits');
-    if (fr && show) fr.textContent = `Balance: ${state.account.credit_balance} ${creditWord(state.account.credit_balance)} · parsing and review included · 1 credit per voucher posted to Tally.`;
-    const zero = document.getElementById('zeroCreditsBanner');
-    if (zero) {
-      const isZero = show && Number(state.account.credit_balance) <= 0;
-      zero.classList.toggle('hidden', !isZero);
-      if (isZero) {
-        const zt = document.getElementById('zeroCreditsText');
-        if (zt) zt.textContent = 'You can keep uploading, parsing and reviewing vouchers for free. Posting to Tally needs credits (1 per voucher). Payments are not live yet, so ask your administrator to grant credits. ' + supportNote(state.account.support);
-      }
+    if (fr && show) fr.textContent = `Balance in ${state.account.workspace_name || 'this workspace'}: ${state.account.credit_balance} ${creditWord(state.account.credit_balance)} · parsing and review included · 1 credit per voucher posted to Tally.`
+      + (Number(state.account.credit_balance) <= 0
+          && Array.isArray(state.account.workspaces)
+          && state.account.workspaces.length > 1
+        ? ' Additional workspaces start at 0 \u2014 the 100 starter credits are once per mailbox and are not shared between workspaces.'
+        : '');
+    const isZero = show && Number(state.account.credit_balance) <= 0;
+    let zeroText = '';
+    if (isZero) {
+      const extraWs = Array.isArray(state.account.workspaces)
+        && state.account.workspaces.length > 1;
+      zeroText = (extraWs
+        ? 'This workspace has 0 credits. Starter credits (100) are granted once per mailbox to your first workspace only \u2014 additional workspaces start at 0 and credits are not shared between workspaces. '
+        : 'This workspace has 0 credits. ')
+        + 'You can keep uploading, parsing and reviewing vouchers for free here. Posting to Tally needs credits in this workspace (1 per voucher). Payments are not live yet, so ask your administrator to grant credits to this workspace (support details: Support page).';
     }
+    document.querySelectorAll('.tb-zero-banner').forEach(zero => {
+      zero.classList.toggle('hidden', !isZero);
+      const zt = zero.querySelector('#zeroCreditsText, .tb-zero-text');
+      if (zt && isZero) zt.textContent = zeroText;
+    });
   }
 
   function applyLocalityCopy() {
@@ -526,11 +537,11 @@
       website: document.getElementById('signupWebsite').value,
       device_id: deviceId(),
     };
-    if (!payload.workspace_name || !payload.email || payload.password.length < 10) {
-      status.textContent = 'Enter your firm name, a valid email and a password of 10+ characters.';
+    if (!payload.email || payload.password.length < 10) {
+      status.textContent = 'Enter a valid email and a password of 10+ characters.';
       return;
     }
-    btn.disabled = true; status.textContent = 'Creating your workspace…';
+    btn.disabled = true; status.textContent = 'Creating your account and workspace…';
     try {
       const res = await fetch('/api/platform/signup', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -767,6 +778,7 @@
           (state.account.workspace_name || 'workspace');
       }
       renderCreditsPill(); renderFirstRunCta();
+      renderWorkspaceClientSwitch();
     } catch (err) { /* keep last known account */ }
     return state.account;
   }
@@ -917,84 +929,337 @@
   }
 
 
-  async function loadProviders(account) {
-    const panel = document.getElementById('providersPanel');
-    if (!panel || !account.workspace_id) return;
+  // -- Connectors hub: one card per connector; each opens its own
+  // detail view with only that connector's status, steps and fields.
+  const CONNECTOR_CARDS = [
+    { id: 'tally', name: 'TallyPrime', kind: 'Windows connector',
+      blurb: 'Post vouchers into TallyPrime on your Windows PC.' },
+    { id: 'tally_cloud', name: 'Tally Cloud', kind: 'Windows connector',
+      blurb: 'TallyPrime on a cloud VM — same connector, paired the same way.' },
+    { id: 'odoo', name: 'Odoo', kind: 'API connect',
+      blurb: 'Connect your Odoo database with your own credentials.' },
+    { id: 'zoho_books', name: 'Zoho Books', kind: 'API connect',
+      blurb: 'Connect Zoho Books with your own Zoho API client (no one-click sign-in).' },
+    { id: 'quickbooks_online', name: 'QuickBooks', kind: 'API connect',
+      blurb: 'Connect QuickBooks Online with your own credentials.' },
+    { id: 'xero', name: 'Xero', kind: 'API connect',
+      blurb: 'Connect Xero with your own credentials.' },
+    { id: 'busy', name: 'Busy', kind: 'File import',
+      blurb: 'No public API — export from Busy and upload the file.' },
+    { id: 'marg', name: 'Marg', kind: 'File import',
+      blurb: 'No public API — export from Marg and upload the file.' },
+    { id: 'vyapar', name: 'Vyapar', kind: 'File import',
+      blurb: 'No public API — export from Vyapar and upload the file.' },
+  ];
+  function connectorCardStatus(account, card) {
+    if (card.id === 'tally' || card.id === 'tally_cloud') {
+      const c = account.connector || {};
+      if (c.online) return { label: 'Connected', cls: 'ok' };
+      if (c.paired) return { label: 'Paired · offline', cls: 'warn' };
+      if ((account.companies || []).length)
+        return { label: 'Company registered', cls: 'warn' };
+      return { label: 'Not connected', cls: 'off' };
+    }
+    const pr = (state.providers || []).find(p => p.provider === card.id);
+    if (!pr) return { label: '…', cls: 'off' };
+    if (pr.status !== 'live_capable') return { label: 'File import', cls: 'off' };
+    if (pr.saved && pr.last_test_status === 'ok')
+      return { label: 'Connected', cls: 'ok' };
+    if (pr.saved) return { label: 'Saved · not tested', cls: 'warn' };
+    return { label: 'Not connected', cls: 'off' };
+  }
+  function renderConnectorHub(account) {
+    const wrap = document.getElementById('connectorHubWrap');
+    if (!wrap) return;
+    wrap.innerHTML =
+      '<p class="muted">Pick a connector. Each one opens its own setup — ' +
+      'status, steps and only the fields it needs.</p>' +
+      '<div class="tb-conn-grid">' + CONNECTOR_CARDS.map(card => {
+        const st = connectorCardStatus(account, card);
+        return '<button type="button" class="tb-conn-card" data-connector-card="'
+          + card.id + '">'
+          + '<span class="tb-conn-card-top"><strong>' + escapeHtml(card.name)
+          + '</strong><span class="tb-conn-chip ' + st.cls + '">'
+          + escapeHtml(st.label) + '</span></span>'
+          + '<span class="tb-conn-kind">' + escapeHtml(card.kind) + '</span>'
+          + '<span class="tb-conn-blurb">' + escapeHtml(card.blurb) + '</span>'
+          + '<span class="tb-conn-open">Open setup →</span></button>';
+      }).join('') + '</div>';
+    wrap.querySelectorAll('[data-connector-card]').forEach(btn => {
+      btn.addEventListener('click', () =>
+        openConnectorDetail(account, btn.getAttribute('data-connector-card')));
+    });
+  }
+  function connectorDetailShell(card, statusHtml, bodyHtml) {
+    return '<button type="button" class="btn-secondary tb-conn-back" '
+      + 'id="btnConnectorBack">← All connectors</button>'
+      + '<div class="tb-conn-detail-head"><h4>' + escapeHtml(card.name)
+      + '</h4><span class="tb-conn-kind">' + escapeHtml(card.kind)
+      + '</span></div>' + statusHtml + bodyHtml;
+  }
+  function bindConnectorBack(account) {
+    const back = document.getElementById('btnConnectorBack');
+    if (back) back.addEventListener('click', async () => {
+      const fresh = (await refreshAccount()) || account;
+      renderConnectorHub(fresh);
+      loadProviders(fresh);
+    });
+  }
+  // The deployment serves either a standalone .exe or the unsigned
+  // developer .zip bundle (bridge-connector-*-dev.zip, needs Python).
+  // Every label must name the artefact /api/connector/info actually
+  // reports \u2014 never promise an .exe over a .zip download.
+  function connectorArtefact(info) {
+    const filename = (info && info.filename) || '';
+    const isExe = filename.toLowerCase().endsWith('.exe');
+    return {
+      isExe, filename,
+      kindLabel: isExe
+        ? 'Windows app (.exe) \u00b7 unsigned'
+        : 'Developer bundle (.zip) \u00b7 unsigned \u00b7 needs Python 3.11+',
+      buttonLabel: isExe
+        ? 'Download connector (.exe)'
+        : 'Download connector (.zip developer bundle)',
+      stepHtml: isExe
+        ? 'Download <strong>' + escapeHtml(filename || 'TallyBridge-Connector.exe')
+          + '</strong> on the Tally PC \u2014 one file, nothing to install, no Python. '
+          + 'Unsigned for now: Windows may warn, choose More info \u2192 Run anyway.'
+        : 'Download <strong>' + escapeHtml(filename || 'the connector .zip')
+          + '</strong> on the Tally PC. This deployment serves the unsigned '
+          + '<strong>developer bundle (.zip)</strong>, not a standalone .exe yet: '
+          + 'unzip it to a permanent folder (needs Python 3.11+) and double-click '
+          + '<strong>install-connector.bat</strong>. Windows may warn about unsigned '
+          + 'scripts \u2014 verify the SHA-256 below first.',
+      openLabel: isExe
+        ? 'open the .exe and paste it'
+        : 'run install-connector.bat from the unzipped folder and paste it when asked',
+    };
+  }
+  function syncMastersButtonState(account) {
+    const btn = document.getElementById('btnSyncMasters');
+    const hint = document.getElementById('mastersSyncHint');
+    if (!btn) return;
+    const hasCompany = Boolean(account && (account.companies || []).length);
+    btn.disabled = !hasCompany;
+    btn.setAttribute('aria-disabled', hasCompany ? 'false' : 'true');
+    btn.title = hasCompany
+      ? 'Fetch ledger masters from Tally (no credits charged)'
+      : 'Register your Tally company first \u2014 sync unlocks after registration';
+    if (hint) hint.textContent = hasCompany
+      ? 'Masters sync is free (no credits). It also runs automatically when the connector pairs.'
+      : 'Sync is disabled until a company is registered above.';
+  }
+  function openConnectorDetail(account, id) {
+    const wrap = document.getElementById('connectorHubWrap');
+    const card = CONNECTOR_CARDS.find(c => c.id === id);
+    if (!wrap || !card) return;
+    if (id === 'tally' || id === 'tally_cloud') {
+      const cloud = id === 'tally_cloud';
+      const hasCompany = Boolean((account.companies || []).length);
+      wrap.innerHTML = connectorDetailShell(card,
+        '<p id="connectorStatusLine">' + escapeHtml(connectorStatusText(account)) + '</p>',
+        '<ol class="tb-conn-steps">'
+        + '<li>Register your company name exactly as it appears in Tally.</li>'
+        + '<li id="connectorDownloadStep">Download the connector package on the '
+        + (cloud ? 'cloud VM / machine where TallyPrime runs' : 'Windows PC where TallyPrime runs')
+        + ' \u2014 checking which package this deployment serves\u2026</li>'
+        + '<li>Get a one-time pairing code below, <span id="connectorOpenStep">open the connector and paste it</span>. '
+        + 'It then starts automatically at sign-in.</li>'
+        + '<li>Open your company in TallyPrime and enable its connectivity server. '
+        + 'Masters sync runs automatically once paired.</li></ol>'
+        + (cloud ? '<p class="muted">No separate Tally Cloud API login \u2014 the same connector pairs from the cloud machine.</p>' : '')
+        + '<p><a class="btn-primary-commit" id="connectorDownloadBtn" href="/api/connector/download" '
+        + 'style="display:inline-block;text-decoration:none;padding:12px 18px;border-radius:12px">'
+        + 'Download connector</a></p>'
+        + '<p class="muted tb-sha" id="connectorBundleInfo">Loading package checksum\u2026</p>'
+        + '<label>Company name exactly as in Tally'
+        + '<input id="pairCompany" placeholder="e.g. Sharma Traders" value="'
+        + escapeHtml((account.companies || [])[0] || '') + '"></label>'
+        + '<button type="button" class="btn-primary-commit" id="btnMintPairing">'
+        + 'Register company + get pairing code</button>'
+        + '<div id="pairingWizard"></div>'
+        + '<div id="mastersStatus"><p>Loading synced Tally masters\u2026</p></div>'
+        + '<button type="button" class="btn-secondary" id="btnSyncMasters"'
+        + (hasCompany ? '' : ' disabled aria-disabled="true"')
+        + ' aria-describedby="mastersSyncHint">Sync masters from Tally</button>'
+        + '<p class="muted" id="mastersSyncHint"></p>'
+        + '<p id="mastersSyncStatus" role="status" aria-live="polite"></p>'
+        + '<p class="muted">Full guide: <a href="/connector">connector download page</a>.</p>');
+      bindConnectorBack(account);
+      syncMastersButtonState(account);
+      fetch('/api/connector/info').then(r => r.json()).then(info => {
+        const art = connectorArtefact(info);
+        const kind = wrap.querySelector('.tb-conn-kind');
+        if (kind) kind.textContent = art.kindLabel;
+        const step = document.getElementById('connectorDownloadStep');
+        if (step) step.innerHTML = art.stepHtml;
+        const openStep = document.getElementById('connectorOpenStep');
+        if (openStep) openStep.textContent = art.openLabel;
+        const btn = document.getElementById('connectorDownloadBtn');
+        if (btn) btn.textContent = art.buttonLabel;
+        const elInfo = document.getElementById('connectorBundleInfo');
+        if (elInfo) elInfo.textContent = info.filename + ' \u00b7 '
+          + Math.round(info.size_bytes / 1024) + ' KB \u00b7 SHA-256 ' + info.sha256
+          + ' \u00b7 signed: ' + (info.signed ? 'yes' : 'no');
+      }).catch(() => {
+        const elInfo = document.getElementById('connectorBundleInfo');
+        if (elInfo) elInfo.textContent = 'Package details unavailable right now \u2014 the download button still works; check the downloaded file name before running it.';
+      });
+      const mintBtn = document.getElementById('btnMintPairing');
+      if (mintBtn) mintBtn.addEventListener('click', mintPairingCode);
+      const syncBtn = document.getElementById('btnSyncMasters');
+      if (syncBtn) syncBtn.addEventListener('click', () => syncMasters(account));
+      loadMastersStatus(account);
+      return;
+    }
+    const pr = (state.providers || []).find(p => p.provider === id);
+    if (!pr) {
+      wrap.innerHTML = connectorDetailShell(card, '',
+        '<p>Loading ' + escapeHtml(card.name) + '…</p>');
+      bindConnectorBack(account);
+      loadProviders(account).then(() => openConnectorDetail(account, id));
+      return;
+    }
+    const live = pr.status === 'live_capable';
+    const stateLine = pr.saved
+      ? (pr.last_test_status === 'ok'
+          ? '<strong>Connected</strong> — ' + escapeHtml(pr.last_test_message || '')
+          : '<strong>Saved, not connected yet</strong>'
+            + (pr.last_test_message ? ' — last test: ' + escapeHtml(pr.last_test_message)
+                                    : ' — run Test connection.'))
+      : (live ? 'Not connected yet.'
+              : 'File import only — ' + escapeHtml(card.name)
+                + ' has no public API we can connect to.');
+    const isZoho = pr.provider === 'zoho_books';
+    const steps = !live
+      ? '<ol class="tb-conn-steps"><li>Export your entries/report from '
+        + escapeHtml(card.name) + ' (Excel/CSV).</li>'
+        + '<li>Upload the file in Create entries \u2014 vouchers are drafted for your review.</li></ol>'
+      : isZoho
+        ? '<p class="tb-conn-note"><strong>No one-click Zoho sign-in here.</strong> '
+          + 'Zoho requires your own API client, so you create it once in Zoho '
+          + 'and paste the values below. Nothing is connected until Test passes.</p>'
+          + '<ol class="tb-conn-steps">'
+          + '<li>Open <a href="https://api-console.zoho.in/" target="_blank" rel="noopener noreferrer">Zoho API Console (India)</a> '
+          + '(<a href="https://api-console.zoho.com/" target="_blank" rel="noopener noreferrer">global</a> if your Zoho account is not in India), '
+          + 'add a <strong>Self Client</strong>, and copy its Client ID + Client secret.</li>'
+          + '<li>In the Self Client, generate a code with Zoho Books scopes '
+          + '(e.g. <code>ZohoBooks.fullaccess.all</code>), then exchange it for a '
+          + '<strong>refresh token</strong> as Zoho describes in its '
+          + '<a href="https://www.zoho.com/accounts/protocol/oauth.html" target="_blank" rel="noopener noreferrer">OAuth guide</a>. '
+          + 'API reference: <a href="https://www.zoho.com/books/api/v3/" target="_blank" rel="noopener noreferrer">Zoho Books API v3</a>.</li>'
+          + '<li>Paste refresh token + Client ID + Client secret below (recommended), '
+          + 'plus your Organisation ID. A short-lived access token alone also works '
+          + 'but expires within about an hour.</li>'
+          + '<li>Save, then Test connection. Credentials are encrypted, write-only, '
+          + 'and never shown again.</li></ol>'
+        : '<ol class="tb-conn-steps"><li>Paste your own API credentials below. '
+          + 'They are encrypted, write-only, and never shown again.</li>'
+          + '<li>Save, then Test connection. It counts as connected only when the test passes.</li></ol>';
+    const humanLabel = c => c.label
+      || String(c.name || '').replace(/_/g, ' ').replace(/^./, ch => ch.toUpperCase());
+    const zohoGroups = {
+      refresh_token: 'Recommended: refresh-token sign-in (auto-renews)',
+      access_token: 'Alternative: short-lived access token',
+      organization_id: 'Your Zoho Books organisation',
+      api_domain: 'Advanced: data centre (usually leave blank)',
+    };
+    const fields = live ? pr.credentials.map(c =>
+      (isZoho && zohoGroups[c.name]
+        ? '<h5 class="tb-field-group">' + escapeHtml(zohoGroups[c.name]) + '</h5>' : '')
+      + '<label>' + escapeHtml(humanLabel(c)) + (c.required && !isZoho ? ' *' : '')
+      + (pr.fields && pr.fields[c.name] ? ' (saved: ' + escapeHtml(pr.fields[c.name]) + ')' : '')
+      + (c.help ? '<span class="tb-field-help">' + escapeHtml(c.help) + '</span>' : '')
+      + '<input data-provider-field="' + escapeHtml(c.name) + '" type="'
+      + (c.secret ? 'password' : 'text') + '" autocomplete="off" placeholder="'
+      + escapeHtml(humanLabel(c)) + '"></label>').join('') : '';
+    wrap.innerHTML = connectorDetailShell(card,
+      '<p>' + stateLine + '</p>',
+      steps
+      + '<div data-provider="' + escapeHtml(pr.provider) + '">' + fields
+      + (live
+          ? '<div class="tb-conn-actions"><button type="button" class="btn-primary-commit" data-provider-save>Save credentials</button>'
+            + '<button type="button" class="btn-secondary" data-provider-test>Test connection</button>'
+            + (pr.saved ? '<button type="button" class="btn-secondary" data-provider-delete>Disconnect</button>' : '')
+            + '</div>'
+          : '<div class="tb-conn-actions"><button type="button" class="btn-primary-commit" data-provider-file>Upload export file</button></div>')
+      + '<p class="muted" data-provider-status role="status" aria-live="polite"></p></div>');
+    bindConnectorBack(account);
+    bindProviderDetail(account, pr.provider);
+  }
+  function bindProviderDetail(account, name) {
     const base = '/api/platform/workspaces/' + account.workspace_id + '/providers';
-    let data;
+    const card = document.querySelector('[data-provider="' + name + '"]');
+    if (!card) return;
+    const status = card.querySelector('[data-provider-status]');
+    const save = card.querySelector('[data-provider-save]');
+    if (save) save.addEventListener('click', async () => {
+      const credentials = {};
+      card.querySelectorAll('[data-provider-field]').forEach(inp => {
+        if (inp.value.trim()) credentials[inp.getAttribute('data-provider-field')] = inp.value.trim();
+      });
+      status.textContent = 'Saving…';
+      try {
+        const r = await apiJson(base + '/' + name, { credentials });
+        status.textContent = r.message || 'Saved.';
+        await loadProviders(account);
+        openConnectorDetail(account, name);
+      } catch (err) { status.textContent = err.message; }
+    });
+    const test = card.querySelector('[data-provider-test]');
+    if (test) test.addEventListener('click', async () => {
+      status.textContent = 'Testing against the provider…';
+      try {
+        const r = await apiJson(base + '/' + name + '/test', {});
+        status.textContent = r.message || (r.ok ? 'Connected.' : 'Not connected.');
+        if (r.ok) { await loadProviders(account); openConnectorDetail(account, name); }
+      } catch (err) { status.textContent = err.message; }
+    });
+    const del = card.querySelector('[data-provider-delete]');
+    if (del) del.addEventListener('click', async () => {
+      try {
+        await fetch(base + '/' + name, { method: 'DELETE' });
+        await loadProviders(account);
+        openConnectorDetail(account, name);
+      } catch (err) { status.textContent = err.message; }
+    });
+    const file = card.querySelector('[data-provider-file]');
+    if (file) file.addEventListener('click', () => {
+      closeAccountPanel();
+      if (typeof setStep === 'function') setStep(1);
+    });
+  }
+  async function loadProviders(account) {
+    if (!account || !account.workspace_id) return;
+    const base = '/api/platform/workspaces/' + account.workspace_id + '/providers';
     try {
       const res = await fetch(base);
-      data = await res.json().catch(() => ({}));
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data.error && data.error.message) || 'Could not load providers');
-    } catch (err) { panel.innerHTML = '<p>' + escapeHtml(err.message) + '</p>'; return; }
-    panel.innerHTML = (data.providers || []).map(pr => {
-      const live = pr.status === 'live_capable';
-      const stateLine = pr.saved
-        ? (pr.last_test_status === 'ok'
-            ? '<strong>Connected</strong> — ' + escapeHtml(pr.last_test_message || '')
-            : '<strong>Saved, not connected yet</strong>' +
-              (pr.last_test_message ? ' — last test: ' + escapeHtml(pr.last_test_message) : ' — run Test connection.'))
-        : (live ? 'Not connected. Paste your own API credentials; they are encrypted and never shown again.'
-                : 'File import/export only — no public API. Export from ' + escapeHtml(pr.display_name) +
-                  ' and upload in Create entries / Import Centre.');
-      const fields = live ? pr.credentials.map(c =>
-        '<label>' + escapeHtml(c.name) + (c.required ? ' *' : '') +
-        (pr.fields && pr.fields[c.name] ? ' (saved: ' + escapeHtml(pr.fields[c.name]) + ')' : '') +
-        '<input data-provider-field="' + escapeHtml(c.name) + '" type="' +
-        (c.secret ? 'password' : 'text') + '" autocomplete="off" placeholder="' +
-        escapeHtml(c.help || c.name) + '"></label>').join('') : '';
-      return '<div class="tb-pack-row" style="display:block" data-provider="' + escapeHtml(pr.provider) + '">' +
-        '<p><strong>' + escapeHtml(pr.display_name) + '</strong> · ' +
-        (live ? 'API connect' : 'File import') + '<br>' + stateLine + '</p>' + fields +
-        (live
-          ? '<button type="button" class="btn-secondary" data-provider-save>Save credentials</button> ' +
-            '<button type="button" class="btn-secondary" data-provider-test>Test connection</button> ' +
-            (pr.saved ? '<button type="button" class="btn-secondary" data-provider-delete>Disconnect</button>' : '')
-          : '<button type="button" class="btn-secondary" data-provider-file>Upload export file</button>') +
-        '<p class="muted" data-provider-status role="status" aria-live="polite"></p></div>';
-    }).join('');
-    panel.querySelectorAll('[data-provider]').forEach(card => {
-      const name = card.getAttribute('data-provider');
-      const status = card.querySelector('[data-provider-status]');
-      const save = card.querySelector('[data-provider-save]');
-      if (save) save.addEventListener('click', async () => {
-        const credentials = {};
-        card.querySelectorAll('[data-provider-field]').forEach(inp => {
-          if (inp.value.trim()) credentials[inp.getAttribute('data-provider-field')] = inp.value.trim();
-        });
-        status.textContent = 'Saving…';
-        try {
-          const r = await apiJson(base + '/' + name, { credentials });
-          status.textContent = r.message || 'Saved.';
-          loadProviders(account);
-        } catch (err) { status.textContent = err.message; }
-      });
-      const test = card.querySelector('[data-provider-test]');
-      if (test) test.addEventListener('click', async () => {
-        status.textContent = 'Testing against the provider…';
-        try {
-          const r = await apiJson(base + '/' + name + '/test', {});
-          status.textContent = r.message || (r.ok ? 'Connected.' : 'Not connected.');
-          if (r.ok) loadProviders(account);
-        } catch (err) { status.textContent = err.message; }
-      });
-      const del = card.querySelector('[data-provider-delete]');
-      if (del) del.addEventListener('click', async () => {
-        try {
-          await fetch(base + '/' + name, { method: 'DELETE' });
-          loadProviders(account);
-        } catch (err) { status.textContent = err.message; }
-      });
-      const file = card.querySelector('[data-provider-file]');
-      if (file) file.addEventListener('click', () => {
-        closeAccountPanel();
-        if (typeof setStep === 'function') setStep(1);
-      });
-    });
+      state.providers = data.providers || [];
+    } catch (err) {
+      state.providers = state.providers || [];
+      const wrap = document.getElementById('connectorHubWrap');
+      if (wrap && wrap.querySelector('.tb-conn-grid'))
+        wrap.insertAdjacentHTML('beforeend',
+          '<p class="muted">' + escapeHtml(err.message) + '</p>');
+      return;
+    }
+    // Refresh hub chips if the grid is showing (not a detail view).
+    if (document.querySelector('#connectorHubWrap .tb-conn-grid'))
+      renderConnectorHub(account);
   }
 
   async function openAccountPanel(section) {
+    // One topic per modal: Connectors must not drag credits/account
+    // security along (critic P1) and vice versa.
+    if (section === 'accountConnector') section = 'connector';
+    if (!['credits', 'connector', 'security'].includes(section)) section = 'credits';
     closeUserMenu();
+    const titleEl = document.getElementById('accountTitle');
+    if (titleEl) titleEl.textContent = {
+      credits: 'Credits & plans', connector: 'Connectors',
+      security: 'Account security' }[section];
     const backdrop = document.getElementById('accountBackdrop');
     const body = document.getElementById('accountBody');
     if (!backdrop || !body) return;
@@ -1002,7 +1267,7 @@
     body.innerHTML = '<p>Loading your account…</p>';
     const account = await refreshAccount();
     if (!account || !account.registered) {
-      if (section === 'accountConnector') {
+      if (section === 'connector') {
         body.innerHTML =
           '<h3 id="accountConnector">Connect TallyPrime</h3>' +
           '<p>Download the TallyBridge Connector on the Windows PC where TallyPrime runs — ' +
@@ -1015,28 +1280,13 @@
         if (link) link.addEventListener('click', closeAccountPanel);
         return;
       }
-      body.innerHTML = '<p>This sign-in (' + escapeHtml((account && account.email) || (state.user && state.user.email) || '') +
-        ') has no workspace yet. Create one here — 100 starter credits ' +
-        '(one grant per mailbox), no approval wait. Parsing is included.</p>' +
-        '<label>Firm / workspace name<input id="createWorkspaceName" ' +
-        'placeholder="Sharma &amp; Co" autocomplete="organization"></label>' +
-        '<button type="button" class="btn-primary-commit" id="btnCreateWorkspace">Create workspace + 100 free credits</button>' +
-        '<p id="createWorkspaceStatus" role="status" aria-live="polite"></p>';
-      const btn = document.getElementById('btnCreateWorkspace');
-      if (btn) btn.addEventListener('click', async () => {
-        const status = document.getElementById('createWorkspaceStatus');
-        btn.disabled = true; status.textContent = 'Creating workspace…';
-        try {
-          const r = await apiJson('/api/account/create-workspace', {
-            workspace_name: document.getElementById('createWorkspaceName').value.trim(),
-          });
-          if (r.account) state.account = r.account;
-          showToast(r.message || 'Workspace created.', 'success');
-          openAccountPanel(section);
-        } catch (err) {
-          btn.disabled = false; status.textContent = err.message;
-        }
-      });
+      body.innerHTML = '<p>Your workspace is created automatically when you sign in. ' +
+        'If you are seeing this, this sign-in (' + escapeHtml((account && account.email) || (state.user && state.user.email) || '') +
+        ') could not be given one — the account may be suspended, or the mailbox is disposable. ' +
+        'Sign in with a permanent work email, or contact support.</p>' +
+        '<button type="button" class="btn-primary-commit" id="btnRetryWorkspace">Retry</button>';
+      const retry = document.getElementById('btnRetryWorkspace');
+      if (retry) retry.addEventListener('click', () => openAccountPanel(section));
       return;
     }
     const plans = await fetch('/api/platform/plans').then(r => r.json()).catch(() => null);
@@ -1044,13 +1294,19 @@
     const verified = account.email_verified
       ? '<span>Verified</span>'
       : '<strong>Not verified yet.</strong> Verification does not block sign-in or starter credits; it will be required before buying credits once payments launch.';
-    body.innerHTML =
+    const headerHtml =
       '<p><strong>' + escapeHtml(account.workspace_name || 'Workspace') + '</strong> · ' +
-      escapeHtml(account.email || '') + ' · role ' + escapeHtml(account.member_role || 'member') + '</p>' +
+      escapeHtml(account.email || '') + ' · role ' + escapeHtml(account.member_role || 'member') + '</p>';
+    const creditsHtml =
       '<h3 id="accountCredits">Credits</h3>' +
       '<p><span class="tb-balance-big">' + account.credit_balance + '</span> ' + creditWord(account.credit_balance) + '</p>' +
       (Number(account.credit_balance) <= 0
-        ? '<p class="tb-zero-inline"><strong>Out of credits:</strong> parsing and review still work; posting is paused until credits are added.</p>' : '') +
+        ? '<p class="tb-zero-inline"><strong>Out of credits in '
+          + escapeHtml(account.workspace_name || 'this workspace') + ':</strong> '
+          + (Array.isArray(account.workspaces) && account.workspaces.length > 1
+            ? 'additional workspaces start at 0 \u2014 the 100 starter credits are once per mailbox and credits are not shared between workspaces. '
+            : '')
+          + 'Parsing and review still work; posting is paused until credits are added to this workspace.</p>' : '') +
       '<p>Parsing, review and AI drafting are included. ' +
       '<strong>1 credit per voucher posted to Tally</strong>, held when queued and ' +
       'auto-refunded if it fails, is cancelled while queued, or expires after 72 hours queued. ' +
@@ -1072,28 +1328,11 @@
       (plans && plans.operator && !plans.operator.published
         ? '<p class="muted"><strong>Operator placeholder:</strong> ' +
           escapeHtml(plans.operator.note) + '</p>' : '') +
-      '<p id="accountCheckoutStatus" role="status" aria-live="polite"></p>' +
-      '<h3 id="accountConnector">Connect Tally</h3>' +
-      '<p id="connectorStatusLine">' + escapeHtml(connectorStatusText(account)) + '</p>' +
-      '<p>Download the connector bundle for the PC where TallyPrime runs, unzip it somewhere permanent, ' +
-      'double-click <strong>install-connector.bat</strong> (one-click: creates a venv, installs its two ' +
-      'runtime packages, Desktop/Start Menu shortcuts and auto-start at sign-in), then pair it here. ' +
-      'Honest status: unsigned developer bundle today — Windows may warn about unsigned scripts; ' +
-      'not a signed installer or tray app yet. Verify the SHA-256 below. ' +
-      'Full guide: <a href="/connector">connector download page</a>.</p>' +
-      '<div id="mastersStatus"><p>Loading synced Tally masters…</p></div>' +
-      '<button type="button" class="btn-secondary" id="btnSyncMasters">Sync masters from Tally</button>' +
-      '<p id="mastersSyncStatus" role="status" aria-live="polite"></p>' +
-      '<p><a class="btn-primary-commit" href="/api/connector/download" style="display:inline-block;text-decoration:none;padding:12px 18px;border-radius:12px">Download connector bundle (.zip)</a></p>' +
-      '<p class="muted" id="connectorBundleInfo">Loading bundle checksum…</p>' +
-      '<label>Company name exactly as in Tally' +
-      '<input id="pairCompany" placeholder="e.g. Sharma Traders" value="' +
-      escapeHtml((account.companies || [])[0] || '') + '"></label>' +
-      '<button type="button" class="btn-primary-commit" id="btnMintPairing">Register company + get pairing code</button>' +
-      '<div id="pairingWizard"></div>' +
-      '<h3 id="accountProviders">Tally Cloud &amp; other providers</h3>' +
-      '<p><strong>Tally Cloud:</strong> install the connector above on the cloud VM / machine where TallyPrime runs and pair it with a code from here — same connector, no separate Tally Cloud API login.</p>' +
-      '<div id="providersPanel"><p>Loading providers…</p></div>' +
+      '<p id="accountCheckoutStatus" role="status" aria-live="polite"></p>';
+    const connectorsHtml =
+      '<h3 id="accountConnector">Connectors</h3>' +
+      '<div id="connectorHubWrap"><p>Loading connectors…</p></div>';
+    const securityHtml =
       '<h3 id="accountSecurity">Account security</h3>' +
       '<p>Email: ' + escapeHtml(account.email || '') + ' — ' + verified + '</p>' +
       (account.email_verified ? '' :
@@ -1104,23 +1343,18 @@
       '<label>New password (10+ characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>' +
       '<button type="submit" class="btn-secondary">Change password</button>' +
       '<p id="changePasswordStatus" role="status" aria-live="polite"></p></form>';
+    body.innerHTML = headerHtml + (section === 'connector' ? connectorsHtml
+      : section === 'security' ? securityHtml : creditsHtml);
     body.querySelectorAll('[data-account-checkout]').forEach(btn => {
       btn.addEventListener('click', () =>
         checkout(btn.getAttribute('data-account-checkout'),
                  document.getElementById('accountCheckoutStatus')));
     });
-    fetch('/api/connector/info').then(r => r.json()).then(info => {
-      const elInfo = document.getElementById('connectorBundleInfo');
-      if (elInfo) elInfo.textContent = info.filename + ' · ' +
-        Math.round(info.size_bytes / 1024) + ' KB · SHA-256 ' + info.sha256 +
-        ' · signed: no';
-    }).catch(() => {});
-    const mintBtn = document.getElementById('btnMintPairing');
-    if (mintBtn) mintBtn.addEventListener('click', mintPairingCode);
-    loadCreditLedger(account); loadQueueJobs(account); loadMastersStatus(account); loadProviders(account);
-    startAccountPanelLiveRefresh();
-    const syncBtn = document.getElementById('btnSyncMasters');
-    if (syncBtn) syncBtn.addEventListener('click', () => syncMasters(account));
+    if (section === 'credits') { loadCreditLedger(account); loadQueueJobs(account); }
+    if (section === 'connector') {
+      renderConnectorHub(account); loadProviders(account);
+      startAccountPanelLiveRefresh();
+    }
     const resend = document.getElementById('btnAccountResendVerify');
     if (resend) resend.addEventListener('click', async () => {
       const status = document.getElementById('accountVerifyStatus');
@@ -1148,12 +1382,6 @@
         changeForm.reset();
       } catch (err) { status.textContent = err.message; }
     });
-    const target = { credits: 'accountCredits', connector: 'accountConnector',
-                     security: 'accountSecurity' }[section];
-    if (target) {
-      const node = document.getElementById(target);
-      if (node) node.scrollIntoView({ behavior: 'smooth' });
-    }
   }
 
   async function mintPairingCode() {
@@ -1165,24 +1393,34 @@
     try {
       await apiJson('/api/platform/workspaces/' + account.workspace_id + '/companies',
         { company_id: company, display_name: company });
-      await refreshAccount(); await fetchTallyStatus();
+      const freshAcct = await refreshAccount(); await fetchTallyStatus();
+      syncMastersButtonState(freshAcct || state.account);
       const minted = await apiJson(
         '/api/platform/workspaces/' + account.workspace_id + '/pairing-codes',
         { allowed_companies: [company], ttl_minutes: 15 });
       const origin = window.location.origin;
       wizard.innerHTML =
         '<ol>' +
-        '<li>Download <strong>TallyBridge-Connector.exe</strong> on the Tally PC — one file, nothing to install, no Python. Unsigned for now: Windows may warn, choose More info &rarr; Run anyway.</li>' +
+        '<li id="wizardDownloadStep">Download the connector package on the Tally PC '
+        + '(checking which package this deployment serves\u2026).</li>' +
         '<li>Open <strong>' + escapeHtml(company) + '</strong> in TallyPrime and enable its connectivity server.</li>' +
-        '<li>Double-click the exe and paste this one-time code when asked (expires ' + escapeHtml(fmtDDMMYYYYTime(minted.expires_at)) + '). It then starts automatically when you sign in to Windows:<br>' +
+        '<li><span id="wizardOpenStep">Open the connector</span> and paste this one-time code when asked (expires ' + escapeHtml(fmtDDMMYYYYTime(minted.expires_at)) + '). It then starts automatically when you sign in to Windows:<br>' +
         '<span class="tb-pair-code">' + escapeHtml(minted.pairing_code) + '</span><br>' +
         'Server address: <span class="tb-pair-code">' + escapeHtml(origin) + '</span></li>' +
-        '<li>Manual alternative, from the unzipped folder:</li></ol>' +
+        '<li>Manual alternative (developer .zip bundle, from the unzipped folder):</li></ol>' +
         '<p class="tb-code-block">python -m connector_agent --server ' + escapeHtml(origin) +
         ' pair --code ' + escapeHtml(minted.pairing_code) + ' --name "Office PC"\n' +
         'python -m connector_agent --server ' + escapeHtml(origin) + ' run --executor tally</p>' +
-        '<p>Once connected, <strong>masters sync runs automatically</strong> — ledger names are fetched from Tally so review matches your real ledgers. This panel refreshes live; you can re-sync any time with <strong>Sync masters from Tally</strong> above.</p>' +
-        '<p id="pairingStatus">Waiting for the connector to connect…</p>';
+        '<p>Once connected, <strong>masters sync runs automatically</strong> \u2014 ledger names are fetched from Tally so review matches your real ledgers. This panel refreshes live; you can re-sync any time with <strong>Sync masters from Tally</strong> above.</p>' +
+        '<p id="pairingStatus">Waiting for the connector to connect\u2026</p>';
+      fetch('/api/connector/info').then(r => r.json()).then(info => {
+        const art = connectorArtefact(info);
+        const step = document.getElementById('wizardDownloadStep');
+        if (step) step.innerHTML = art.stepHtml;
+        const openStep = document.getElementById('wizardOpenStep');
+        if (openStep) openStep.textContent = art.isExe
+          ? 'Double-click the .exe' : 'Run install-connector.bat from the unzipped folder';
+      }).catch(() => {});
       pollPairingStatus(account.workspace_id);
     } catch (err) {
       wizard.innerHTML = '<p>' + escapeHtml(err.message) + '</p>';
@@ -1320,8 +1558,18 @@
       if (badge) badge.classList.toggle('hidden', !isDemo);
       const csw = document.getElementById('clientSwitchWrap');
       if (csw) csw.classList.remove('hidden');
+      const wsw = document.getElementById('workspaceSwitchWrap');
+      if (wsw) wsw.classList.toggle('hidden', isDemo);
+      renderWorkspaceClientSwitch();
       routeFromHashOrHome();
       renderResumeDraftBanner();
+      try {
+        const notice = sessionStorage.getItem('tb_workspace_notice');
+        if (notice) {
+          sessionStorage.removeItem('tb_workspace_notice');
+          showToast(notice, 'info');
+        }
+      } catch (e) { /* ignore */ }
       return;
     }
 
@@ -1508,6 +1756,7 @@
     state.authenticated = false;
     state.user = null;
     state.vouchers = [];
+    state._draftScope = null;
     state.currentStep = 1;
     renderAuthState();
     showToast('Signed out.', 'info');
@@ -1946,22 +2195,76 @@
   // ==========================================================================
   // WORKSPACE DRAFT PERSISTENCE (SURVIVES BACK / REFRESH / PARTIAL FAILURES)
   // ==========================================================================
-  function getDraftStorageKey() {
-    const email = (state.user && state.user.email) ? state.user.email.toLowerCase() : 'guest';
-    return `tallybridge_draft_${email}`;
+  // A draft belongs to exactly one (account, workspace, client).
+  // The old email-only key leaked the resume banner (and the draft
+  // itself) into every other workspace/client of the same login —
+  // critic P0, screenshot 06. Legacy keys are deleted, never read:
+  // their scope is unknowable, so resuming one anywhere is unsafe.
+  function currentDraftScope() {
+    const email = (state.user && state.user.email)
+      ? state.user.email.toLowerCase() : 'guest';
+    const workspace = (state.account && state.account.workspace_id)
+      || (state.isDemo ? 'demo' : '');
+    const sel = document.getElementById('globalClientSelect');
+    const client = sel && sel.value && sel.value !== '__new__'
+      ? sel.value
+      : ((state.account && state.account.selected_client) || '');
+    return { email, workspace, workspaceName:
+      (state.account && state.account.workspace_name) || '',
+      client: client || '' };
+  }
+  function draftStorageKey(scope) {
+    const sc = scope || currentDraftScope();
+    return 'tallybridge_draft_v2_' + encodeURIComponent(sc.email)
+      + '_' + encodeURIComponent(sc.workspace || 'none')
+      + '_' + encodeURIComponent(sc.client || '__all_clients__');
+  }
+  function getDraftStorageKey() { return draftStorageKey(); }
+  function purgeLegacyDraftKey() {
+    try {
+      const email = (state.user && state.user.email)
+        ? state.user.email.toLowerCase() : 'guest';
+      localStorage.removeItem(`tallybridge_draft_${email}`);
+    } catch (err) { /* ignore */ }
+  }
+  function sameDraftScope(a, b) {
+    return Boolean(a && b && a.email === b.email
+      && a.workspace === b.workspace && (a.client || '') === (b.client || ''));
+  }
+  // Called before new vouchers replace/extend the in-memory list
+  // (upload, typed entry): the list now belongs to the current
+  // workspace+client. Any previous scope's draft stays saved under
+  // its own key and is only offered again back in that scope.
+  function claimDraftScope() {
+    if (state.vouchers && state.vouchers.length
+        && (!state._draftScope
+            || !sameDraftScope(state._draftScope, currentDraftScope()))) {
+      if (state._draftScope) saveDraftState();  // persist under its own scope first
+      state.vouchers = [];
+      state.currentFilename = '';
+      state.fileAccount = null;
+    }
+    state._draftScope = currentDraftScope();
+    return state._draftScope;
   }
 
   function saveDraftState() {
     if (!state.authenticated || !state.vouchers || !state.vouchers.length) return;
     try {
+      if (!state._draftScope) state._draftScope = currentDraftScope();
+      const scope = state._draftScope;
       const payload = {
         filename: state.currentFilename || 'Document',
         ocrEngine: state.ocrEngine,
         fileAccount: state.fileAccount,
         vouchers: state.vouchers,
         savedAt: Date.now(),
+        scope: { email: scope.email, workspace: scope.workspace,
+                 workspaceName: scope.workspaceName || '',
+                 client: scope.client || '' },
       };
-      localStorage.setItem(getDraftStorageKey(), JSON.stringify(payload));
+      localStorage.setItem(draftStorageKey(scope), JSON.stringify(payload));
+      purgeLegacyDraftKey();
     } catch (err) {
       // Ignore storage quota errors
     }
@@ -1969,11 +2272,16 @@
 
   function loadDraftState() {
     if (!state.authenticated) return null;
+    purgeLegacyDraftKey();
     try {
-      const raw = localStorage.getItem(getDraftStorageKey());
+      const scope = currentDraftScope();
+      const raw = localStorage.getItem(draftStorageKey(scope));
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.vouchers) || parsed.vouchers.length === 0) return null;
+      // Defence in depth: even under the scoped key, refuse a payload
+      // whose recorded scope is not the active workspace+client.
+      if (!parsed.scope || !sameDraftScope(parsed.scope, scope)) return null;
       return parsed;
     } catch (err) {
       return null;
@@ -1982,21 +2290,29 @@
 
   function clearDraftState() {
     try {
-      localStorage.removeItem(getDraftStorageKey());
+      localStorage.removeItem(draftStorageKey(
+        state._draftScope && sameDraftScope(state._draftScope, currentDraftScope())
+          ? state._draftScope : currentDraftScope()));
+      purgeLegacyDraftKey();
     } catch (err) {
       // ignore
     }
+    state._draftScope = null;
   }
 
   function renderResumeDraftBanner() {
     if (!el.resumeDraftBanner) return;
-    const draft = (state.vouchers && state.vouchers.length > 0)
+    const scope = currentDraftScope();
+    const inMemory = (state.vouchers && state.vouchers.length > 0
+        && state._draftScope && sameDraftScope(state._draftScope, scope))
       ? {
           filename: state.currentFilename || 'Document',
           vouchers: state.vouchers,
           savedAt: Date.now(),
+          scope,
         }
-      : loadDraftState();
+      : null;
+    const draft = inMemory || loadDraftState();
 
     if (!draft || !draft.vouchers || draft.vouchers.length === 0) {
       el.resumeDraftBanner.classList.add('hidden');
@@ -2018,16 +2334,21 @@
     if (failed > 0) parts.push(`${failed} failed`);
     if (pending > 0 && (posted > 0 || failed > 0)) parts.push(`${pending} pending`);
 
+    const scopeLabel = [scope.workspaceName || 'This workspace',
+      scope.client ? `client ${scope.client}` : 'all clients'].join(' \u00b7 ');
     el.resumeDraftTitle.textContent = `Resume "${draft.filename}"`;
-    el.resumeDraftSub.textContent = `${parts.join(' • ')} — your edits and failed-record errors are preserved.`;
+    el.resumeDraftSub.textContent = `${scopeLabel} \u2014 ${parts.join(' \u2022 ')} \u2014 your edits and failed-record errors are preserved. Drafts never carry across workspaces or clients.`;
     el.resumeDraftBanner.classList.remove('hidden');
   }
 
   function resumeSavedDraft() {
-    if (!state.vouchers || state.vouchers.length === 0) {
+    const scope = currentDraftScope();
+    if (!state.vouchers || state.vouchers.length === 0
+        || !state._draftScope || !sameDraftScope(state._draftScope, scope)) {
       const draft = loadDraftState();
-      if (!draft) return;
+      if (!draft) { renderResumeDraftBanner(); return; }
       state.vouchers = draft.vouchers;
+      state._draftScope = scope;
       state.currentFilename = draft.filename || 'Document';
       state.fileAccount = draft.fileAccount || null;
       if (draft.ocrEngine) state.ocrEngine = draft.ocrEngine;
@@ -2225,6 +2546,7 @@
         ? `Parsed — ${json.credits_charged} ${creditWord(json.credits_charged)} charged · balance ${json.credit_balance}.`
         : `Parsed — no credit charged (parsing is included)${json.credit_balance != null ? ' · balance ' + json.credit_balance : ''}.`, 'success');
     }
+    state._draftScope = currentDraftScope();
     state.vouchers = json.vouchers || [];
     state.voucherStatusTab = 'pending';
     state.compactList = state.vouchers.length > 30;
@@ -8306,10 +8628,109 @@
     });
   }
 
+  // Compact workspace + client switcher. Workspaces/clients come from
+  // the account summary (server-scoped); switching reloads so every
+  // desk rebinds to the new workspace's state.
+  function syncProfilePillWorkspace() {
+    const account = state.account;
+    const wsName = (account && account.workspace_name) || '';
+    const line = document.getElementById('userWorkspaceLabel');
+    if (line) {
+      line.textContent = wsName ? `Workspace: ${wsName}` : '';
+      line.title = wsName ? `Active workspace: ${wsName}` : '';
+    }
+    const drop = document.getElementById('dropdownWorkspaceLabel');
+    if (drop) drop.textContent = wsName ? `Active workspace: ${wsName}` : '';
+    const pill = document.getElementById('userProfilePill');
+    if (pill) {
+      const who = (state.user && (state.user.name || state.user.email)) || 'Account';
+      pill.title = wsName ? `${who} \u00b7 active workspace ${wsName}` : who;
+      pill.setAttribute('aria-label',
+        wsName ? `Account menu \u2014 active workspace ${wsName}` : 'Account menu');
+    }
+    const sub = document.getElementById('menuCreditsSub');
+    if (sub && account && account.registered) {
+      sub.textContent = account.credit_balance + ' credits \u00b7 ' + (wsName || 'workspace');
+    }
+  }
+  function renderWorkspaceClientSwitch() {
+    const account = state.account;
+    const wsel = document.getElementById('globalWorkspaceSelect');
+    const csel = document.getElementById('globalClientSelect');
+    syncProfilePillWorkspace();
+    if (!account || !account.registered) return;
+    if (wsel && Array.isArray(account.workspaces)) {
+      wsel.innerHTML = account.workspaces.map(w =>
+        `<option value="${escapeHtml(w.id)}"${w.current ? ' selected' : ''}>${escapeHtml(w.name)}</option>`).join('')
+        + '<option value="__new__">+ New workspace\u2026 (starts at 0 credits)</option>';
+      wsel.title = 'Active workspace: ' + (account.workspace_name || '')
+        + ' \u00b7 ' + account.credit_balance + ' credits in this workspace';
+      wsel.setAttribute('aria-label',
+        'Active workspace: ' + (account.workspace_name || ''));
+    }
+    if (csel && Array.isArray(account.clients)) {
+      const names = account.clients.map(c => c.name);
+      csel.innerHTML = '<option value="">All clients</option>'
+        + names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')
+        + '<option value="__new__">+ New client\u2026</option>';
+      csel.value = names.includes(account.selected_client)
+        ? account.selected_client : '';
+      csel.title = csel.value
+        ? `Active client: ${csel.value} (in ${account.workspace_name || 'this workspace'})`
+        : `All clients in ${account.workspace_name || 'this workspace'}`;
+    }
+  }
+  function initWorkspaceSwitch() {
+    const wsel = document.getElementById('globalWorkspaceSelect');
+    if (!wsel || wsel.dataset.bound) return;
+    wsel.dataset.bound = '1';
+    wsel.addEventListener('change', async () => {
+      const value = wsel.value;
+      try {
+        if (value === '__new__') {
+          const ok = window.confirm(
+            'Create an additional workspace?\n\n'
+            + 'It starts at 0 credits: the 100 starter credits are granted '
+            + 'once per mailbox to your first workspace only, and credits '
+            + 'are not shared between workspaces.\n\n'
+            + 'Uploading, parsing and reviewing stay free in the new '
+            + 'workspace; posting to Tally needs credits granted to that '
+            + 'workspace (1 per voucher). Clients, connectors and drafts '
+            + 'are separate per workspace.');
+          if (!ok) { renderWorkspaceClientSwitch(); return; }
+          const name = window.prompt(
+            'New workspace name (e.g. second firm / branch). '
+            + 'Reminder: it starts at 0 credits.');
+          if (!name || !name.trim()) { renderWorkspaceClientSwitch(); return; }
+          saveDraftState();  // keep this workspace's draft under its own key
+          const r = await apiJson('/api/account/workspaces/create', { name: name.trim() });
+          try {
+            sessionStorage.setItem('tb_workspace_notice',
+              r.message || 'Workspace created \u2014 it starts at 0 credits (starter credits are once per mailbox).');
+          } catch (e) { /* toast below still shows pre-reload */ }
+          showToast(r.message || 'Workspace created.', 'success');
+        } else {
+          saveDraftState();
+          await apiJson('/api/account/workspaces/switch', { workspace_id: value });
+        }
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message, 'error');
+        renderWorkspaceClientSwitch();
+      }
+    });
+  }
   function syncGlobalClients(clients) {
+    // Real accounts: the server-scoped list is authoritative (rendered
+    // from the account summary) — never merge another workspace's
+    // clients in from local state.
+    if (state.account && state.account.registered) {
+      renderWorkspaceClientSwitch();
+      return;
+    }
     const sel = document.getElementById('globalClientSelect');
     if (!sel || !Array.isArray(clients) || !clients.length) return;
-    const current = sel.value || localStorage.getItem('tb_client') || '';
+    const current = sel.value || '';
     const known = new Set([...sel.options].map(o => o.value));
     clients.forEach(c => {
       if (c && !known.has(c)) { const o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); }
@@ -8319,8 +8740,8 @@
   function initGlobalClientSwitch() {
     const sel = document.getElementById('globalClientSelect');
     if (!sel) return;
-    const saved = localStorage.getItem('tb_client') || '';
-    if (saved) { const o = document.createElement('option'); o.value = saved; o.textContent = saved; sel.appendChild(o); sel.value = saved; }
+    try { localStorage.removeItem('tb_client'); } catch (e) {}
+    initWorkspaceSwitch();
     const echoClient = () => {
       sel.title = sel.value ? `Active client: ${sel.value}` : 'All clients';
       const echo = document.getElementById('homeActiveClient');
@@ -8334,9 +8755,31 @@
       if (title) title.textContent = sel.value ? 'Today\u2019s priorities' : 'Today, across your clients';
     };
     echoClient();
-    sel.addEventListener('change', () => {
-      localStorage.setItem('tb_client', sel.value);
+    sel.addEventListener('change', async () => {
+      if (sel.value === '__new__') {
+        const name = window.prompt('New client name (added to this workspace only):');
+        if (!name || !name.trim()) { renderWorkspaceClientSwitch(); return; }
+        try {
+          await apiJson('/api/account/clients/create', { name: name.trim() });
+          await refreshAccount();
+          if (window.TBAI) window.TBAI.refreshClientMaster();
+          renderResumeDraftBanner();
+          showToast('Client added to this workspace.', 'success');
+        } catch (err) { showToast(err.message, 'error'); renderWorkspaceClientSwitch(); }
+        echoClient();
+        return;
+      }
+      if (state.account && state.account.registered) {
+        // Persist selection per workspace on the server (optimistic
+        // locally so draft scoping follows the switch immediately).
+        state.account.selected_client = sel.value;
+        apiJson('/api/account/clients/switch', { name: sel.value })
+          .catch(err => showToast(err.message, 'error'));
+      }
       echoClient();
+      // Resume banner is scoped to workspace+client: re-evaluate so
+      // another client's draft is never offered here.
+      renderResumeDraftBanner();
       // Prefill import client + matching desk selectors where the client exists.
       ['p2Client', 'p2ContactClient'].forEach(id => {
         const n = document.getElementById(id);
@@ -8359,7 +8802,7 @@
       if (!s || !/ClientSelect$/.test(s.id || '') || s.id === 'globalClientSelect') return;
       const g = document.getElementById('globalClientSelect');
       if (g && s.value && g.value !== s.value && [...g.options].some(o => o.value === s.value)) {
-        g.value = s.value; localStorage.setItem('tb_client', s.value);
+        g.value = s.value;
         if (window.TBAI) window.TBAI.onClientChange(s.value);
       }
     });
@@ -8377,7 +8820,9 @@
   }
 
   window.TB = { state, suiteState, switchSuiteTab, showToast, renderVouchers, setStep,
+                recalculateVouchers, isReadyVoucher,
                 escapeHtml, inr, syncGlobalClients, enterDemo, renderP2Queue, p2Post,
+                saveDraftState, claimDraftScope, currentDraftScope, draftStorageKey,
                 activeClient: () => (document.getElementById('globalClientSelect') || {}).value || '' };
 
   // Start app

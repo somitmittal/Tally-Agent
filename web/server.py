@@ -1162,6 +1162,10 @@ def _resolve_platform_workspace(user, explicit_id=None):
             if ws["id"] == explicit_id:
                 return puser, ws
         return puser, None
+    session_ws = str((user or {}).get("workspace_id") or "")
+    for ws in workspaces:
+        if ws["id"] == session_ws:
+            return puser, ws
     current = current_workspace_id()
     for ws in workspaces:
         if ws["id"] == current:
@@ -1175,6 +1179,60 @@ def _resolve_platform_workspace(user, explicit_id=None):
         if ws.get("status") == "active":
             return puser, ws
     return puser, workspaces[0]
+
+
+def _auto_provision_workspace(user, client_ip="", device_fingerprint=""):
+    """Every signed-in real user always has a default workspace.
+
+    Email/Google signup and login, and any pre-existing session whose
+    account has no workspace yet, are provisioned automatically — no
+    "create workspace" step, no dead end. Starter credits follow the
+    one-grant-per-mailbox rules in the platform service. A session
+    already pointing at a workspace the user belongs to keeps it
+    (workspace switching); otherwise the first workspace is selected.
+    Demo and explicit local mode are untouched. Failures (suspended
+    user, disposable mailbox) return the user unchanged.
+    """
+    if not user or user.get("provider") == "demo":
+        return user
+    if getattr(_REQ, "local_mode", False):
+        return user
+    email = str(user.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return user
+    try:
+        service, _ = _platform()
+        puser = service.find_user_by_email(email)
+        if puser and puser["status"] != "active":
+            return user
+        current = str(user.get("workspace_id") or "")
+        # An explicit non-platform workspace id is an administrator
+        # assignment (shared firm workspace): keep it as the state
+        # workspace; the platform workspace below still carries
+        # credits/clients. Only empty/demo/stale-platform ids are
+        # replaced with the user's default workspace.
+        explicit_custom = bool(
+            current and current.lower() != DEMO_WORKSPACE_ID
+            and not current.lower().startswith("demo-")
+            and not re.fullmatch(r"ws_[0-9a-f]{24}", current))
+        if puser:
+            workspaces = service.user_workspaces(puser["id"])
+            if workspaces:
+                ids = [w["id"] for w in workspaces]
+                if current in ids or explicit_custom:
+                    return user
+                active = [w for w in workspaces
+                          if w.get("status") == "active"]
+                pick = (active or workspaces)[0]["id"]
+                return {**user, "workspace_id": pick}
+        result = service.ensure_workspace_for_email(
+            email, user.get("name") or "", "",
+            client_ip=client_ip, device_fingerprint=device_fingerprint)
+        if explicit_custom:
+            return user
+        return {**user, "workspace_id": result["workspace_id"]}
+    except Exception:
+        return user
 
 
 def _platform_exempt(user) -> bool:
@@ -1192,10 +1250,9 @@ def _platform_charge(user, metric, credits, idempotency_key,
         return None
     puser, workspace = _resolve_platform_workspace(user)
     if not workspace:
-        return (403, "This account has no workspace yet, so nothing "
-                     "was processed. Sign up with this email to create "
-                     "one — starter credits are added instantly, no "
-                     "approval wait.")
+        return (403, "This account could not be given a workspace "
+                     "(suspended or disposable mailbox), so nothing "
+                     "was processed.")
     from platform.errors import PlatformError
     service, _ = _platform()
     try:
@@ -1220,10 +1277,9 @@ def _platform_require_access(user, company_id=None):
         return None
     puser, workspace = _resolve_platform_workspace(user)
     if not workspace:
-        return (403, "This account has no workspace yet, so nothing "
-                     "was processed. Sign up with this email to create "
-                     "one — starter credits are added on signup, no "
-                     "approval wait.")
+        return (403, "This account could not be given a workspace "
+                     "(suspended or disposable mailbox), so nothing "
+                     "was processed.")
     from platform.errors import PlatformError
     service, _ = _platform()
     try:
@@ -1649,6 +1705,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _current_user(self) -> Optional[Dict[str, Any]]:
+        # Within a begun request the resolved (auto-provisioned) user
+        # is authoritative; the cookie may still carry the old
+        # workspace until /api/auth/me reissues it.
+        if getattr(_REQ, "begun", False):
+            return getattr(_REQ, "user", None)
         cookie_hdr = self.headers.get("Cookie", "")
         if not cookie_hdr:
             return None
@@ -1817,6 +1878,17 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                   workspace.get("companies", [])],
                     "connector": _connector_summary(user),
                     "selected_company": _selected_company(),
+                    "workspaces": [
+                        {"id": w["id"], "name": w["name"],
+                         "role": w.get("member_role"),
+                         "status": w.get("status"),
+                         "credit_balance": w.get("credit_balance", 0),
+                         "current": w["id"] == workspace["id"]}
+                        for w in service.user_workspaces(puser["id"])],
+                    "clients": service.list_clients(
+                        workspace["id"], puser["id"]),
+                    "selected_client": _ws_settings().get(
+                        "selected_client") or "",
                     "support": _support_contact(),
                     "payments_live": __import__("platform.payments", fromlist=["payments_live"]).payments_live(),
                 })
@@ -2402,10 +2474,18 @@ class TallyApiHandler(BaseHTTPRequestHandler):
     def _begin_request(self):
         self._security_headers_sent = False
         self.connection.settimeout(120)
+        _REQ.begun = False
         _REQ.local_mode = _is_local_mode(self)
         user = self._current_user()
+        # Automatic default workspace: existing users without one are
+        # provisioned on their next request, whatever they signed in
+        # with. Runs before workspace binding so state, credits and
+        # clients all resolve to the same workspace.
+        user = _auto_provision_workspace(
+            user, client_ip=str(self.client_address[0]))
         _REQ.user = user
         _REQ.user_key = _user_key(user) if user else "anon"
+        _REQ.begun = True
         return user
 
     def do_GET(self):
@@ -2557,6 +2637,10 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             web_id, web_sec = _get_google_oauth_creds("web")
             desk_id, desk_sec = _get_google_oauth_creds("desktop")
             service, _slot = _platform()
+            _headers = None
+            if user and user.get("provider") != "demo" and user.get("workspace_id"):
+                # Persist the auto-provisioned / switched workspace.
+                _headers = [self._session_cookie_header(_sign_session(user))]
             return self._send_json({
                 "success": True,
                 "authenticated": user is not None,
@@ -2571,7 +2655,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "support": _support_contact(),
                 "mail_delivery": service.mailer.delivery_label,
                 "local_mode": bool(getattr(_REQ, "local_mode", False)),
-            })
+            }, extra_headers=_headers)
 
         if path == "/api/auth/google/login":
             cid, csec = _get_google_oauth_creds("web")
@@ -2629,6 +2713,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 user = _exchange_google_code(code, self._get_google_redirect_uri(), cid, csec)
             except Exception as e:
                 return self._redirect("/?auth_error=" + quote("Sign-in failed. Please try again."))
+            # Automatic default workspace on Google sign-in/signup.
+            user = _auto_provision_workspace(
+                user, client_ip=str(self.client_address[0]))
 
             if flow == "desktop" and login_id:
                 _PENDING_DESKTOP_LOGINS[login_id] = {"user": user, "exp": time.time() + 300}
@@ -2876,6 +2963,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 user = _verify_google_id_token(credential, cid)
             except Exception as e:
                 return self._send_error(str(e), status=401)
+            user = _auto_provision_workspace(
+                user, client_ip=str(self.client_address[0]))
             token = _sign_session(user)
             return self._send_json(
                 {"success": True, "authenticated": True, "user": user},
@@ -2903,7 +2992,100 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             refreshed = {**user, "workspace_id": result["workspace_id"]}
             return self._send_json(
                 {"success": True, **result,
-                 "account": self._account_summary(refreshed)})
+                 "account": self._account_summary(refreshed)},
+                extra_headers=[self._session_cookie_header(
+                    _sign_session(refreshed))])
+
+        if path in ("/api/account/workspaces/create",
+                    "/api/account/workspaces/switch",
+                    "/api/account/clients/create",
+                    "/api/account/clients/switch"):
+            from platform.errors import PlatformError
+            user = self._require_auth()
+            if not user:
+                return
+            if user.get("provider") == "demo":
+                return self._send_error(
+                    "Demo is restricted to the demo workspace. "
+                    "Sign up to create workspaces and clients.",
+                    status=403)
+            service, _ = _platform()
+            puser, workspace = _resolve_platform_workspace(user)
+            if not puser or not workspace:
+                return self._send_error(
+                    "No workspace yet — sign in again and one is "
+                    "created automatically.", status=403)
+            try:
+                if path == "/api/account/workspaces/create":
+                    created = service.create_additional_workspace(
+                        puser["id"], str(body.get("name") or ""))
+                    refreshed = {**user, "workspace_id": created["id"]}
+                    return self._send_json(
+                        {"success": True,
+                         "workspace": {"id": created["id"],
+                                       "name": created["name"],
+                                       "credit_balance": 0},
+                         "message": "Workspace created. Starter credits "
+                                    "are once per mailbox, so this "
+                                    "workspace starts at 0 credits; "
+                                    "parsing and review are included."},
+                        extra_headers=[self._session_cookie_header(
+                            _sign_session(refreshed))])
+                if path == "/api/account/workspaces/switch":
+                    wanted = str(body.get("workspace_id") or "")
+                    mine = service.user_workspaces(puser["id"])
+                    target = next((w for w in mine
+                                   if w["id"] == wanted), None)
+                    if not target:
+                        return self._send_error(
+                            "You are not a member of that workspace.",
+                            status=403)
+                    refreshed = {**user, "workspace_id": target["id"]}
+                    return self._send_json(
+                        {"success": True,
+                         "workspace": {"id": target["id"],
+                                       "name": target["name"]}},
+                        extra_headers=[self._session_cookie_header(
+                            _sign_session(refreshed))])
+                if path == "/api/account/clients/create":
+                    client = service.create_client(
+                        workspace["id"], puser["id"],
+                        str(body.get("name") or ""))
+                    _save_ws_settings(selected_client=client["name"],
+                                      selected_client_id=client["id"])
+                    return self._send_json(
+                        {"success": True, "client": client,
+                         "clients": service.list_clients(
+                             workspace["id"], puser["id"]),
+                         "selected_client": client["name"]})
+                # clients/switch: by id or exact name, scoped to the
+                # current workspace only.
+                clients = service.list_clients(workspace["id"],
+                                               puser["id"])
+                wanted_id = str(body.get("client_id") or "")
+                wanted_name = str(body.get("name") or "").strip()
+                if not wanted_id and not wanted_name:
+                    _save_ws_settings(selected_client="",
+                                      selected_client_id="")
+                    return self._send_json(
+                        {"success": True, "selected_client": "",
+                         "clients": clients})
+                target = next(
+                    (c for c in clients
+                     if c["id"] == wanted_id
+                     or c["name"].lower() == wanted_name.lower()), None)
+                if not target:
+                    return self._send_error(
+                        "That client is not in this workspace.",
+                        status=403)
+                _save_ws_settings(selected_client=target["name"],
+                                  selected_client_id=target["id"])
+                return self._send_json(
+                    {"success": True, "client": target,
+                     "clients": clients,
+                     "selected_client": target["name"]})
+            except PlatformError as exc:
+                return self._send_error(exc.message, status=exc.status)
 
         if path == "/api/auth/email/login":
             from platform.errors import PlatformError
@@ -2919,6 +3101,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             except PlatformError as exc:
                 return self._send_error(exc.message, status=exc.status)
             workspaces = service.user_workspaces(puser["id"])
+            if not workspaces:
+                # Existing account, no workspace yet: provision the
+                # default automatically instead of a dead end.
+                ensured = service.ensure_workspace_for_email(
+                    puser["email"], puser.get("display_name") or "", "",
+                    client_ip=str(self.client_address[0]),
+                    device_fingerprint=str(body.get("device_id") or "")[:200])
+                workspaces = service.user_workspaces(puser["id"])
             workspace_id = workspaces[0]["id"] if workspaces else ""
             user = {
                 "sub": puser["id"], "email": puser["email"],
@@ -3328,6 +3518,36 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 return self._send_json({"success": True, "demo": False, "clients": self._client_master()})
             if path == "/api/clients":
                 name = str(body.get("name") or "").strip()
+                user = self._current_user()
+                if (user and user.get("provider") != "demo"
+                        and not getattr(_REQ, "local_mode", False)):
+                    # Real users: clients are scoped to the current
+                    # workspace in the platform DB — never shared
+                    # across workspaces.
+                    from platform.errors import PlatformError
+                    service, _ = _platform()
+                    puser, workspace = _resolve_platform_workspace(user)
+                    if puser and workspace:
+                        try:
+                            if name:
+                                client = service.create_client(
+                                    workspace["id"], puser["id"], name)
+                                _save_ws_settings(
+                                    selected_client=client["name"],
+                                    selected_client_id=client["id"])
+                            clients = service.list_clients(
+                                workspace["id"], puser["id"])
+                        except PlatformError as exc:
+                            return self._send_error(exc.message,
+                                                    status=exc.status)
+                        return self._send_json({
+                            "success": True,
+                            "clients": [c["name"] for c in clients],
+                            "client_records": clients,
+                            "selected_client": _ws_settings().get(
+                                "selected_client") or ""})
+                # Demo / local / unprovisionable: legacy client list
+                # inside the bound workspace directory only.
                 if name:
                     st = load_ai_state()
                     if name not in st["clients"]:
@@ -3543,6 +3763,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             tokens = bind_request_workspace(user)
             _REQ.local_mode = _local_mode
             _REQ.user = user
+            _REQ.begun = True
             _REQ.user_key = _user_key(user) if user else "anon"
             try:
                 self._process_file_path(

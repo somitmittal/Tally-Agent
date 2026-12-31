@@ -1062,6 +1062,80 @@ class PlatformService:
                         target_id=company_id)
         return self.get_workspace(workspace_id)
 
+    # -- additional workspaces & clients --------------------------------
+    # Starter credits are granted ONCE per mailbox, on the default
+    # workspace only (see signup/ensure_workspace_for_email). Extra
+    # workspaces start at zero — creating them can never farm credits.
+    MAX_OWNED_WORKSPACES = 10
+
+    def create_additional_workspace(self, user_id: str, name: str) -> dict:
+        name = _require_str(name, "name", 200)
+        workspace_id, now = new_id("ws"), _iso(self._now())
+        with self.db.transaction() as conn:
+            user = conn.execute("SELECT status FROM users WHERE id=?",
+                                (user_id,)).fetchone()
+            if not user:
+                raise not_found("User")
+            if user["status"] != "active":
+                raise forbidden("This user is suspended.", "user_suspended")
+            owned = conn.execute(
+                "SELECT COUNT(*) AS n FROM workspaces WHERE owner_user_id=?",
+                (user_id,)).fetchone()["n"]
+            if owned >= self.MAX_OWNED_WORKSPACES:
+                raise bad_request(
+                    f"You already own {owned} workspaces "
+                    f"(limit {self.MAX_OWNED_WORKSPACES}).",
+                    "workspace_limit")
+            conn.execute(
+                "INSERT INTO workspaces (id,name,owner_user_id,status,created_at,updated_at)"
+                " VALUES (?,?,?,'active',?,?)",
+                (workspace_id, name, user_id, now, now))
+            conn.execute(
+                "INSERT INTO workspace_members (workspace_id,user_id,role,created_at)"
+                " VALUES (?,?, 'owner', ?)", (workspace_id, user_id, now))
+            self._audit(conn, "user", user_id, "workspace.created_additional",
+                        workspace_id=workspace_id, target_type="workspace",
+                        target_id=workspace_id,
+                        details={"name": name, "starter_credits": 0})
+        workspace = self.get_workspace(workspace_id)
+        workspace["member_role"] = "owner"
+        return workspace
+
+    def list_clients(self, workspace_id: str, user_id: str) -> list[dict]:
+        self.require_member(workspace_id, user_id)
+        with self.db.read() as conn:
+            rows = conn.execute(
+                "SELECT id, workspace_id, name, created_at"
+                " FROM workspace_clients WHERE workspace_id=?"
+                " ORDER BY name COLLATE NOCASE", (workspace_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def create_client(self, workspace_id: str, user_id: str,
+                      name: str) -> dict:
+        name = _require_str(name, "name", 200)
+        member = self.require_member(workspace_id, user_id)
+        if member["member_role"] == "viewer":
+            raise forbidden("Viewers cannot add clients.", "viewer_readonly")
+        client_id, now = new_id("cli"), _iso(self._now())
+        with self.db.transaction() as conn:
+            dupe = conn.execute(
+                "SELECT id, name FROM workspace_clients"
+                " WHERE workspace_id=? AND name=? COLLATE NOCASE",
+                (workspace_id, name)).fetchone()
+            if dupe:
+                return {"id": dupe["id"], "workspace_id": workspace_id,
+                        "name": dupe["name"], "created": False}
+            conn.execute(
+                "INSERT INTO workspace_clients"
+                " (id,workspace_id,name,created_by,created_at)"
+                " VALUES (?,?,?,?,?)",
+                (client_id, workspace_id, name, user_id, now))
+            self._audit(conn, "user", user_id, "client.created",
+                        workspace_id=workspace_id, target_type="client",
+                        target_id=client_id, details={"name": name})
+        return {"id": client_id, "workspace_id": workspace_id,
+                "name": name, "created": True}
+
     # -- credits ledger (append-only, double-entry-ish) -----------------
     @staticmethod
     def _workspace_account(workspace_id: str) -> str:
