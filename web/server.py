@@ -66,6 +66,7 @@ from pipeline import (
     SUPPORTED_EXTENSIONS,
 )
 from tally_client import TallyClient
+from posting_checks import valid_date, money
 from workspace_state import (DEMO_WORKSPACE_ID, atomic_write_text, bind_workspace,
                              current_workspace_dir, current_workspace_id, migrate_legacy_state,
                              file_lock, mock_enabled, reset_workspace, sanitise_workspace_id,
@@ -439,7 +440,7 @@ def check_tally_status() -> Dict[str, Any]:
             # company when it is inside the admin-bound ACL.
             if selected and selected in allowed:
                 company_info = next(c for c in companies if c["name"] == selected)
-            elif getattr(_REQ, "local_mode", False) and companies:
+            elif not selected and getattr(_REQ, "local_mode", False) and len(companies) == 1:
                 company_info = companies[0]
             if company_info.get("name"):
                 active_client = get_tally_client(company=company_info["name"])
@@ -3978,8 +3979,26 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 self._current_user()) or {}).get("credit_balance"),
         })
 
+    @staticmethod
+    def _valid_voucher_rows(vouchers):
+        if not isinstance(vouchers, list):
+            return False
+        for v in vouchers:
+            if not isinstance(v, dict) or not isinstance(v.get("entries"), list):
+                return False
+            for e in v["entries"]:
+                if not isinstance(e, dict) or not isinstance(e.get("ledger", ""), str):
+                    return False
+                try:
+                    money(e.get("amount"))
+                except ValueError:
+                    return False
+        return True
+
     def _handle_validate(self, body: Dict):
         vouchers = body.get("vouchers", [])
+        if not self._valid_voucher_rows(vouchers):
+            return self._send_error("Invalid ledger entries or amounts. Use at most two decimal places.")
         validated = []
         all_balanced = True
         total_dr = 0.0
@@ -4133,9 +4152,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "Tally, pair the connector, then post again.",
                 status=403)
         if company not in registered:
-            company = (_selected_company()
-                       if _selected_company() in registered
-                       else registered[0])
+            return self._send_error("Select a registered company before posting.", status=403)
         _sync_platform_companies(user, select=company)
         agents = [a for a in service.list_agents(workspace["id"])
                   if a.get("status") == "active"
@@ -4328,6 +4345,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         vouchers = body.get("vouchers", [])
         if not vouchers:
             return self._send_error("No vouchers provided for ingestion.")
+        if not self._valid_voucher_rows(vouchers):
+            return self._send_error("Each voucher needs a list of ledger entries with numeric amounts in paise.")
 
         # Month-Close Gate: when the caller supplies an intake profile,
         # blocking completeness/integrity exceptions stop the push unless
@@ -4366,12 +4385,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             # this workspace. A stale UI label ("Not Connected")
             # never becomes the fingerprint/registry company.
             bound = _sync_platform_companies(self._current_user())
+            if _company in ("", "No Company Open", "Demo company", "Primary Company", "Not Connected"):
+                _company = _selected_company() or (bound[0] if len(bound) == 1 else "")
             if _company not in bound:
-                _company = (_selected_company()
-                            if _selected_company() in bound
-                            else (bound[0] if bound else ""))
+                return self._send_error("Select a registered company before posting.", status=403)
         elif _company in ("", "No Company Open", "Demo company", "Primary Company", "Not Connected"):
             _company = _selected_company() or ""
+        if not _company:
+            return self._send_error("Select an open company before posting.", status=400)
         _reg_path = _reg_path or company_registry_path(_company)
         try:
             _server_fps = (set(load_completed_registry(_reg_path))
@@ -4385,6 +4406,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         _seen_batch_fps = set()
         for pos, v in enumerate(vouchers):
             reasons = eligibility_reasons(v, bulk=bulk_selected, completed_fingerprints=_known_fps, company=_company)
+            if not valid_date(normalize_date(v.get("date"))):
+                reasons.append("Enter a valid voucher date")
             _fp = voucher_fingerprint(v, _company)
             if not reasons and _fp in _seen_batch_fps and v.get("_duplicateOverrideFp") != _fp:
                 reasons = ["Identical to another selected voucher in this batch — post one, or override if both are genuine"]
@@ -4490,23 +4513,15 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     status=400,
                 )
 
-        company_info = {}
         try:
             company_info = client.get_company_info()
+            if not _is_mock() and company_info.get("name") != company_name:
+                return self._send_error("Open the selected company in TallyPrime before posting.", status=409)
             active_masters = set(client.fetch_master_ledgers())
         except Exception:
-            active_masters = set(_mock_masters)
-
-        if not _is_mock() and not company_info.get("name") and not company_name:
-            err_msg = (
-                "Tally is reachable on port 9000, but no company is open in TallyPrime. "
-                "Please open/select a company in TallyPrime and try again."
-            )
-            src, hint = _classify_push_error(err_msg)
-            return self._send_json(
-                {"success": False, "error": err_msg, "error_source": src, "error_hint": hint},
-                status=400,
-            )
+            return self._send_error("Could not verify the company and ledgers. Nothing was posted.", status=503)
+        if not active_masters and not _is_mock():
+            return self._send_error("Could not load ledgers. Nothing was posted.", status=503)
 
         company_year = company_info.get("year")
         books_from = (company_info.get("books_from") or "").strip()
@@ -4666,7 +4681,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "voucher_type": v.get("voucher_type", "Journal"),
                 "party_ledger": p_ledger,
                 "narration": v.get("narration", "Imported via Tally AI Bridge"),
-                "voucher_number": str(idx),
+                "voucher_number": str(v.get("voucher_number") or ""),
                 "reference": str(ref_no),
                 "entries": [
                     {"ledger": e.get("ledger", ""), "amount": float(e.get("amount", 0.0))}
@@ -4796,6 +4811,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             client = get_tally_client()
         except PermissionError as exc:
             return self._send_error(str(exc), status=403)
+        if not _is_mock() and (not client.company or client.get_company_info()["name"] != client.company):
+            return self._send_error("Select an open company before creating a ledger.", status=409)
         res = client.create_ledger(name, parent_group=parent)
         return self._send_json({"success": res.get("status") == "SUCCESS", "result": res})
 

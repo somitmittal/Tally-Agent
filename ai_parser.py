@@ -7,6 +7,8 @@ Extracts double-entry accounting vouchers from PDF, Excel, CSV, TSV, Images, and
 """
 
 import base64
+from datetime import datetime
+from decimal import Decimal
 import difflib
 from io import BytesIO
 import json
@@ -112,7 +114,7 @@ def _get_ocr_engine():
     global _OCR_ENGINE
     with _OCR_ENGINE_LOCK:
         if _OCR_ENGINE is None:
-            _OCR_ENGINE = RapidOCR(use_cls=False, rec_batch_num=3)
+            _OCR_ENGINE = RapidOCR(use_cls=False, rec_model_path=None, rec_batch_num=3)
         return _OCR_ENGINE
 
 
@@ -1358,6 +1360,12 @@ class UniversalAIParser:
                     bank_name = "HDFC Bank Current A/c"
                 break
 
+        # Split-column bank statements need their column geometry. A closing
+        # balance is never a transaction, even if OCR misses the amount.
+        headers = {text.lower().split()[0]: box for box, text, _ in result if text.strip()}
+        if {"withdrawal", "deposit", "closing"} <= headers.keys():
+            return self._split_statement(path, engine, result, headers, bank_name)
+
         # 2. Cluster text blocks into horizontal rows
         items = []
         for box, text, score in result:
@@ -1465,6 +1473,83 @@ class UniversalAIParser:
 
         parsed_result = ExtractionResult.model_validate({"vouchers": vouchers})
         return [self._auto_balance_voucher(v.model_dump()) for v in parsed_result.vouchers]
+
+    def _split_statement(self, path, engine, result, headers, bank_name):
+        """Read a withdrawal/deposit table and check the running balance in paise."""
+        import cv2
+
+        def center(box):
+            return sum(p[1] for p in box) / len(box)
+
+        left, middle, right = [headers[k][0][0] for k in ("withdrawal", "deposit", "closing")]
+        width = (right - left) / 2
+        top = center(headers["closing"])
+        if width <= 0 or not left < middle < right:
+            raise ValueError("Unclear bank columns. Upload the original Excel or CSV statement.")
+        # Small print frequently loses separators. Read it again at higher
+        # resolution, retaining the original pass for the transaction date.
+        image = cv2.imread(str(path))
+        scale = 2 if image is not None and image.shape[1] < 1200 and image.shape[0] < 3000 else 1
+        cells = result
+        if scale == 2:
+            cells, _ = engine(cv2.resize(image, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+        cells = sorted((center(b)/scale, b[0][0]/scale, t.strip()) for b, t, _ in cells or []
+                       if center(b)/scale > top + width * .1)
+        rows = []
+        for y, x, text in cells:
+            if not rows or y - rows[-1][0] > width * .09:
+                rows.append((y, []))
+            rows[-1][1].append((x, text))
+
+        def read_date(s):
+            for fmt in ("%d/%m/%y", "%d/%m/%Y", "%d%m/%y"):
+                try:
+                    return datetime.strptime(s.replace("-", "/"), fmt).strftime("%Y%m%d")
+                except ValueError:
+                    pass
+
+        def amount(s):
+            if not re.fullmatch(r"[0-9][0-9,.:]*[.,][0-9]{2}", s):
+                raise ValueError("Unreadable bank amount. Check the source statement.")
+            return Decimal(re.sub(r"[,.:]", "", s)) / 100
+
+        previous = None
+        vouchers = []
+        for y, row in rows:
+            row.sort()
+            values = [(x, t) for x, t in row if x >= left - width * .1]
+            if not values:
+                continue
+            dates = [read_date(t) for x, t in row if x < left and read_date(t)]
+            if not dates and not any(re.search(r"[.,]\d{2}$", t) for _, t in values):
+                continue
+            if not dates or len(values) != 2 or not values[0][0] < right - width * .1 <= values[1][0]:
+                raise ValueError("Incomplete bank row. Review the statement or upload Excel or CSV.")
+            date = dates[0]
+            if scale == 2:
+                native = [read_date(t) for b, t, _ in result if b[0][0] < left
+                          and abs(center(b) - y) < width * .09 and read_date(t)]
+                if native and native[0] != date:
+                    if len(dates) < 2 or dates[1] != native[0]:
+                        raise ValueError("Conflicting bank dates. Review the original statement.")
+                    date = native[0]
+            value, balance = (amount(t) for _, t in values)
+            receipt = values[0][0] >= middle - width * .1
+            movement = value if receipt else -value
+            if not value or (previous is not None and previous + movement != balance):
+                raise ValueError("Bank statement does not reconcile. Review the amounts or upload Excel or CSV.")
+            previous = balance
+            narration = " ".join(t for x, t in row if x < left and not read_date(t)
+                                 and not re.fullmatch(r"[\d/:.-]+", t)) or "Bank transaction"
+            party = self._clean_indian_party(narration)
+            entries = [{"raw_ledger_name": bank_name, "amount": -float(movement)},
+                       {"raw_ledger_name": party, "amount": float(movement)}]
+            vouchers.append({"voucher_type": "Receipt" if receipt else "Payment",
+                             "date": date, "party_ledger": party, "narration": narration[:140],
+                             "reference": f"TXN-{len(vouchers)+1:04d}",
+                             "entries": sorted(entries, key=lambda e: e["amount"])})
+        parsed = ExtractionResult.model_validate({"vouchers": vouchers})
+        return [v.model_dump() for v in parsed.vouchers]
 
     @staticmethod
     def _auto_balance_voucher(voucher: Dict[str, Any]) -> Dict[str, Any]:

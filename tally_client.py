@@ -10,6 +10,8 @@ from xml.sax.saxutils import escape as _sax_escape
 import defusedxml.ElementTree as ET
 import requests
 
+from posting_checks import balanced, money, valid_date
+
 
 def _xml_escape(value: Any) -> str:
     """XML 1.0-safe escaping (uses &apos; instead of HTML's &#x27; for Tally compatibility)."""
@@ -131,13 +133,10 @@ class TallyClient:
     def get_company_info(self) -> Dict[str, str]:
         """Queries Tally for active company name, financial year start, and books from dates."""
         companies = self.list_open_companies()
-        if companies:
-            if self.company:
-                for c in companies:
-                    if c["name"].lower() == self.company.lower():
-                        return c
-            return companies[0]
-        return {"name": self.company or "", "books_from": "", "ending_at": "", "year": ""}
+        for company in companies:
+            if not self.company or company["name"] == self.company:
+                return company
+        return {"name": "", "books_from": "", "ending_at": "", "year": ""}
 
     def fetch_master_ledgers(self) -> List[str]:
         """Queries Tally for all existing master ledger names via TDL collection with fallback."""
@@ -326,6 +325,10 @@ class TallyClient:
     def post_voucher(
         self, voucher_data: Dict, is_optional: bool = True
     ) -> Dict[str, str]:
+        if not valid_date(voucher_data.get("date")) or not balanced(voucher_data.get("entries")):
+            return {"status": "FAILED", "message": "Invalid voucher date or unbalanced amounts."}
+        if any(not str(e.get("ledger") or "").strip() for e in voucher_data["entries"]):
+            return {"status": "FAILED", "message": "Missing ledger name."}
         optional_str = "Yes" if is_optional else "No"
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
@@ -350,7 +353,7 @@ class TallyClient:
 
         ledger_entries_xml = ""
         for entry in sorted_entries:
-            amt = float(entry["amount"])
+            amt = money(entry["amount"])
             is_deemed_positive = "Yes" if amt < 0 else "No"
             clean_entry_ledger = _xml_escape(entry["ledger"])
 
@@ -412,7 +415,8 @@ class TallyClient:
         altered = int(root.findtext(".//ALTERED", default="0") or 0)
         errors = int(root.findtext(".//ERRORS", default="0") or 0)
 
-        if (created > 0 or altered > 0) and errors == 0:
+        if (created == 1 and altered == 0 and errors == 0
+                and not root.findall(".//LINEERROR") and not root.findall(".//ERROR")):
             return {
                 "status": "SUCCESS",
                 "message": "Voucher created successfully in Tally.",

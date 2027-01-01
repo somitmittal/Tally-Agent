@@ -371,12 +371,18 @@
     setInterval(fetchTallyStatus, 8000);
   }
 
+  function showAuthError(message) {
+    if (!el.authErrorBanner) return;
+    const desc = el.authErrorBanner.querySelector('[data-slot="alert-description"]') || el.authErrorBanner;
+    desc.textContent = message;
+    el.authErrorBanner.classList.remove('hidden');
+  }
+
   function setupAuthEventListeners() {
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get('auth_error');
     if (authErr && el.authErrorBanner) {
-      el.authErrorBanner.textContent = authErr;
-      el.authErrorBanner.classList.remove('hidden');
+      showAuthError(authErr);
       window.history.replaceState({}, document.title, window.location.pathname);
     }
     if (el.btnGoogleSignIn) {
@@ -494,10 +500,7 @@
       const res = await fetch('/api/auth/google/start-desktop', { method: 'POST' });
       const data = await res.json();
       if (!data.success || !data.login_id) {
-        if (el.authErrorBanner) {
-          el.authErrorBanner.textContent = data.error || 'Failed to start Google Sign-In.';
-          el.authErrorBanner.classList.remove('hidden');
-        }
+        showAuthError(data.error || 'Failed to start Google Sign-In.');
         return;
       }
 
@@ -3133,10 +3136,12 @@
     el.hudTotalCr.textContent = `₹${globalCr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     if (allBalanced && state.vouchers.length > 0) {
-      el.hudBalanceBadge.className = 'balance-indicator-badge balanced';
+      el.hudBalanceBadge.classList.add('balanced');
+      el.hudBalanceBadge.classList.remove('unbalanced');
       el.hudBalanceBadge.textContent = 'Balanced — debits equal credits';
     } else {
-      el.hudBalanceBadge.className = 'balance-indicator-badge unbalanced';
+      el.hudBalanceBadge.classList.add('unbalanced');
+      el.hudBalanceBadge.classList.remove('balanced');
       el.hudBalanceBadge.textContent = 'Not balanced yet';
     }
     updateSelectionUI();
@@ -8289,7 +8294,8 @@
       const relevant = kindSel.value === 'tally_outstanding';
       dirWrap.disabled = !relevant;
       dirWrap.title = relevant ? '' : 'Direction only applies to Tally outstanding imports';
-      if (dirWrap.parentElement) dirWrap.parentElement.classList.toggle('opacity-60', !relevant);
+      const label = dirWrap.closest('label');
+      if (label) label.classList.toggle('opacity-60', !relevant);
     };
     const invalidatePreview = () => {
       const b = document.getElementById('btnP2Commit');
@@ -8614,7 +8620,7 @@
       renderAuthState();
       if (window.TBAI) window.TBAI.refreshClientMaster();
     } catch (err) {
-      if (el.authErrorBanner) { el.authErrorBanner.textContent = err.message; el.authErrorBanner.classList.remove('hidden'); }
+      showAuthError(err.message);
     } finally {
       btn.disabled = false;
       label.textContent = 'Explore demo';
@@ -8646,10 +8652,7 @@
   }
   function initTallyWizard() {
     const pill = document.getElementById('tallyStatusPill');
-    if (pill) pill.addEventListener('click', (e) => {
-      if (e.target.id === 'companySelect') return;
-      openTallyWizard();
-    });
+    if (pill) pill.addEventListener('click', openTallyWizard);
     document.getElementById('btnTallyWizardClose')?.addEventListener('click', closeTallyWizard);
     document.getElementById('tallyWizardScrim')?.addEventListener('click', closeTallyWizard);
     document.addEventListener('keydown', (e) => {

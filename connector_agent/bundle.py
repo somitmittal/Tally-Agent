@@ -29,6 +29,7 @@ _FILES = (
     # deps (requests, defusedxml) are installed into the venv by the
     # one-click installer.
     "tally_client.py",
+    "posting_checks.py",
     "connector_agent/__init__.py",
     "connector_agent/__main__.py",
     "connector_agent/agent.py",

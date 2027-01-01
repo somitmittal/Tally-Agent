@@ -194,6 +194,9 @@ class FakeTally:
     def is_connected(self, timeout=2):
         return True
 
+    def list_open_companies(self):
+        return [{"name": "Acme Traders"}]
+
     def fetch_master_ledgers(self):
         return ["Cash", "State Bank of India"]
 

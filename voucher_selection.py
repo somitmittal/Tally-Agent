@@ -14,6 +14,8 @@ Gate rules (existing product safety rules, now enforced on bulk post):
 - compliance errors / blocking exceptions cannot post.
 """
 import hashlib
+import math
+from posting_checks import money
 import os
 import json
 import re
@@ -30,7 +32,7 @@ CONFIDENCE_GATE = 75
 
 def _amount(value: Any) -> float:
     try:
-        return float(value or 0)
+        return float(money(value))
     except (TypeError, ValueError):
         return 0.0
 
@@ -97,8 +99,10 @@ def fingerprint(voucher: Dict[str, Any], company: str = "") -> str:
     for e in voucher.get("entries", []) if isinstance(voucher, dict) else []:
         if not isinstance(e, dict):
             continue
-        amt = Decimal(str(e.get("amount") or 0)).quantize(Decimal("0.01")) \
-            if _amount(e.get("amount")) else Decimal("0.00")
+        try:
+            amt = money(e.get("amount"))
+        except ValueError:
+            continue  # Ineligible rows never participate in posting.
         if amt == 0:
             continue
         key = _collapse(e.get("ledger"))
@@ -166,7 +170,7 @@ def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
     total = Decimal("0")
     for e in entries:
         try:
-            total += Decimal(str(e.get("amount") or 0))
+            total += money(e.get("amount"))
         except (InvalidOperation, ValueError, TypeError):
             reasons.append("Invalid amount on an entry line")
             break
@@ -175,7 +179,9 @@ def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
     if isinstance(voucher.get("confidence"), (str, bool)) or isinstance(voucher.get("_confidence"), (str, bool)):
         reasons.append("Confidence is unreadable — review individually")
     conf = _confidence_pct(voucher)
-    if conf is not None and conf < CONFIDENCE_GATE:
+    if conf is not None and (not math.isfinite(conf) or conf > 100):
+        reasons.append("Invalid confidence score")
+    elif conf is not None and conf < CONFIDENCE_GATE:
         reasons.append(f"Confidence {conf:.0f}% is below the {CONFIDENCE_GATE}% gate — review individually")
     if bulk and (voucher.get("bulk_eligible") is False or str(voucher.get("bulk_eligible")).strip().lower() in ("false", "no", "0")):
         reasons.append(voucher.get("bulk_exclusion_reason")
@@ -190,6 +196,8 @@ def eligibility_reasons(voucher: Dict[str, Any], bulk: bool = True,
         fp = fingerprint(voucher, company)
         if fp in set(completed_fingerprints) and voucher.get("_duplicateOverrideFp") != fp:
             reasons.append("Possible duplicate — same date, reference, amount and party already posted")
+    if voucher.get("posting_blocked"):
+        reasons.append("Resolve the blocking review flags before posting")
     if voucher.get("blocking_exception"):
         reasons.append(str(voucher["blocking_exception"]))
     return reasons

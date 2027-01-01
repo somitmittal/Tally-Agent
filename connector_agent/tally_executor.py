@@ -33,6 +33,8 @@ import os
 import sys
 from urllib.parse import urlparse
 
+from posting_checks import money, valid_date
+
 from .agent import JobExecutionError, UnsupportedJobError
 
 JOB_TYPES = ("ping", "tally.ping", "tally.companies", "tally.masters",
@@ -69,19 +71,17 @@ def _normalise_entries(voucher: dict) -> list[dict]:
         if not ledger:
             raise JobExecutionError("Voucher entry has no ledger name.",
                                     retryable=False)
-        if "amount" in entry and entry.get("amount") is not None:
-            try:
-                amount = float(entry["amount"])
-            except (TypeError, ValueError):
-                raise JobExecutionError("Voucher entry amount is not a number.",
-                                        retryable=False) from None
-        else:  # mobile shape: debit is negative in Tally XML convention
-            try:
-                amount = float(entry.get("credit") or 0) - float(
-                    entry.get("debit") or 0)
-            except (TypeError, ValueError):
-                raise JobExecutionError("Voucher entry amount is not a number.",
-                                        retryable=False) from None
+        try:
+            if entry.get("amount") is not None:
+                amount = money(entry["amount"])
+            else:
+                credit = money(entry.get("credit", 0))
+                debit = money(entry.get("debit", 0))
+                if min(credit, debit) < 0 or (credit and debit):
+                    raise ValueError("Use either debit or credit on each line.")
+                amount = credit - debit
+        except ValueError as exc:
+            raise JobExecutionError(str(exc), retryable=False) from None
         if amount == 0:
             continue
         entries.append({"ledger": ledger, "amount": round(amount, 2),
@@ -89,7 +89,7 @@ def _normalise_entries(voucher: dict) -> list[dict]:
     if len(entries) < 2:
         raise JobExecutionError("Voucher needs at least two entry lines.",
                                 retryable=False)
-    if abs(sum(e["amount"] for e in entries)) > 0.01:
+    if sum(e["amount"] for e in entries) != 0:
         raise JobExecutionError(
             "Voucher debits and credits do not balance; nothing was posted.",
             retryable=False)
@@ -135,6 +135,12 @@ def make_tally_executor(tally_url: str = "http://localhost:9000",
                         "then retry.",
                         retryable=True)
                 return {"companies": client.list_open_companies()}
+            if not company_id:
+                raise JobExecutionError("Select a company first.", retryable=False)
+            companies = client.list_open_companies()
+            if not any(c.get("name") == company_id for c in companies):
+                raise JobExecutionError("Open the selected company in TallyPrime, then retry.",
+                                        retryable=not companies)
             if job_type == "tally.masters":
                 masters = client.fetch_master_ledgers() or []
                 if not masters and not client.is_connected(timeout=2):
@@ -164,6 +170,9 @@ def make_tally_executor(tally_url: str = "http://localhost:9000",
             if not isinstance(voucher, dict):
                 raise JobExecutionError("Job payload has no voucher object.",
                                         retryable=False)
+            date = str(voucher.get("date") or "").replace("-", "")
+            if not valid_date(date):
+                raise JobExecutionError("Invalid voucher date.", retryable=False)
             entries = _normalise_entries(voucher)
             # Auto-create missing masters ONLY when explicitly asked
             # (default OFF): creating a ledger whose name merely
@@ -185,7 +194,7 @@ def make_tally_executor(tally_url: str = "http://localhost:9000",
                 if norm in exact_by_norm:
                     entry["ledger"] = exact_by_norm[norm]
             if payload.get("auto_create_masters") is True:
-                if not exact_by_norm and not client.is_connected(timeout=2):
+                if not exact_by_norm:
                     raise JobExecutionError(
                         "TallyPrime was not reachable on the connector "
                         "PC, so missing ledgers could not be checked or "
@@ -210,11 +219,6 @@ def make_tally_executor(tally_url: str = "http://localhost:9000",
             if party not in [e["ledger"] for e in entries]:
                 party = entries[0]["ledger"]
             is_optional = payload.get("is_optional", True) is not False
-            date = str(voucher.get("date") or "").replace("-", "")
-            if len(date) != 8 or not date.isdigit():
-                raise JobExecutionError(
-                    "Voucher date must be YYYYMMDD; nothing was posted.",
-                    retryable=False)
             result = client.post_voucher({
                 "date": date,
                 "voucher_type": str(voucher.get("voucher_type")
@@ -224,7 +228,7 @@ def make_tally_executor(tally_url: str = "http://localhost:9000",
                                  or "Imported via Bridge AI"),
                 "voucher_number": str(voucher.get("voucher_number") or ""),
                 "reference": reference,
-                "entries": [{"ledger": e["ledger"], "amount": e["amount"]}
+                "entries": [{"ledger": e["ledger"], "amount": float(e["amount"])}
                             for e in entries],
             }, is_optional=is_optional) or {}
             if result.get("status") != "SUCCESS":

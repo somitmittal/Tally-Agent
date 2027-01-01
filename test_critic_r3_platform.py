@@ -195,6 +195,9 @@ class FakeDownTally:
     def is_connected(self, timeout=2):
         return False
 
+    def list_open_companies(self):
+        return []
+
     def fetch_master_ledgers(self):
         return []
 

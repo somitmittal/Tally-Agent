@@ -1,4 +1,5 @@
-/* One entry point. Keep existing desks below the design system in the cascade. */
+/* Single Tailwind v4 + coss UI entry point.
+   Keep legacy desk layout rules below design system layers in the cascade. */
 @layer theme, base, desks, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
@@ -31,45 +32,115 @@
 }
 
 @custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
+
+/* Authentic coss UI semantic token system with TallyBridge teal primary accent */
 @theme {
-  --color-background: light-dark(var(--color-white), var(--color-zinc-900));
-  --color-foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
-  --color-muted-foreground: light-dark(var(--color-zinc-600), var(--color-zinc-400));
-  --color-input: light-dark(var(--color-zinc-300), var(--color-zinc-600));
-  --color-primary: light-dark(var(--color-teal-800), var(--color-teal-300));
-  --color-primary-foreground: light-dark(var(--color-white), var(--color-teal-950));
-  --color-ring: light-dark(var(--color-teal-700), var(--color-teal-300));
-  --color-accent: light-dark(var(--color-zinc-100), var(--color-zinc-800));
-  --color-popover: var(--color-background);
-  --color-destructive: light-dark(var(--color-rose-700), var(--color-rose-400));
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 
   --font-display: Newsreader, Georgia, serif;
   --ease-damped: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@layer components {
-  :root { --font-sans: Inter, ui-sans-serif, system-ui, sans-serif; }
+@layer base {
+  :root {
+    --radius: 0.625rem;
+    --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+
+    --background: light-dark(var(--color-zinc-50), var(--color-zinc-950));
+    --foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+    --card: light-dark(var(--color-white), var(--color-zinc-900));
+    --card-foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+    --popover: light-dark(var(--color-white), var(--color-zinc-900));
+    --popover-foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+
+    --primary: light-dark(var(--color-teal-800), var(--color-teal-300));
+    --primary-foreground: light-dark(var(--color-white), var(--color-teal-950));
+
+    --secondary: light-dark(color-mix(in srgb, var(--color-black) 5%, transparent), color-mix(in srgb, var(--color-white) 7%, transparent));
+    --secondary-foreground: light-dark(var(--color-zinc-800), var(--color-zinc-100));
+
+    --muted: light-dark(color-mix(in srgb, var(--color-black) 4%, transparent), color-mix(in srgb, var(--color-white) 5%, transparent));
+    --muted-foreground: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+
+    --accent: light-dark(color-mix(in srgb, var(--color-black) 4.5%, transparent), color-mix(in srgb, var(--color-white) 6%, transparent));
+    --accent-foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+
+    --border: light-dark(color-mix(in srgb, var(--color-black) 10%, transparent), color-mix(in srgb, var(--color-white) 10%, transparent));
+    --input: light-dark(color-mix(in srgb, var(--color-black) 14%, transparent), color-mix(in srgb, var(--color-white) 16%, transparent));
+    --ring: light-dark(var(--color-teal-700), var(--color-teal-300));
+
+    --destructive: light-dark(var(--color-red-600), var(--color-red-600));
+    --destructive-foreground: light-dark(var(--color-red-700), var(--color-red-300));
+    --info: light-dark(var(--color-sky-600), var(--color-sky-400));
+    --info-foreground: light-dark(var(--color-sky-800), var(--color-sky-300));
+    --success: light-dark(var(--color-teal-600), var(--color-teal-400));
+    --success-foreground: light-dark(var(--color-teal-800), var(--color-teal-300));
+    --warning: light-dark(var(--color-amber-500), var(--color-amber-400));
+    --warning-foreground: light-dark(var(--color-amber-800), var(--color-amber-300));
+
+    @apply scheme-light dark:scheme-dark;
+  }
+
+  html { @apply antialiased; }
+  body { @apply bg-background font-sans text-foreground; }
 }
 
+/* ==========================================================================
+   PUBLIC PAGES & ADMIN CONSOLE (coss UI styling)
+   ========================================================================== */
 @layer components {
   .public-page {
     :is(h1,h2,h3,p,strong,a) { @apply text-inherit; }
     main { @apply flex-1; }
-    nav a { @apply inline-flex min-h-11 items-center hover:text-teal-700 dark:hover:text-teal-300; }
-    :is(a,summary,button,input,select) { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600; }
-    figure img { @apply w-full rounded-2xl border border-zinc-200 dark:border-zinc-700; }
-    figcaption { @apply mt-3 text-sm font-medium; }
+    nav a { @apply inline-flex min-h-11 items-center hover:text-primary; }
+    :is(a,summary,button,input,select,textarea) {
+      @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+    }
+    figure img { @apply w-full rounded-2xl border border-border shadow-xs/5; }
+    figcaption { @apply mt-3 text-sm font-medium text-muted-foreground; }
     .reading {
-      @apply text-base leading-7 text-zinc-700 dark:text-zinc-300;
-      :is(h1,h2,summary) { @apply text-zinc-900 dark:text-zinc-100; }
-      h2 { @apply mt-9 mb-3 scroll-mt-6 text-xl font-semibold; }
-      ul { @apply list-disc space-y-3 pl-5 marker:text-teal-600; }
+      @apply text-base leading-7 text-muted-foreground;
+      :is(h1,h2,summary) { @apply text-foreground; }
+      h2 { @apply mt-9 mb-3 scroll-mt-6 text-xl font-semibold tracking-tight; }
+      ul { @apply list-disc space-y-3 pl-5 marker:text-primary; }
       p + p { @apply mt-3; }
-      a { @apply text-teal-800 underline underline-offset-4 dark:text-teal-300; }
-      .warn { @apply rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 sm:p-6 dark:border-amber-700 dark:bg-amber-950/30; }
-      .warn h2 { @apply mt-0 text-lg; }
-      .muted { @apply mt-8 border-t border-zinc-200 pt-5 text-sm dark:border-zinc-700; }
-      details { @apply border-b border-zinc-200 pb-3 dark:border-zinc-700; }
+      a { @apply text-primary underline underline-offset-4; }
+      .warn {
+        @apply rounded-2xl border border-warning/32 bg-warning/6 p-5 text-sm leading-6 text-foreground sm:p-6 dark:bg-warning/10;
+      }
+      .warn h2 { @apply mt-0 text-lg text-warning-foreground; }
+      .muted { @apply mt-8 border-t border-border pt-5 text-sm text-muted-foreground; }
+      details { @apply border-b border-border pb-3; }
       summary { @apply cursor-pointer py-3 font-medium; }
     }
   }
@@ -77,153 +148,300 @@
   .admin {
     @apply text-sm wrap-anywhere;
     .stats { @apply mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6; }
-    :is(.stat,.card,.modal) { @apply min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-700 dark:bg-zinc-900; }
+    :is(.stat,.card,.modal) {
+      @apply relative min-w-0 rounded-2xl border border-border bg-card not-dark:bg-clip-padding p-4 text-card-foreground shadow-xs/5 sm:p-5;
+    }
     .card { @apply mb-5; }
-    .stat b { @apply block text-2xl font-semibold tabular-nums; }
-    :is(.sub,.muted,.stat span,.field span) { @apply text-zinc-600 dark:text-zinc-300; }
-    .sub { @apply mt-2 mb-4; }
+    .stat b { @apply block text-2xl font-semibold tracking-tight tabular-nums text-foreground; }
+    :is(.sub,.muted,.stat span,.field span) { @apply text-muted-foreground; }
+    .sub { @apply mt-2 mb-4 leading-relaxed; }
     .small { @apply text-xs; }
     .mono { @apply font-mono text-xs; }
-    :is(.code,.pair-code) { @apply text-xl font-semibold tracking-wider text-teal-800 dark:text-teal-300; }
-    .pill { @apply inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold dark:bg-zinc-800; }
-    .ok { @apply text-teal-800 dark:text-teal-300; }
-    .warn { @apply text-amber-800 dark:text-amber-300; }
-    :is(.bad,.danger) { @apply text-red-700 dark:text-red-300; }
+    :is(.code,.pair-code) { @apply font-mono text-xl font-semibold tracking-wider text-primary; }
+    .pill {
+      @apply inline-flex h-5.5 items-center rounded-sm border border-transparent bg-secondary px-2 text-xs font-medium text-secondary-foreground;
+    }
+    .pill.ok { @apply bg-success/10 text-success-foreground dark:bg-success/16; }
+    .pill.warn { @apply bg-warning/12 text-warning-foreground dark:bg-warning/18; }
+    .pill.bad { @apply bg-destructive/10 text-destructive-foreground dark:bg-destructive/16; }
+    .pill.info { @apply bg-info/10 text-info-foreground dark:bg-info/16; }
+    .ok { @apply text-success-foreground; }
+    .warn { @apply text-warning-foreground; }
+    :is(.bad,.danger) { @apply text-destructive-foreground; }
     .grid2 { @apply grid gap-x-5 lg:grid-cols-2; }
     :is(.row,.checkrow,.checkrow label) { @apply flex flex-wrap items-center gap-2; }
     .row > * { @apply min-w-0 max-w-full max-sm:grow; }
     .grow { @apply grow basis-44; }
-    .scroll { @apply overflow-x-auto; }
-    pre { @apply mt-3 max-h-80 overflow-auto rounded-lg bg-zinc-100 p-3 text-xs dark:bg-zinc-800; }
-    #app h2, .modal h2 { @apply text-lg font-semibold; }
-    .modal { @apply max-h-11/12 w-full max-w-lg overflow-auto shadow-xl; }
-    .field { @apply mb-3 grid gap-1; }
-    .confirm-box { @apply rounded-xl border border-amber-500 p-4; }
+    .scroll { @apply max-w-full overflow-x-auto rounded-xl border border-border bg-card; }
+    pre { @apply mt-3 max-h-80 overflow-auto rounded-xl border border-border bg-muted/60 p-3 font-mono text-xs; }
+    #app h2, .modal h2 { @apply text-lg font-semibold tracking-tight text-foreground; }
+    .modal { @apply max-h-11/12 w-full max-w-lg overflow-auto bg-popover text-popover-foreground shadow-xl; }
+    .field { @apply mb-3 grid gap-1.5; }
+    .confirm-box { @apply rounded-xl border border-warning/35 bg-warning/6 p-4 text-foreground dark:bg-warning/10; }
     .wizard-steps { @apply list-decimal space-y-3 pl-5; }
-    a { @apply underline; }
+    a { @apply underline underline-offset-4; }
     @media (width < 48rem) {
       :is(table,tbody,tr) { @apply block w-full; }
       thead { @apply sr-only; }
-      tr { @apply mb-4 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700; }
-      td { @apply flex justify-between gap-2 px-0 py-2 text-right before:shrink-0 before:text-left before:text-xs before:font-medium before:content-[attr(data-label)]; }
+      tr { @apply mb-4 rounded-xl border border-border bg-card px-3; }
+      td { @apply flex justify-between gap-2 px-0 py-2 text-right before:shrink-0 before:text-left before:text-xs before:font-medium before:text-muted-foreground before:content-[attr(data-label)]; }
       :is(td.actions,td:first-child) { @apply block text-left before:mb-2 before:block; }
     }
   }
   #modalBackdrop:not([hidden]) { @apply grid; }
 }
 
+/* ==========================================================================
+   WORKSPACE SHELL, DESKS & DYNAMIC JS ELEMENTS (coss UI design system)
+   ========================================================================== */
 @layer components {
-  html { @apply antialiased; }
-  body { @apply font-sans; }
   :is(button,summary,select) { @apply cursor-pointer; }
   :disabled { @apply cursor-not-allowed; }
   :is(button,a,input,textarea,select,summary,[tabindex]):focus-visible {
-    @apply outline-2 outline-offset-2 outline-teal-600 dark:outline-teal-300;
+    @apply outline-2 outline-offset-2 outline-ring;
   }
   :is(button,a,summary,.view-panel,.tb-modal,.tb-account-panel,.voucher-card) {
-    @apply transition duration-300 ease-damped motion-reduce:transition-none;
+    @apply transition duration-200 ease-damped motion-reduce:transition-none;
   }
-  :is(.btn-primary-commit,.btn-secondary,.btn-back,.tb-tab,.ai-strip-tile,.tb-nav-item,.suite-card,.history-stat-card) {
-    @apply max-w-full transform-none whitespace-normal shadow-none;
+  :is(.btn-primary-commit,.btn-secondary,.btn-back,.btn-primary,.tb-tab,.ai-strip-tile,.tb-nav-item,.suite-card,.history-stat-card) {
+    @apply max-w-full transform-none whitespace-normal;
   }
-  :is(.btn-primary-commit,.btn-secondary,.btn-back) { @apply no-underline; }
+  :is(.btn-primary-commit,.btn-secondary,.btn-back,.btn-primary) { @apply no-underline; }
   :is(.btn-secondary,.btn-back) { @apply bg-none; }
-  .app-container { @apply text-zinc-900 dark:text-zinc-100; }
-  .top-nav { @apply border-b border-zinc-200 bg-white bg-none shadow-none dark:border-zinc-800 dark:bg-zinc-900; }
-  .tb-sidebar { @apply shadow-none; }
+
+  .app-container { @apply bg-background text-foreground; }
+  .top-nav {
+    @apply border-b border-border bg-card/95 bg-none shadow-none backdrop-blur-xs supports-[backdrop-filter]:bg-card/85;
+  }
+  .top-nav.is-scrolled { @apply shadow-xs/5; }
+
+  .tb-sidebar {
+    @apply border-r border-teal-900/60 bg-teal-950 bg-none shadow-none;
+  }
   .tb-nav-item {
-    @apply rounded-lg border-transparent bg-transparent bg-none text-sm font-medium text-teal-50/90 before:hidden hover:bg-white/10 hover:text-white focus-visible:outline-teal-200;
-    &.active { @apply border-transparent bg-teal-700 text-white; }
+    @apply rounded-lg border border-transparent bg-transparent bg-none text-sm font-medium text-teal-50/85 before:hidden hover:bg-white/10 hover:text-white focus-visible:outline-teal-200;
+    &.active { @apply border-white/12 bg-teal-700 text-white shadow-xs; }
     .tb-nav-ic { @apply border-0 bg-transparent text-inherit; }
   }
-  .tb-nav-summary { @apply text-xs font-semibold text-teal-100/75; }
-  .tb-sidebar-note { @apply text-xs leading-5 text-teal-50/80; }
+  .tb-nav-summary { @apply text-xs font-semibold tracking-wider text-teal-100/70 uppercase; }
+  .tb-sidebar-note { @apply text-xs leading-5 text-teal-50/75; }
+  .ai-nav-badge { @apply rounded-sm bg-teal-300 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-teal-950; }
+
   .tb-shell .main-content { @apply px-3 pt-5 sm:px-5 lg:px-8 lg:pt-8; }
   .view-panel { @apply min-w-0; }
+
   :is(.tb-page-head,.fullpage-header,.fullpage-header-left,.fullpage-header-right,.tb-head-actions,.tb-page-actions) {
     @apply flex flex-wrap items-center gap-3;
   }
   :is(.tb-page-head,.fullpage-header) { @apply mb-5 justify-between gap-4; }
   .fullpage-header-left { @apply min-w-0 flex-1 basis-80; }
-  :is(.tb-card,.fullpage-card,.suite-card,.history-stat-card,.tb-modal,.tb-account-panel,.voucher-card,.parsing-dialog,.tb-drawer,.review-header-bar,.tb-pack-row,.user-dropdown,.tb-empty,.tb-gst-toolbar,.ai-strip-tile) {
-    @apply min-w-0 rounded-2xl border border-zinc-200 bg-white bg-none text-zinc-900 shadow-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100;
+
+  /* Coss UI Cards & Elevated Surfaces */
+  :is(.tb-card,.fullpage-card,.suite-card,.history-stat-card,.tb-modal,.tb-account-panel,.voucher-card,.parsing-dialog,.tb-drawer,.review-header-bar,.tb-pack-row,.user-dropdown,.tb-empty,.tb-gst-toolbar,.ai-strip-tile,.tb-quick-tile,.file-account-bar,.results-modal-card) {
+    @apply min-w-0 rounded-2xl border border-border bg-card bg-none not-dark:bg-clip-padding text-card-foreground shadow-xs/5;
   }
   :is(.tb-card,.fullpage-card,.suite-card,.tb-account-panel,.tb-modal,.tb-empty) { @apply p-4 sm:p-5 lg:p-6; }
   :is(.tb-card,.fullpage-card,.suite-card,.tb-account-panel,.tb-modal) :is(h2,h3) {
-    @apply text-lg leading-snug font-semibold tracking-tight text-zinc-900 dark:text-zinc-100;
+    @apply text-lg leading-snug font-semibold tracking-tight text-foreground;
   }
   .tb-card-head { @apply flex-wrap; }
   .tb-details { @apply mt-0; }
-  .tb-details summary { @apply list-item min-h-11 py-3 text-sm font-medium text-teal-800 dark:text-teal-300; }
-  .tb-banner-slim { @apply rounded-xl border border-zinc-200 bg-zinc-100 px-4 py-3 text-sm leading-5 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300; }
+  .tb-details summary { @apply list-item min-h-11 py-3 text-sm font-medium text-primary; }
+
+  /* Coss UI Alerts / Banners */
+  .tb-banner-slim,.tb-banner-info {
+    @apply rounded-xl border border-info/28 bg-info/5 px-4 py-3 pr-12 text-sm leading-5 text-foreground dark:bg-info/10;
+  }
+  .tb-zero-banner {
+    @apply mb-5 rounded-xl border border-warning/35 bg-warning/8 px-4 py-3 text-sm leading-relaxed text-foreground dark:bg-warning/12;
+  }
+  .tb-zero-actions { @apply ml-0; }
+  .resume-draft-banner {
+    @apply mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/30 bg-info/6 px-4 py-3 text-sm text-foreground dark:bg-info/10;
+  }
+  .btn-resume-draft {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border border-primary bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90;
+  }
+  .btn-discard-draft {
+    @apply inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border border-input bg-popover px-3.5 py-1.5 text-sm font-medium text-foreground shadow-xs/5 hover:bg-accent;
+  }
+
   .tb-gst-toolbar { @apply flex-wrap p-4; }
   .tb-toolbar { @apply min-w-0 gap-3; }
-  .tb-toolbar .tb-count { @apply self-center; }
+  .tb-toolbar .tb-count { @apply self-center text-xs font-medium text-muted-foreground; }
   .tb-toolbar .tb-field { @apply min-w-0 max-w-full max-sm:w-full; }
   :is(.tb-field > span,.history-stat-label,.metric-label,.meta-label) {
-    @apply text-xs font-medium tracking-normal text-zinc-600 normal-case dark:text-zinc-300;
+    @apply text-xs font-medium tracking-normal text-muted-foreground normal-case;
   }
+
+  /* Coss UI Tabs */
   .tb-tabs,.fullpage-tabs {
-    @apply mb-5 flex max-w-full gap-1 overflow-x-auto rounded-none border-0 border-b border-zinc-200 bg-transparent bg-none p-0 shadow-none dark:border-zinc-700;
+    @apply mb-5 flex max-w-full flex-nowrap gap-1 overflow-x-auto rounded-none border-0 border-b border-border bg-transparent bg-none p-0 shadow-none;
   }
   :is(.tb-tab,.filter-tab) {
-    @apply shrink-0 rounded-none border-0 border-b-2 border-transparent bg-transparent bg-none px-3 py-2 text-sm font-medium whitespace-nowrap text-zinc-600 shadow-none hover:text-teal-700 dark:text-zinc-300 dark:hover:text-teal-200;
-    &.active { @apply border-teal-700 text-teal-800 dark:border-teal-300 dark:text-teal-300; }
+    @apply shrink-0 rounded-none border-0 border-b-2 border-transparent bg-transparent bg-none px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground shadow-none hover:text-foreground;
+    &.active { @apply border-primary text-primary; }
   }
-  :is(.tb-kpi-row > div,.metric-card,.tb-pack-row) {
-    @apply rounded-xl border border-zinc-200 bg-zinc-50 bg-none px-4 py-3 shadow-none dark:border-zinc-700 dark:bg-zinc-800;
+
+  /* KPIs & Metric Tiles */
+  :is(.tb-kpi-row > div,.metric-card,.tb-pack-row,.res-stat-box,.gstr3b-item) {
+    @apply rounded-xl border border-border bg-muted/50 bg-none px-4 py-3 text-foreground shadow-none;
   }
+  .gstr3b-item.highlight { @apply border-success/30 bg-success/8 dark:bg-success/12; }
+  .gstr3b-item.danger { @apply border-destructive/30 bg-destructive/6 dark:bg-destructive/12; }
   .tb-kpi-row > div { @apply min-w-0 grow basis-40 wrap-anywhere; }
   :is(.tb-kpi-row strong,.history-stat-val,.ai-strip-tile strong) { @apply text-xl font-semibold tracking-tight tabular-nums; }
   :is(.ai-inbox-strip,.history-summary-strip) { @apply grid grid-cols-2 gap-3; }
   .ai-inbox-strip { @apply lg:grid-cols-4; }
   .history-summary-strip { @apply sm:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none; }
-  .ai-strip-tile { @apply rounded-xl p-3 text-left hover:border-teal-600 sm:p-4; }
-  .ai-strip-tile:last-child { @apply border-teal-800 bg-teal-800 text-white hover:bg-teal-900; }
-  .ai-strip-tile:last-child :is(strong,span) { @apply text-white; }
-  .ai-strip-tile span { @apply text-sm text-zinc-600 dark:text-zinc-300; }
-  .desk-fields,.rule-form-card .rule-form-row { @apply grid grid-cols-1 items-end gap-3 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4; }
+  .ai-strip-tile { @apply rounded-xl p-3 text-left transition-colors hover:border-primary/50 hover:bg-accent/40 sm:p-4; }
+  .ai-strip-tile:last-child {
+    @apply border-primary bg-primary text-primary-foreground shadow-xs hover:bg-primary/90;
+  }
+  .ai-strip-tile:last-child :is(strong,span) { @apply text-primary-foreground; }
+  .ai-strip-tile span { @apply text-sm text-muted-foreground; }
+
+  /* Quick Action Tiles */
+  .tb-quick-tile {
+    @apply rounded-xl p-4 text-left transition-colors hover:border-primary/40 hover:bg-accent/40;
+  }
+  .tb-quick-ic {
+    @apply rounded-lg border border-border bg-muted/60 text-primary;
+  }
+
+  /* Forms & Controls */
+  .desk-fields,.rule-form-card .rule-form-row {
+    @apply grid grid-cols-1 items-end gap-3 text-sm font-medium sm:grid-cols-2 xl:grid-cols-4;
+  }
   .desk-fields > *, .rule-form-card .rule-form-row > * { @apply min-w-0; }
   .desk-fields :is(input,select) { @apply mt-1 w-full; }
   .rule-form-card .rule-form-row :is(input,select) { @apply w-full max-w-none; }
-  .rule-form-row { @apply gap-3; }
+  .rule-form-row { @apply gap-3 items-end; }
   .rule-form-row > :is(input,select) { @apply min-w-0 max-w-full basis-48; }
+  .rule-form-row label > * { @apply w-full; }
   .rule-form-card button { @apply justify-self-start; }
   #p2ContactSearch { @apply w-full sm:min-w-64; }
-  .ai-file-pick { @apply min-h-11 rounded-lg border border-dashed border-teal-700 text-teal-800 dark:border-teal-300 dark:text-teal-300; }
-  #viewUpload [aria-pressed=true] { @apply bg-white text-teal-800 shadow-xs dark:bg-teal-900 dark:text-teal-100; }
-  #dropZone.dragover { @apply border-teal-700 bg-teal-100 dark:bg-teal-900; }
-  .ai-chip { @apply rounded-xl bg-transparent text-left text-sm font-medium hover:bg-teal-50 dark:hover:bg-teal-900; }
+  .ai-file-pick {
+    @apply min-h-11 rounded-lg border border-dashed border-input bg-background px-3 text-sm font-medium text-primary hover:border-primary/60 hover:bg-accent/40;
+  }
+  #viewUpload [aria-pressed=true] {
+    @apply bg-card text-primary shadow-xs/5;
+  }
+  #dropZone.dragover { @apply border-primary bg-primary/8; }
+  .ai-chip { @apply rounded-xl border border-border bg-transparent text-left text-sm font-medium hover:bg-accent; }
   .ai-engine-steps { @apply grid-cols-1; }
   #aiEngineCard summary { @apply text-sm; }
-  :is(.app-container,.admin) :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file],[data-slot=input]),select,textarea) {
-    @apply min-h-11 min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-sans text-base font-normal tracking-normal text-zinc-900 shadow-none transition-colors duration-300 ease-damped placeholder:text-zinc-500 hover:border-zinc-400 focus:border-teal-700 sm:text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400;
-  }
-  :is(.results-table-wrap,.tb-table-wrap,.tb-ledger-wrap) { @apply rounded-xl border border-zinc-200 shadow-none dark:border-zinc-700; }
-  :is(.tb-table,.results-table,.tb-ledger,.admin table) {
-    @apply w-full text-sm tabular-nums;
-    th { @apply border-b border-zinc-200 bg-zinc-100 bg-none px-3 py-3 text-left text-xs leading-5 font-semibold tracking-normal text-zinc-600 normal-case dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300; }
-    td { @apply border-b border-zinc-200 px-3 py-3 text-zinc-800 dark:border-zinc-800 dark:text-zinc-200; }
-    tr:last-child td { @apply border-b-0; }
-    tr:hover td { @apply bg-teal-50/70 dark:bg-teal-950/50; }
-  }
-  .tb-modal,.tb-account-panel,.parsing-dialog { @apply shadow-xl; }
-  .tb-wizard-steps { @apply space-y-3 text-sm leading-6; }
-  .tb-account-head { @apply mb-4 border-b border-zinc-200 pb-3 dark:border-zinc-700; }
-  .tb-cmd-item { @apply flex min-h-11 cursor-pointer items-center justify-between rounded-lg px-3 text-sm font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800; }
-  .tb-cmd-item[aria-selected=true] { @apply bg-teal-50 text-teal-900 dark:bg-teal-950 dark:text-teal-200; }
-  .tb-cmd-kbd { @apply font-mono text-xs; }
-  @media (prefers-reduced-motion: reduce) {
-    *,*::before,*::after { @apply animate-none! scroll-auto! transition-none!; }
-  }
-}
 
-@layer components {
+  /* Coss UI native form controls (for JS-rendered and legacy inputs) */
+  :is(.app-container,.admin) :is(
+    input:not([type=hidden],[type=checkbox],[type=radio],[type=file],[data-slot=input],[data-slot=checkbox]),
+    select:not([data-slot=select],#companySelect),
+    textarea:not([data-slot=textarea])
+  ) {
+    @apply min-h-11 min-w-0 max-w-full rounded-lg border border-input bg-background not-dark:bg-clip-padding px-3 py-2 font-sans text-base font-normal tracking-normal text-foreground shadow-xs/5 outline-none transition-shadow placeholder:text-muted-foreground/72 hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 sm:text-sm dark:bg-input/32;
+  }
+  /* Neutralize legacy @layer desks borders/chevrons/shadows/focus rings inside coss primitives */
+  :is(.app-container,.admin,#viewAuth,#copilotBackdrop,#quickJump) :is([data-slot=input],[data-slot=select],[data-slot=textarea]) {
+    border: 0 !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    min-height: 0;
+  }
+  :is(.app-container,.admin,#viewAuth,#copilotBackdrop,#quickJump) :is([data-slot=input],[data-slot=select],[data-slot=textarea]):focus {
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  #companySelect {
+    @apply min-h-8 max-w-44 pr-7 text-xs font-medium text-foreground;
+  }
+  .company-select-wrap:has(#companySelect.hidden) {
+    display: none;
+  }
+  :is(.app-container,.admin) input[type=checkbox]:not([data-slot=checkbox]):not(.toggle-control input) {
+    @apply accent-primary;
+  }
+
+  /* Coss UI Topbar Controls */
+  .tally-status-card {
+    @apply rounded-lg border border-input bg-popover not-dark:bg-clip-padding text-foreground shadow-xs/5 hover:bg-accent/50;
+  }
+  .ai-engine-pill {
+    @apply rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground shadow-none hover:bg-accent;
+  }
+  .ai-cmdk-btn {
+    @apply rounded-lg border border-input bg-popover px-3 text-sm font-medium text-foreground shadow-xs/5 hover:bg-accent/60;
+  }
+  .ai-cmdk-btn kbd {
+    @apply rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground;
+  }
+  .btn-theme-toggle {
+    @apply rounded-lg border border-input bg-popover px-2.5 text-sm font-medium text-foreground shadow-xs/5 hover:bg-accent/60;
+  }
+  .user-profile-pill {
+    @apply rounded-lg border border-border bg-popover text-foreground shadow-xs/5 hover:bg-accent/50;
+  }
+  .user-dropdown {
+    @apply border border-border bg-popover text-popover-foreground shadow-lg/5;
+  }
+  .user-dropdown-divider { @apply bg-border; }
+  .user-dropdown-item {
+    @apply rounded-lg text-foreground hover:bg-accent;
+  }
+  .user-dropdown-item.danger { @apply text-destructive-foreground hover:bg-destructive/8; }
+  .tb-demo-badge {
+    @apply rounded-sm border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning-foreground;
+  }
+
+  /* Coss UI Tables */
+  :is(.results-table-wrap,.tb-table-wrap,.tb-ledger-wrap) {
+    @apply max-w-full overflow-x-auto rounded-xl border border-border bg-card shadow-none;
+  }
+  :is(.tb-table,.results-table,.tb-ledger,.admin table) {
+    @apply w-full border-collapse text-sm tabular-nums;
+    th {
+      @apply border-b border-border bg-muted/60 bg-none px-3 py-2.5 text-left text-xs leading-5 font-semibold tracking-normal text-muted-foreground normal-case;
+    }
+    td { @apply border-b border-border px-3 py-2.5 text-foreground; }
+    tr:last-child td { @apply border-b-0; }
+    tr:hover td { @apply bg-muted/40; }
+  }
+
+  /* Modals, Drawers & Overlays */
+  .tb-modal,.tb-account-panel,.parsing-dialog,.results-modal-card {
+    @apply border border-border bg-popover text-popover-foreground shadow-xl;
+  }
+  .tb-modal-scrim,.tb-account-backdrop,.results-modal-overlay,.parsing-overlay,.tb-drawer-scrim,.tb-nav-scrim {
+    @apply bg-black/32 backdrop-blur-xs;
+  }
+  .tb-wizard-steps { @apply space-y-3 text-sm leading-6; }
+  .tb-account-head { @apply mb-4 border-b border-border pb-3; }
+  .tb-cmd-item {
+    @apply flex min-h-11 cursor-pointer items-center justify-between rounded-lg px-3 text-sm font-medium text-foreground hover:bg-accent;
+  }
+  .tb-cmd-item[aria-selected=true] { @apply bg-primary/10 text-primary; }
+  .tb-cmd-kbd {
+    @apply rounded-sm border border-border bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground;
+  }
+
+  /* Toast */
+  .toast-container .toast {
+    @apply rounded-xl border border-border bg-popover text-popover-foreground shadow-lg/5;
+  }
+
+  /* Review & Desks Details */
   .ex-hero { @apply border-teal-950 bg-teal-950 text-white after:hidden; }
   .ex-hero .tb-ring::before { @apply bg-teal-950; }
   .ex-hero-ring { @apply border-teal-200/20 bg-white/5; }
+  .ex-hero-pills .tb-pill { @apply bg-white/10 text-white; }
   .tb-progress { @apply min-w-0; }
-  .filter-tabs { @apply max-sm:flex-wrap; }
+  .filter-tabs { @apply max-w-full overflow-x-auto rounded-lg bg-muted p-0.5 max-sm:flex-wrap; }
+  .filter-tabs .filter-tab {
+    @apply rounded-md border-0 px-3 py-1.5 text-muted-foreground;
+    &.active { @apply bg-card text-foreground shadow-xs/5; }
+  }
   .tb-kpi-grid { @apply max-sm:grid-cols-1; }
   .recon-upload-grid,.mis-grid { @apply grid-cols-1 lg:grid-cols-2; }
   .mis-ageing-box { @apply overflow-x-auto; }
@@ -231,12 +449,10 @@
   .ageing-row > :first-child { @apply col-span-full; }
   .mis-chart-box:has(> p:only-child) { @apply min-h-24 justify-center; }
   .suite-file-input {
-    @apply min-h-11 max-w-full truncate text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-zinc-300 file:bg-transparent file:px-4 file:font-medium file:text-inherit file:hover:bg-zinc-100 dark:file:border-zinc-600 dark:file:hover:bg-zinc-800;
+    @apply min-h-11 max-w-full truncate text-sm file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-lg file:border file:border-input file:bg-popover file:px-3.5 file:text-sm file:font-medium file:text-foreground file:shadow-xs/5 file:hover:bg-accent;
   }
-  .file-picked-name { @apply text-xs text-zinc-600 dark:text-zinc-300; }
+  .file-picked-name { @apply text-xs text-muted-foreground; }
   .gstin-val-controls { @apply min-w-0 max-w-full; }
-  .rule-form-row { @apply items-end; }
-  .rule-form-row label > * { @apply w-full; }
   .ai-strip-tile strong { @apply max-sm:text-base; }
   #viewReview { @apply pb-44; }
   .review-header-bar { @apply grid grid-cols-1 gap-3 p-3 sm:p-5; }
@@ -247,58 +463,133 @@
   .metric-card { @apply min-w-0 gap-1 px-2 py-2 wrap-anywhere sm:px-3; }
   .metric-val { @apply font-sans text-sm font-semibold tabular-nums; }
   .ledger-metrics-wrap { @apply flex-wrap; }
-  :is(.metric-pill,.balance-indicator-badge) { @apply max-w-full text-xs leading-4 whitespace-normal; }
-  .engine-badge-hud,#resModeBadge.optional { @apply border-teal-300 text-teal-800 dark:text-teal-300; }
-  .engine-badge-hud.cloud,#resModeBadge { @apply border-sky-300 text-sky-800 dark:text-sky-300; }
-  .filter-tabs { @apply max-w-full overflow-x-auto rounded-lg bg-zinc-100 dark:bg-zinc-800; }
-  .filter-strip .search-box input { @apply pl-9; }
-  .commit-footer-bar { @apply border-t border-zinc-200 bg-white px-4 py-3 shadow-none md:px-6 dark:border-zinc-700 dark:bg-zinc-900; }
-  .vcard-header { @apply bg-zinc-50 bg-none dark:bg-zinc-800; }
-  .voucher-status-tab.active { @apply bg-teal-800 bg-none text-white dark:bg-teal-300 dark:text-teal-950; }
-  .vcard-ledger-badge { @apply text-amber-800 dark:text-amber-300; }
-  .tb-nav-details .tb-nav-summary { @apply flex; }
-  .public-page nav a[aria-current="page"] { @apply border-teal-700 text-teal-800 dark:border-teal-300 dark:text-teal-300; }
-  .public-page .admin [hidden] { @apply hidden; }
-}
-
-@layer components {
-  #homeRings progress {
-    @apply appearance-none bg-zinc-200 dark:bg-zinc-700;
-    &::-webkit-progress-bar { @apply bg-transparent; }
-    &::-webkit-progress-value { @apply rounded-full bg-teal-700 dark:bg-teal-300; }
-    &::-moz-progress-bar { @apply rounded-full bg-teal-700 dark:bg-teal-300; }
+  :is(.metric-pill,.balance-indicator-badge) {
+    @apply max-w-full rounded-sm text-xs leading-4 font-medium whitespace-normal;
   }
-  .ex-hero-pills .tb-pill { @apply bg-white/10 text-white; }
-  .tb-tabs { @apply flex-nowrap; }
-  .top-nav.is-scrolled { @apply shadow-xs; }
-  .tb-account-panel label,.tb-account-panel input { @apply max-w-full; }
-  .user-dropdown { @apply shadow-lg; }
-}
+  .engine-badge-hud,#resModeBadge.optional {
+    @apply rounded-sm border border-success/30 bg-success/8 text-success-foreground dark:bg-success/16;
+  }
+  .engine-badge-hud.cloud,#resModeBadge {
+    @apply rounded-sm border border-info/30 bg-info/8 text-info-foreground dark:bg-info/16;
+  }
+  .filter-strip .search-box input:not([data-slot=input]) { @apply pl-9; }
+  .commit-footer-bar {
+    @apply border-t border-border bg-card/95 px-4 py-3 shadow-none backdrop-blur-xs md:px-6;
+  }
+  .vcard-header { @apply border-b border-border bg-muted/50 bg-none; }
+  .voucher-status-tabs { @apply rounded-lg bg-muted p-0.5; }
+  .voucher-status-tab {
+    @apply rounded-md text-muted-foreground;
+    &.active { @apply bg-primary bg-none text-primary-foreground shadow-xs; }
+  }
+  .vcard-ledger-badge {
+    @apply rounded-sm border border-warning/30 bg-warning/10 text-warning-foreground dark:bg-warning/16;
+  }
+  .balance-indicator-badge.balanced { @apply bg-success/10 text-success-foreground dark:bg-success/16; }
+  .balance-indicator-badge.unbalanced { @apply bg-destructive/10 text-destructive-foreground dark:bg-destructive/16; }
+  .tb-nav-details .tb-nav-summary { @apply flex; }
+  .public-page nav a[aria-current="page"] { @apply border-primary font-semibold text-primary; }
+  .public-page .admin [hidden] { @apply hidden; }
 
-@layer components {
-  :root { @apply scheme-light dark:scheme-dark; }
-  [data-slot=input-control] { @apply min-w-0; }
-  [data-slot=input] { @apply min-h-12 bg-transparent font-sans text-base text-foreground outline-none placeholder:text-muted-foreground; }
+  [data-slot=switch-input] {
+    display: block !important;
+  }
+  [data-slot=switch-input] + [data-slot=switch] {
+    @apply relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-input bg-muted p-0.5;
+  }
+  [data-slot=switch-input] + [data-slot=switch]::after {
+    content: none !important;
+    display: none !important;
+  }
+  [data-slot=switch-input] + [data-slot=switch]::before {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: var(--color-white);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
+    transition: transform 150ms var(--ease-damped);
+  }
+  [data-slot=switch-input]:checked + [data-slot=switch] {
+    @apply border-primary bg-primary bg-none shadow-none;
+  }
+  [data-slot=switch-input]:checked + [data-slot=switch]::before {
+    background: var(--primary-foreground);
+    transform: translateX(18px);
+  }
+  @media (min-width: 901px) {
+    #btnMobileNav[data-slot=button] {
+      display: none !important;
+    }
+  }
+  .filter-strip .search-box [data-slot=input-control] {
+    @apply w-full;
+  }
+  .filter-strip .search-box [data-slot=input] {
+    @apply pl-9;
+  }
+  .res-stat-box [data-slot=badge].res-num {
+    @apply h-auto min-h-6 px-2.5 py-1 text-xs font-semibold;
+  }
+  [data-slot=card].tally-status-card::before,
+  [data-slot=card].metric-card::before,
+  [data-slot=card].res-stat-box::before,
+  [data-slot=card].history-stat-card::before,
+  [data-slot=card].gstr3b-item::before {
+    content: none;
+  }
+  #homeRings progress {
+    @apply appearance-none bg-muted;
+    &::-webkit-progress-bar { @apply bg-transparent; }
+    &::-webkit-progress-value { @apply rounded-full bg-primary; }
+    &::-moz-progress-bar { @apply rounded-full bg-primary; }
+  }
+
+  /* Data-slot helpers & Connectors Hub */
+  [data-slot=input-control],
+  [data-slot=select-control],
+  [data-slot=textarea-control] { @apply min-w-0; }
+  [data-slot=input] {
+    @apply bg-transparent font-sans text-base text-foreground outline-none placeholder:text-muted-foreground/72 sm:text-sm;
+  }
   [data-slot=button] { @apply inline-flex; }
+  [data-slot=checkbox]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12.2 4.8L6.8 10.6L3.8 7.8' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+  }
+  :root:not([data-theme="light"]) [data-slot=checkbox]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12.2 4.8L6.8 10.6L3.8 7.8' stroke='%23042f2e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
   .tb-client-switch { @apply flex min-w-0 flex-col items-stretch gap-0.5 max-md:flex-1 max-md:basis-2/5; }
   .tb-client-switch > .tb-switch-label { @apply block text-xs font-medium text-muted-foreground; }
   .tb-client-switch select { @apply w-full min-w-0 truncate max-md:max-w-none; }
+  .tb-client-switch [data-slot=select-control] { @apply flex w-full; }
   .user-workspace { @apply block max-w-40 truncate text-xs; }
   .tb-sha, #connectorBundleInfo { @apply wrap-anywhere font-mono text-xs; }
   .tb-account-panel { @apply wrap-anywhere; }
   .tb-conn-grid { @apply my-3 grid grid-cols-1 gap-3 sm:grid-cols-2; }
-  .tb-conn-card { @apply flex min-w-0 flex-col gap-2 rounded-xl border border-input bg-background p-4 text-left text-foreground hover:border-teal-600 hover:bg-accent; }
+  .tb-conn-card {
+    @apply flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-4 text-left text-card-foreground shadow-xs/5 transition-colors hover:border-primary/45 hover:bg-accent/40;
+  }
   .tb-conn-card-top,.tb-conn-detail-head,.tb-conn-actions { @apply flex flex-wrap items-center gap-2; }
   .tb-conn-card-top { @apply justify-between; }
-  .tb-conn-chip { @apply rounded-full border border-input px-2 py-1 text-xs; }
-  .tb-conn-chip.ok,.tb-conn-open { @apply text-teal-800 dark:text-teal-300; }
-  .tb-conn-chip.warn { @apply text-amber-800 dark:text-amber-300; }
+  .tb-conn-chip { @apply rounded-sm border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground; }
+  .tb-conn-chip.ok,.tb-conn-open { @apply text-success-foreground; }
+  .tb-conn-chip.warn { @apply text-warning-foreground; }
   .tb-conn-open { @apply mt-auto pt-2 text-sm font-semibold; }
   .tb-conn-back { @apply mb-3; }
   .tb-conn-actions { @apply mt-3; }
   .tb-conn-steps { @apply my-4 list-decimal space-y-2 pl-5 text-sm leading-6; }
   .tb-conn-kind,.tb-conn-blurb,.tb-field-help { @apply text-sm leading-5 text-muted-foreground; }
   .tb-field-help { @apply block font-normal; }
-  .tb-conn-note { @apply my-3 rounded-xl border border-input p-3 text-sm leading-6; }
+  .tb-conn-note { @apply my-3 rounded-xl border border-border bg-muted/40 p-3 text-sm leading-6; }
   .tb-field-group { @apply mt-4 mb-2 font-semibold; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,*::before,*::after { @apply animate-none! scroll-auto! transition-none!; }
+  }
 }

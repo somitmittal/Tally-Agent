@@ -6,6 +6,8 @@ Main Ingestion Pipeline: Document -> AI Extraction -> Master Matching -> Review 
 import os
 import sys
 
+from posting_checks import balanced, valid_date
+
 # Auto-reexec inside the workspace virtualenv if not already running in one
 def _ensure_virtualenv():
     is_in_venv = (
@@ -104,20 +106,7 @@ def log(msg: str, style: str = ""):
 
 
 def validate_voucher_balance(voucher: dict) -> bool:
-    """Verifies debits and credits balance strictly to 0 using exact Decimal arithmetic."""
-    from decimal import Decimal, InvalidOperation
-
-    entries = voucher.get("entries") or []
-    if not entries:
-        return False
-    total = Decimal("0")
-    for e in entries:
-        try:
-            amt = Decimal(str(e.get("amount", 0)))
-        except (InvalidOperation, ValueError, TypeError):
-            return False
-        total += amt
-    return total == Decimal("0")
+    return balanced(voucher.get("entries") or [])
 
 
 def normalize_date(date_str: str) -> str:
@@ -580,6 +569,20 @@ def run_pipeline(
                 log("Commit cancelled by user.", "yellow")
                 return False
 
+    # Resolve the target before creating even a single master.
+    companies = tally.list_open_companies()
+    if not company_name and len(companies) == 1:
+        company_name = companies[0]["name"]
+    company_info = next((c for c in companies if c["name"] == company_name), None)
+    if not company_info:
+        log("Select an open company with --company before posting.", "red")
+        return False
+    tally.company = company_name
+    if any(not validate_voucher_balance(v) or not valid_date(normalize_date(v.get("date")))
+           for v in processed_vouchers):
+        log("Fix invalid voucher dates or amounts before posting.", "red")
+        return False
+
     # 6. Pre-flight check: Auto-provision missing ledgers
     log("\n[4/5] Verifying and provisioning missing masters in Tally...", "cyan")
     active_masters = set(tally_ledgers)
@@ -612,23 +615,6 @@ def run_pipeline(
         }
         res = tally.post_voucher(payload, is_optional=push_as_optional)
 
-        # Auto-fallback: If date was rejected by Tally (Educational Mode or Out of Range)
-        if res["status"] != "SUCCESS":
-            err_msg = res.get("message", "").lower()
-            if any(k in err_msg for k in ["date", "educational", "bounds", "out of range", "range"]):
-                fallback_year = company_year
-                edu_date = adjust_edu_mode_date(v_date, target_year=fallback_year)
-                if edu_date != v_date:
-                    log(
-                        f"[*] Date {v_date} rejected by Tally ({res['message']}). Retrying with adjusted date ({edu_date})...",
-                        "yellow",
-                    )
-                    payload["date"] = edu_date
-                    retry_res = tally.post_voucher(payload, is_optional=push_as_optional)
-                    if retry_res["status"] == "SUCCESS":
-                        res = retry_res
-                        v_date = edu_date
-
         if res["status"] == "SUCCESS":
             success_count += 1
             log(
@@ -655,7 +641,7 @@ def run_pipeline(
     )
     if mock_server_instance:
         mock_server_instance.stop()
-    return success_count > 0
+    return bool(processed_vouchers) and success_count == len(processed_vouchers)
 
 
 if __name__ == "__main__":

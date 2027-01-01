@@ -79,7 +79,7 @@ TEST_CASES = [
         "bank": "HDFC Bank (Passbook / Scan)",
         "file": "sample_data/hdfc_bank_statement.png",
         "format": "Image (PNG / Scanned Statement)",
-        "expected_vouchers": 7,
+        "expected_vouchers": 24,
     },
 ]
 
@@ -105,7 +105,7 @@ def run_tests():
         console.print(f"Testing [bold]{bank}[/bold] ({fmt})...", style="dim")
         try:
             # 1. Extraction test
-            vouchers = parser.parse_file(file_path)
+            vouchers = parser.parse_file(file_path, ocr_engine="local")
             actual_count = len(vouchers)
             all_balanced = all(validate_voucher_balance(v) for v in vouchers)
 
@@ -115,10 +115,24 @@ def run_tests():
                 host="http://127.0.0.1",
                 port=mock_port,
                 auto_approve=True,
+                ocr_engine="local",
                 edu_mode=True,
             )
 
-            status = "PASS" if (actual_count >= exp_count - 1 and all_balanced and success) else "FAIL"
+            matches = actual_count == exp_count
+            if file_path.endswith(".png"):
+                # Signed movements and transaction dates transcribed from the scan.
+                expected = [(404, 15000), (404, -9608), (404, 37300), (504, -10475),
+                            (604, -10286.72), (704, 39700), (704, -30000), (704, -30000),
+                            (704, -1700), (2004, 9500), (2804, -3020), (2904, 70000),
+                            (2904, -59687), (305, 36958), (405, -9608), (405, 9700),
+                            (405, -35436.20), (505, -10475), (705, -2500), (1405, -1500),
+                            (1905, -1000), (2405, -2000), (2605, 8500), (2705, -6234)]
+                actual = [(int(v["date"][6:] + v["date"][4:6]),
+                           abs(v["entries"][0]["amount"]) * (1 if v["voucher_type"] == "Receipt" else -1))
+                          for v in vouchers]
+                matches = actual == expected and all(v["date"].startswith("2016") for v in vouchers)
+            status = "PASS" if (matches and all_balanced and success) else "FAIL"
             results.append({
                 "bank": bank,
                 "format": fmt,

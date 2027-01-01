@@ -546,9 +546,18 @@ type entry struct {
 	Parent string
 }
 
+func paise(value float64) (int64, bool) {
+	if math.IsNaN(value) || math.IsInf(value, 0) || math.Abs(value) >= 1e13 {
+		return 0, false
+	}
+	scaled := int64(math.Round(value * 100))
+	return scaled, float64(scaled)/100 == value
+}
+
 func normaliseEntries(voucher map[string]any) ([]entry, error) {
 	raw, _ := voucher["entries"].([]any)
 	var entries []entry
+	var sum int64
 	for _, e := range raw {
 		em, _ := e.(map[string]any)
 		if em == nil {
@@ -566,25 +575,33 @@ func normaliseEntries(voucher map[string]any) ([]entry, error) {
 			}
 			amount = f
 		} else {
-			credit, _ := em["credit"].(float64)
-			debit, _ := em["debit"].(float64)
+			credit, hasCredit := em["credit"].(float64)
+			debit, hasDebit := em["debit"].(float64)
+			if (!hasCredit && em["credit"] != nil) || (!hasDebit && em["debit"] != nil) ||
+				credit < 0 || debit < 0 || (credit != 0 && debit != 0) {
+				return nil, &JobError{Msg: "Use one numeric debit or credit per line."}
+			}
 			amount = credit - debit
 		}
+		cents, ok := paise(amount)
+		if !ok {
+			return nil, &JobError{Msg: "Invalid amount. Use at most two decimal places."}
+		}
+		if (cents > 0 && sum > math.MaxInt64-cents) || (cents < 0 && sum < math.MinInt64-cents) {
+			return nil, &JobError{Msg: "Voucher total is too large."}
+		}
+		sum += cents
 		if amount == 0 {
 			continue
 		}
 		parent, _ := em["parent_group"].(string)
 		entries = append(entries, entry{Ledger: ledger,
-			Amount: math.Round(amount*100) / 100, Parent: parent})
+			Amount: amount, Parent: parent})
 	}
 	if len(entries) < 2 {
 		return nil, &JobError{Msg: "Voucher needs at least two entry lines.", Retryable: false}
 	}
-	sum := 0.0
-	for _, e := range entries {
-		sum += e.Amount
-	}
-	if math.Abs(sum) > 0.01 {
+	if sum != 0 {
 		return nil, &JobError{Msg: "Voucher debits and credits do not balance; nothing was posted.", Retryable: false}
 	}
 	return entries, nil
@@ -664,7 +681,7 @@ func (a *Agent) postVoucher(company string, voucher map[string]any,
 		return nil, err
 	}
 	created, altered, errors := tagCount(resp, "CREATED"), tagCount(resp, "ALTERED"), tagCount(resp, "ERRORS")
-	if (created > 0 || altered > 0) && errors == 0 {
+	if created == 1 && altered == 0 && errors == 0 && tagErrors(resp) == "" {
 		return map[string]any{"status": "SUCCESS",
 			"message": "Voucher created successfully in Tally."}, nil
 	}
@@ -696,6 +713,19 @@ func (a *Agent) execute(envelope map[string]any) (map[string]any, *JobError) {
 			return nil, &JobError{Msg: err.Error(), Retryable: true}
 		}
 		return v, nil
+	}
+	if jobType == "tally.masters" || jobType == "tally.create_ledger" || jobType == "tally.post_voucher" {
+		companies := a.listCompanies()
+		open := false
+		for _, c := range companies {
+			if company != "" && c["name"] == company {
+				open = true
+				break
+			}
+		}
+		if !open {
+			return nil, &JobError{Msg: "Open the selected company in TallyPrime, then retry.", Retryable: len(companies) == 0}
+		}
 	}
 	switch jobType {
 	case "ping", "tally.ping":
@@ -736,6 +766,10 @@ func (a *Agent) execute(envelope map[string]any) (map[string]any, *JobError) {
 		if voucher == nil {
 			return nil, &JobError{Msg: "Job payload has no voucher object.", Retryable: false}
 		}
+		date := strings.ReplaceAll(fmt.Sprint(voucher["date"]), "-", "")
+		if _, err := time.Parse("20060102", date); err != nil {
+			return nil, &JobError{Msg: "Invalid voucher date."}
+		}
 		entries, err := normaliseEntries(voucher)
 		if err != nil {
 			return wrap(nil, err)
@@ -754,7 +788,7 @@ func (a *Agent) execute(envelope map[string]any) (map[string]any, *JobError) {
 			}
 		}
 		if payload["auto_create_masters"] == true {
-			if len(exact) == 0 && !a.tallyConnected() {
+			if len(exact) == 0 {
 				return nil, &JobError{Msg: "TallyPrime was not reachable on the connector PC, so missing ledgers could not be checked or created; nothing was posted.", Retryable: true}
 			}
 			for _, e := range entries {
