@@ -2255,24 +2255,32 @@
     }
   }
 
+  let parsingStepTimer = null;
+
   function showParsingOverlay(filename) {
     const isLocal = state.ocrEngine === 'local';
-    el.parsingTitle.textContent = isLocal ? 'Processing Locally...' : 'Processing in Cloud...';
-    el.parsingFilename.textContent = `Analyzing: ${filename} (${isLocal ? 'Local Mode' : 'Cloud Mode'})`;
-    el.parsingOverlay.classList.remove('hidden');
-    el.stepParse1.className = 'step-row done';
-    el.stepParse2.className = 'step-row in-progress';
-    el.stepParse3.className = 'step-row';
-    el.stepParse4.className = 'step-row';
+    if (el.parsingTitle) el.parsingTitle.textContent = isLocal ? 'Processing Locally...' : 'Processing in Cloud...';
+    if (el.parsingFilename) el.parsingFilename.textContent = `Analyzing: ${filename} (${isLocal ? 'Local Mode' : 'Cloud Mode'})`;
+    if (el.parsingOverlay) el.parsingOverlay.classList.remove('hidden');
+    if (el.stepParse1) el.stepParse1.className = 'step-row done';
+    if (el.stepParse2) el.stepParse2.className = 'step-row in-progress';
+    if (el.stepParse3) el.stepParse3.className = 'step-row';
+    if (el.stepParse4) el.stepParse4.className = 'step-row';
 
-    setTimeout(() => {
-      el.stepParse2.className = 'step-row done';
-      el.stepParse3.className = 'step-row in-progress';
+    if (parsingStepTimer) clearTimeout(parsingStepTimer);
+    parsingStepTimer = setTimeout(() => {
+      parsingStepTimer = null;
+      if (el.stepParse2) el.stepParse2.className = 'step-row done';
+      if (el.stepParse3) el.stepParse3.className = 'step-row in-progress';
     }, 400);
   }
 
   function hideParsingOverlay() {
-    el.parsingOverlay.classList.add('hidden');
+    if (parsingStepTimer) {
+      clearTimeout(parsingStepTimer);
+      parsingStepTimer = null;
+    }
+    if (el.parsingOverlay) el.parsingOverlay.classList.add('hidden');
   }
 
   let pendingPasswordSubmit = null;
@@ -2309,16 +2317,27 @@
   }
 
   (function bindFilePasswordModal() {
+    const modal = document.getElementById('filePasswordModal');
     const form = document.getElementById('pwModalForm');
     const cancelBtn = document.getElementById('pwModalCancelBtn');
     const inputEl = document.getElementById('pwModalInput');
     if (cancelBtn) cancelBtn.addEventListener('click', closeFilePasswordModal);
+    if (modal) {
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal) closeFilePasswordModal();
+      });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal && !modal.classList.contains('hidden') && !document.querySelector('dialog[open]')) {
+        closeFilePasswordModal();
+      }
+    });
     if (form) {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         const cb = pendingPasswordSubmit;
-        const pw = inputEl ? inputEl.value.trim() : '';
-        if (!cb || !pw) return;
+        const pw = inputEl ? inputEl.value : '';
+        if (!cb || !pw.trim()) return;
         closeFilePasswordModal();
         cb(pw);
       });
@@ -2330,9 +2349,14 @@
     showParsingOverlay(file.name);
 
     const reader = new FileReader();
+    reader.onerror = function () {
+      hideParsingOverlay();
+      showToast(`Could not read "${file.name}". Please re-select the file and try again.`, 'error');
+    };
     reader.onload = async function (evt) {
       const b64Data = evt.target.result;
-      const pdfPassword = (passwordOverride !== undefined ? passwordOverride : (el.pdfPassword ? el.pdfPassword.value.trim() : '')) || undefined;
+      const rawFieldPw = el.pdfPassword && el.pdfPassword.value.trim() ? el.pdfPassword.value : '';
+      const pdfPassword = (passwordOverride !== undefined ? passwordOverride : rawFieldPw) || undefined;
 
       try {
         const res = await fetch('/api/parse', {
@@ -4372,7 +4396,7 @@
         const b64 = await readFileAsBase64(f);
         payloadFiles.push({ filename: f.name, file_data: b64 });
       }
-      const pdfPassword = (el.pdfPassword ? el.pdfPassword.value.trim() : '') || null;
+      const pdfPassword = (el.pdfPassword && el.pdfPassword.value.trim() ? el.pdfPassword.value : '') || null;
       const resp = await fetch('/api/parse/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4537,21 +4561,24 @@
     window.scrollTo(0, 0);
   }
 
-  async function runGstr2bRecon() {
+  async function runGstr2bRecon(passwords) {
     if (!suiteState.gstr2bFile) {
       showToast('Please select a GSTR-2B file (JSON, Excel, or CSV) first.', 'error');
       return;
     }
+    const pwMap = Object.assign({}, passwords || {});
     try {
       const g2bData = await readFileAsBase64(suiteState.gstr2bFile);
       const body = {
         gstr2b_filename: suiteState.gstr2bFile.name,
         gstr2b_data: g2bData,
+        gstr2b_password: pwMap.gstr2b || undefined,
         staged_vouchers: state.vouchers || [],
       };
       if (suiteState.booksFile) {
         body.books_filename = suiteState.booksFile.name;
         body.books_data = await readFileAsBase64(suiteState.booksFile);
+        body.books_password = pwMap.books || undefined;
       }
       const resp = await fetch('/api/gst/reconcile', {
         method: 'POST',
@@ -4560,6 +4587,23 @@
       });
       const json = await resp.json();
       if (!json.success) {
+        if (json.error_code === 'PASSWORD_REQUIRED' || json.error_code === 'PASSWORD_INVALID') {
+          const field = json.field === 'books' ? 'books' : 'gstr2b';
+          const fallbackName = field === 'books'
+            ? (suiteState.booksFile && suiteState.booksFile.name) || 'Purchase register'
+            : suiteState.gstr2bFile.name;
+          openFilePasswordModal(
+            json.filename || fallbackName,
+            json.error_code === 'PASSWORD_INVALID'
+              ? (json.error || 'Incorrect password. Please try again.')
+              : '',
+            (enteredPw) => {
+              pwMap[field] = enteredPw;
+              runGstr2bRecon(pwMap);
+            }
+          );
+          return;
+        }
         showToast(json.error || 'Reconciliation failed.', 'error');
         return;
       }
@@ -4616,7 +4660,8 @@
   }
 
   async function loadMisAnalytics() {
-    const openingCash = Number((document.getElementById('misOpeningCash') || {}).value || 0);
+    const openingInput = document.getElementById('misOpeningCash');
+    const openingCash = Number(openingInput?.value || 0);
     try {
       const resp = await fetch('/api/mis/analytics', {
         method: 'POST',
@@ -4624,6 +4669,14 @@
         body: JSON.stringify({ vouchers: state.vouchers || [], include_tally: true, opening_cash: openingCash }),
       });
       const json = await resp.json();
+      const sources = json.sources || {};
+      const sourceLabel = document.getElementById('misSources');
+      if (sourceLabel) {
+        const live = sources.tally_unavailable ? 'Tally unavailable' : `${sources.tally_live_count || 0} booked entries from Tally`;
+        sourceLabel.textContent = json.success
+          ? `${live} · ${sources.staged_count || 0} staged entries. Ageing estimates apply payments to the oldest balances first.`
+          : 'Cash flow could not be refreshed.';
+      }
       if (!json.success) return;
       const k = json.kpis || {};
       const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -4631,7 +4684,11 @@
       document.getElementById('misTotalOutflow').textContent = fmt(k.total_outflow);
       document.getElementById('misNetCashflow').textContent = fmt(k.net_cashflow);
       document.getElementById('misMonthlyBurn').textContent = fmt(k.avg_monthly_burn);
-      document.getElementById('misRunway').textContent = (!k.total_inflow && !k.total_outflow) ? 'Add entries first' : 'Needs 3+ months of data';
+      const months = (json.cashflow_series || []).filter(row => row.period !== 'Unknown').length;
+      document.getElementById('misRunway').textContent = !months ? 'Add entries first'
+        : months < 3 ? 'Needs 3+ months of data'
+        : !openingInput?.value ? 'Enter opening cash'
+        : k.runway_months == null ? 'No outflows' : `${k.runway_months} months`;
 
       // Cashflow Chart
       const chart = document.getElementById('misCashflowChart');
@@ -4916,17 +4973,45 @@
     return json;
   }
 
-  async function p2ImportPayload() {
+  async function p2ImportPayload(password) {
     const fileInput = document.getElementById('p2File');
     const file = fileInput && fileInput.files[0];
     if (!file) throw new Error('Choose a file first');
-    return {
+    const payload = {
       kind: document.getElementById('p2Kind').value,
       client: document.getElementById('p2Client').value.trim(),
       direction: document.getElementById('p2Direction').value,
       filename: file.name,
       file_data: await readFileAsBase64(file),
     };
+    if (password) payload.password = password;
+    return payload;
+  }
+
+  async function p2ImportWithPassword(path, onSuccess, password) {
+    const payload = await p2ImportPayload(password);
+    const resp = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await resp.json();
+    if (!json.success) {
+      if (json.error_code === 'PASSWORD_REQUIRED' || json.error_code === 'PASSWORD_INVALID') {
+        openFilePasswordModal(
+          json.filename || payload.filename,
+          json.error_code === 'PASSWORD_INVALID'
+            ? (json.error || 'Incorrect password. Please try again.')
+            : '',
+          (enteredPw) => {
+            p2ImportWithPassword(path, onSuccess, enteredPw)
+              .catch((err) => showToast(err.message, 'error'));
+          }
+        );
+        return;
+      }
+      throw new Error(json.error || 'Request failed');
+    }
+    onSuccess(json);
   }
 
   function renderP2ImportResult(json, committed) {
@@ -5168,16 +5253,20 @@
       if (node) node.addEventListener('click', fn);
     };
     bind('btnP2Preview', async () => {
-      try { renderP2ImportResult(await p2Post('/api/phase2/import/preview', await p2ImportPayload()), false); }
-      catch (err) { showToast(err.message, 'error'); }
+      try {
+        await p2ImportWithPassword('/api/phase2/import/preview', (json) => {
+          renderP2ImportResult(json, false);
+        });
+      } catch (err) { showToast(err.message, 'error'); }
     });
     bind('btnP2Commit', async () => {
       if (!window.confirm('Commit this import? Previewed rows will be stored and added to the queue. Re-importing the same file adds nothing twice.')) return;
       try {
-        const json = await p2Post('/api/phase2/import/commit', await p2ImportPayload());
-        renderP2ImportResult(json, true);
-        renderP2Queue(json);
-        showToast('Import committed', 'success');
+        await p2ImportWithPassword('/api/phase2/import/commit', (json) => {
+          renderP2ImportResult(json, true);
+          renderP2Queue(json);
+          showToast('Import committed', 'success');
+        });
       } catch (err) { showToast(err.message, 'error'); }
     });
     bind('btnP2Demo', async () => {

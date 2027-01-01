@@ -9,6 +9,9 @@ Statutory & Connected Accounting Tools:
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from posting_checks import balanced, money
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -144,31 +147,38 @@ def apply_tds_to_voucher(
     Reduces the Credit (Vendor/Bank) entry by `tds_amt` and adds a Credit entry for `TDS Payable - <Section>`.
     Keeps Debit == Credit exact.
     """
-    meta = TDS_SECTIONS.get(section_code, TDS_SECTIONS["194J_PROF"])
-    rate = float(custom_rate) if custom_rate is not None else float(meta["rate"])
-    entries = [dict(e) for e in (voucher.get("entries") or [])]
-
-    gross_dr = sum(abs(_safe_float(e.get("amount", 0))) for e in entries if _safe_float(e.get("amount", 0)) < 0)
-    if gross_dr <= 0:
-        raise ValueError("Voucher has no debit amount to compute TDS on.")
-
-    tds_amt = round(gross_dr * (rate / 100.0), 2)
-    if tds_amt <= 0:
+    if section_code not in TDS_SECTIONS:
+        raise ValueError("Choose a supported TDS section.")
+    meta = TDS_SECTIONS[section_code]
+    try:
+        rate = Decimal(str(custom_rate if custom_rate is not None else meta["rate"]))
+    except InvalidOperation:
+        raise ValueError("Invalid TDS rate.") from None
+    if not rate.is_finite() or not 0 < rate < 100:
+        raise ValueError("Enter a TDS rate between 0 and 100 percent.")
+    if not balanced(voucher.get("entries")):
+        raise ValueError("Balance the voucher before applying TDS.")
+    entries = [dict(e) for e in voucher["entries"]]
+    if voucher.get("tds_applied") or any(
+            re.search(r"\btds\b", str(e.get("ledger") or e.get("ledger_name") or ""), re.I)
+            for e in entries):
+        raise ValueError("TDS is already present. Review the existing deduction.")
+    amounts = [money(e["amount"]) for e in entries]
+    gross_dr = -sum(a for a in amounts if a < 0)
+    deduction = (gross_dr * rate / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if not deduction:
         raise ValueError("Computed TDS amount is zero.")
-
-    # Find largest positive (Credit) entry to reduce by tds_amt
-    cr_idx = None
-    max_cr = -1.0
-    for i, e in enumerate(entries):
-        amt = _safe_float(e.get("amount", 0))
-        if amt > max_cr:
-            max_cr = amt
-            cr_idx = i
-
-    if cr_idx is None or max_cr <= tds_amt:
-        raise ValueError("Cannot find a suitable Credit entry larger than the TDS amount.")
-
-    entries[cr_idx]["amount"] = round(max_cr - tds_amt, 2)
+    credits = [i for i, a in enumerate(amounts) if a > 0]
+    if len(credits) > 1:
+        party = str(voucher.get("matched_party_ledger") or voucher.get("party_ledger") or "").strip().casefold()
+        credits = [i for i in credits if party and
+                   str(entries[i].get("ledger") or entries[i].get("ledger_name") or "").strip().casefold() == party]
+    if len(credits) != 1 or amounts[credits[0]] <= deduction:
+        raise ValueError("Select a single party credit larger than the TDS deduction.")
+    index = credits[0]
+    entries[index]["amount"] = float(amounts[index] - deduction)
+    tds_amt = float(deduction)
+    rate = float(rate)
     entries.append({
         "ledger": meta["ledger"],
         "amount": tds_amt,

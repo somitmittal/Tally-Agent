@@ -167,9 +167,21 @@ _ALL_NUM = {**_HINDI_NUM, **_ENG_NUM, "sawa": 1.25, "paune": 0.75}
 _UNIT_RE = r"(hazaar|hazar|thousand|lakh|lakhs|lac|lacs|crore|crores|cr|k)\b"
 
 
+_SPACED_NUM_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[ \t]+\d{3})+|\d{1,2}(?:[ \t]+\d{2})+[ \t]+\d{3})(?:\.\d+)?(?!\d)"
+)
+
+
+def _normalize_spaced_numbers(text: str) -> str:
+    """Collapse speech-recognition spaces inside grouped numbers (e.g. '45 000' -> '45000', '1 25 000' -> '125000')."""
+    if not text:
+        return ""
+    return _SPACED_NUM_RE.sub(lambda m: re.sub(r"[ \t]+", "", m.group(0)), text)
+
+
 def _amount_spans(text: str) -> List[tuple]:
     """(start, end, value) for every amount, word forms included, no overlaps."""
-    text = text or ""
+    text = _normalize_spaced_numbers(text or "")
     found: List[tuple] = []
 
     def add(m, v):
@@ -245,6 +257,7 @@ def _parse_amount(text: str) -> Optional[float]:
 
 
 def _parse_amount_legacy(text: str) -> Optional[float]:
+    text = _normalize_spaced_numbers(text or "")
     best = None
     for m in _AMOUNT_RE.finditer(text):
         raw = m.group(1).replace(",", "")
@@ -2081,6 +2094,19 @@ def copilot_answer(query: str, queue: Dict[str, Any],
                    gemini_consent: bool = False, openrouter_consent: bool = False,
                    cancel_event=None) -> Dict[str, Any]:
     today = today or date.today()
+    # A saved queue may have been computed on a different reporting date.
+    # Rebase the relative filters for both the model and deterministic paths.
+    if queue and queue.get("items"):
+        items = []
+        for item in queue["items"]:
+            row = dict(item)
+            if row.get("deadline"):
+                try:
+                    row["days_to_deadline"] = (date.fromisoformat(row["deadline"]) - today).days
+                except (TypeError, ValueError):
+                    row["days_to_deadline"] = None
+            items.append(row)
+        queue = {**queue, "items": items}
     if _llm is not None:
         clients = (queue or {}).get("summary", {}).get("clients") or sorted(
             {i.get("client") for i in (queue or {}).get("items", []) if i.get("client")})

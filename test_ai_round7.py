@@ -109,7 +109,7 @@ class AdversarialStubTests(unittest.TestCase):
 
     def assert_not_confident_llm(self, r):
         """Rejected to fallback, refused, or capped below the 75% gate."""
-        if r.get("parser", {}).get("provider") == "ollama" and r.get("ok"):
+        if r.get("parser", {}).get("provider") == "local" and r.get("ok"):
             self.assertLess(r["confidence"], 75, r)
             self.assertTrue(r.get("posting_blocked"), r)
 
@@ -236,7 +236,7 @@ class AdversarialStubTests(unittest.TestCase):
             llm_intent.reset_cache()
             r1 = parse_nl_entry("Paid rent 45000 from HDFC", today=TODAY)
             r2 = parse_nl_entry("chai 500 cash diye", today=TODAY)
-        self.assertEqual(r1["parser"]["provider"], "ollama", r1)
+        self.assertEqual(r1["parser"]["provider"], "local", r1)
         self.assertNotEqual(r1["confidence"], r2["confidence"])
         self.assertFalse(r1["bulk_eligible"])
         self.assertFalse(r1["voucher"]["bulk_eligible"])
@@ -301,7 +301,7 @@ class GeminiStubTests(unittest.TestCase):
             r = parse_nl_entry("service di 50000 plus 18% GST", today=TODAY,
                                gemini_consent=True)
             t = llm_intent.test_connection(gemini_consent=True)
-        self.assertEqual(r["parser"]["provider"], "gemini", r)
+        self.assertEqual(r["parser"]["provider"], "cloud", r)
         gen = seen[0][1]["generationConfig"]
         self.assertIn("responseSchema", gen)
         self.assertEqual(gen["responseSchema"]["type"], "OBJECT")

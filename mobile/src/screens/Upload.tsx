@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useApp } from '../state/AppContext';
 import type { UploadFile } from '../types';
-import { Btn, Card, Chip, ErrorBox, Sub, Title } from '../components/ui';
+import { Btn, Card, Chip, ErrorBox, Field, Sub, Title } from '../components/ui';
 import { C } from '../theme';
 import { ApiError } from '../api/client';
 
@@ -16,10 +16,14 @@ export function Upload() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [passwordNeeded, setPasswordNeeded] = useState(false);
+  const [filePassword, setFilePassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const isImage = file?.mimeType.startsWith('image/');
 
   const accept = (f: UploadFile) => {
     setDone(null); setError(null);
+    setPasswordNeeded(false); setFilePassword(''); setPasswordError(null);
     if (f.size && f.size > MAX_MB * 1024 * 1024) { setError(`That file is over ${MAX_MB} MB. Please choose a smaller file or a clearer, cropped photo.`); return; }
     setFile(f);
   };
@@ -46,16 +50,27 @@ export function Upload() {
     const a = r.assets?.[0];
     if (!r.canceled && a) accept({ uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'application/octet-stream', size: a.size });
   };
-  const submit = async () => {
+  const submit = async (passwordOverride?: string) => {
     if (!file) return;
-    setBusy(true); setError(null);
+    const pw = passwordOverride !== undefined ? passwordOverride : (filePassword || undefined);
+    setBusy(true); setError(null); setPasswordError(null);
     try {
-      const v = await api.upload(file);
+      const v = await api.upload(file, pw);
       setDone(session?.mode === 'demo'
         ? `Demo draft created for ${v.party}. The file never left this device.`
         : `Draft voucher created for ${v.party}. Review it before anything posts to Tally.`);
-      setFile(null); bump();
+      setFile(null);
+      setPasswordNeeded(false); setFilePassword(''); setPasswordError(null);
+      bump();
     } catch (e) {
+      if (e instanceof ApiError && (e.errorCode === 'PASSWORD_REQUIRED' || e.errorCode === 'PASSWORD_INVALID')) {
+        setPasswordNeeded(true);
+        if (e.errorCode === 'PASSWORD_INVALID') {
+          setPasswordError(e.message || 'Incorrect password. Please try again.');
+        }
+        setFilePassword('');
+        return;
+      }
       setError(e instanceof ApiError ? e.message : 'Upload failed. Your file is still selected — please try again.');
     } finally { setBusy(false); }
   };
@@ -90,9 +105,41 @@ export function Upload() {
             {session?.mode === 'demo' ? <Chip label="Demo — stays on device" tone="warn" /> : null}
           </View>
           <View style={{ height: 14 }} />
-          <Btn label={busy ? 'Creating draft…' : session?.mode === 'demo' ? 'Create demo draft' : 'Upload & create draft'} onPress={submit} busy={busy} />
+          {passwordNeeded ? (
+            <View style={{ marginBottom: 14 }}>
+              <Sub>{file.name} is password-protected. Enter the password to unlock and upload it.</Sub>
+              <View style={{ height: 10 }} />
+              <Field
+                label="File password"
+                value={filePassword}
+                onChangeText={(t) => { setFilePassword(t); if (passwordError) setPasswordError(null); }}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Enter file password (e.g. DOB / PAN)"
+                error={passwordError ?? undefined}
+              />
+            </View>
+          ) : null}
+          <Btn
+            label={busy
+              ? 'Creating draft…'
+              : passwordNeeded
+                ? 'Unlock & upload'
+                : session?.mode === 'demo'
+                  ? 'Create demo draft'
+                  : 'Upload & create draft'}
+            onPress={() => {
+              if (passwordNeeded && !filePassword.trim()) {
+                setPasswordError('Enter the file password to unlock this file.');
+                return;
+              }
+              void submit(passwordNeeded ? filePassword : undefined);
+            }}
+            busy={busy}
+          />
           <View style={{ height: 10 }} />
-          <Btn label="Remove" kind="ghost" onPress={() => setFile(null)} disabled={busy} />
+          <Btn label="Remove" kind="ghost" onPress={() => { setFile(null); setPasswordNeeded(false); setFilePassword(''); setPasswordError(null); }} disabled={busy} />
         </Card>
       ) : (
         <Card style={{ marginTop: 16 }}>

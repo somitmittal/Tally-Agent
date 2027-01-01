@@ -273,12 +273,62 @@ def _header_field(cell: Any) -> Optional[str]:
     return None
 
 
-def read_tabular(raw: bytes, filename: str) -> Tuple[List[List[Any]], str]:
+def _decrypt_excel_bytes(raw: bytes, filename: str, password: Optional[str] = None) -> bytes:
+    """Decrypt password-protected Excel bytes via msoffcrypto, raising typed password errors."""
+    from ai_parser import (
+        FilePasswordRequiredError,
+        HAS_MSOFFCRYPTO,
+        InvalidFilePasswordError,
+    )
+
+    if HAS_MSOFFCRYPTO:
+        import msoffcrypto
+        with io.BytesIO(raw) as f:
+            try:
+                office_file = msoffcrypto.OfficeFile(f)
+                is_enc = office_file.is_encrypted()
+            except Exception:
+                office_file = None
+                is_enc = False
+            if is_enc and office_file is not None:
+                if not password:
+                    raise FilePasswordRequiredError(
+                        f"'{filename}' is password-protected. Please enter the password to unlock it."
+                    )
+                decrypted = io.BytesIO()
+                try:
+                    office_file.load_key(password=password)
+                    office_file.decrypt(decrypted)
+                except Exception:
+                    raise InvalidFilePasswordError(
+                        f"Incorrect password for '{filename}'. Please check and try again."
+                    )
+                return decrypted.getvalue()
+    return raw
+
+
+def read_tabular(raw: bytes, filename: str, password: Optional[str] = None) -> Tuple[List[List[Any]], str]:
     """Return (rows incl. title/header rows, format label)."""
+    from ai_parser import FilePasswordRequiredError, InvalidFilePasswordError
+
     ext = Path(filename).suffix.lower()
     if ext in (".xlsx", ".xlsm"):
         from openpyxl import load_workbook
-        wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        excel_bytes = _decrypt_excel_bytes(raw, filename, password=password)
+        try:
+            wb = load_workbook(io.BytesIO(excel_bytes), read_only=True, data_only=True)
+        except Exception as exc:
+            msg = str(exc).lower()
+            is_ole2 = raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            if is_ole2 or "encrypted" in msg or "password" in msg or "not a zip file" in msg or "badzipfile" in msg:
+                if not password:
+                    raise FilePasswordRequiredError(
+                        f"'{filename}' is password-protected. Please enter the password to unlock it."
+                    )
+                raise InvalidFilePasswordError(
+                    f"Incorrect password for '{filename}'. Please check and try again."
+                )
+            raise
         ws = wb[wb.sheetnames[0]]
         rows = [list(r) for r in ws.iter_rows(values_only=True)]
         return rows, "excel"
@@ -288,6 +338,8 @@ def read_tabular(raw: bytes, filename: str) -> Tuple[List[List[Any]], str]:
             raise ValueError(
                 "This .xls is actually an HTML export. Re-export as "
                 "Excel (.xlsx) or CSV from Tally and import again.")
+        if raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            _decrypt_excel_bytes(raw, filename, password=password)
         raise ValueError("Legacy .xls is not supported; export as .xlsx or CSV.")
     text = raw.decode("utf-8-sig", errors="replace")
     sample = text[:4096]
@@ -297,13 +349,13 @@ def read_tabular(raw: bytes, filename: str) -> Tuple[List[List[Any]], str]:
     return rows, ("caret-text" if delimiter == "^" else "csv")
 
 
-def tabular_records(raw: bytes, filename: str
+def tabular_records(raw: bytes, filename: str, password: Optional[str] = None
                     ) -> Tuple[List[Dict[str, Any]], Dict[str, str], List[Dict[str, Any]]]:
     """Detect header row, map columns, fill down party, return records.
 
     Each record: mapped fields + _row (1-based source row) + _raw.
     """
-    rows, _fmt = read_tabular(raw, filename)
+    rows, _fmt = read_tabular(raw, filename, password=password)
     header_idx, mapping = None, {}
     for idx, row in enumerate(rows[:20]):
         candidate: Dict[int, str] = {}
@@ -354,10 +406,10 @@ _BUCKET_RE = re.compile(
     re.I)
 
 
-def ageing_matrix_records(raw: bytes, filename: str
+def ageing_matrix_records(raw: bytes, filename: str, password: Optional[str] = None
                           ) -> Optional[List[Dict[str, Any]]]:
     """Detect party x ageing-bucket matrix; return party-level records."""
-    rows, _ = read_tabular(raw, filename)
+    rows, _ = read_tabular(raw, filename, password=password)
     for idx, row in enumerate(rows[:20]):
         buckets: Dict[int, Tuple[int, Optional[int]]] = {}
         party_col = total_col = None
@@ -1040,7 +1092,8 @@ def _credit_row(rec, client, source, errors, warnings):
 # --------------------------------------------------------------------------
 
 def parse_import(kind: str, filename: str, raw: bytes, client: str,
-                 direction: str = "auto") -> Dict[str, Any]:
+                 direction: str = "auto",
+                 password: Optional[str] = None) -> Dict[str, Any]:
     kind = str(kind or "").strip().lower()
     if kind not in IMPORT_KINDS:
         raise ValueError(f"Unknown import kind '{kind}'. "
@@ -1064,13 +1117,13 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
     elif kind in ("tally_outstanding", "receivables_ageing"):
         dirn = direction if direction in ("receivables", "payables") \
             else "receivables"
-        matrix = ageing_matrix_records(raw, filename) \
+        matrix = ageing_matrix_records(raw, filename, password=password) \
             if kind == "receivables_ageing" else None
         if matrix is not None:
             records, mapping = matrix, {"party x ageing buckets": "amount"}
             meta["format"] = "ageing-matrix"
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
         for rec in records:
             row = _outstanding_row(rec, client, dirn, errors, warnings)
             if row:
@@ -1087,7 +1140,7 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
             records = [{(_header_field(k) or k): v for k, v in r.items()}
                        for r in records]
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
         for rec in records:
             row = _purchase_row(rec, client, errors, warnings)
             if row:
@@ -1097,7 +1150,7 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
         if ext == ".json":
             rows, errors, warnings, meta = parse_gstr2b_json(raw, client)
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
             for rec in records:
                 row = _purchase_row(rec, client, errors, warnings)
                 if row:
@@ -1112,7 +1165,7 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
                         for k, v in {**r, "_row": i + 1}.items()}
                        for i, r in enumerate(raw_rows)]
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
         for rec in records:
             row = _tds_books_row(rec, client, errors, warnings)
             if row:
@@ -1122,7 +1175,7 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
         if ext == ".json":
             rows, errors, warnings = parse_ais_json(raw, client)
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
             for rec in records:
                 row = _credit_row(rec, client, "AIS", errors, warnings)
                 if row:
@@ -1142,14 +1195,14 @@ def parse_import(kind: str, filename: str, raw: bytes, client: str,
         elif ext in (".txt", ".text") or b"^" in raw[:8192]:
             rows, errors, warnings = parse_26as_text(raw, client)
         else:
-            records, mapping, _ = tabular_records(raw, filename)
+            records, mapping, _ = tabular_records(raw, filename, password=password)
             for rec in records:
                 row = _credit_row(rec, client, "26AS", errors, warnings)
                 if row:
                     rows.append(row)
         collection = "tds_credits"
     elif kind == "contacts":
-        records, mapping, _ = tabular_records(raw, filename)
+        records, mapping, _ = tabular_records(raw, filename, password=password)
         for rec in records:
             contact, errs = normalise_contact({
                 "name": rec.get("party"), "gstin": rec.get("gstin"),

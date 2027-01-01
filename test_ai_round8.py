@@ -51,7 +51,7 @@ class _Base(unittest.TestCase):
             return copilot_answer(query + " MARK", self.q, {}, today=TODAY)
 
     def assert_not_confident_llm(self, r):
-        if r.get("parser", {}).get("provider") == "ollama" and r.get("ok"):
+        if r.get("parser", {}).get("provider") == "local" and r.get("ok"):
             self.assertLess(r["confidence"], 75, r)
             self.assertTrue(r.get("posting_blocked"), r)
 
@@ -443,7 +443,7 @@ class GeminiHardeningTests(_Base):
             llm_intent.reset_cache()
             r = parse_nl_entry("service di 50000 plus 18% GST", today=TODAY,
                                gemini_consent=True)
-        self.assertEqual(r["parser"]["provider"], "gemini", r)
+        self.assertEqual(r["parser"]["provider"], "cloud", r)
 
     def test_timeout_parse_clamp(self):
         for raw, want in (("abc", 8.0), ("-5", 0.5), ("0", 0.5),

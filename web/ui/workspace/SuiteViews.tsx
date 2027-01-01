@@ -68,8 +68,8 @@ export function MisActions() {
           id="misOpeningCash"
           aria-label="Opening cash in rupees"
           className="w-44 max-w-full"
-          placeholder="Opening Cash (₹)"
-          defaultValue="500000"
+          placeholder="Enter balance"
+          step="0.01"
         />
       </label>
       <Button tone="outline" id="btnRefreshMis">
@@ -346,6 +346,9 @@ export function Gstr2bBody() {
 export function MisBody() {
   return (
     <>
+      <p id="misSources" role="status" className="mb-3 text-sm text-muted-foreground">
+        Loading cash flow and ageing…
+      </p>
       <div className="history-summary-strip">
         <Card className="history-stat-card">
           <span className="history-stat-label">TOTAL INFLOW</span>

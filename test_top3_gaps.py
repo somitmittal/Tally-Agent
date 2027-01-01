@@ -131,7 +131,7 @@ class Top3Test(unittest.TestCase):
     def test_parser_local_never_falls_through_to_cloud(self):
         p = UniversalAIParser.__new__(UniversalAIParser)
         p.last_processing = "Local"
-        p._fallback_parse_tabular = lambda path, ext: []
+        p._fallback_parse_tabular = lambda path, ext, **kw: []
         p._fallback_parse_pdf_text = lambda path, **kw: []
         p._fallback_parse_image_baidu_ocr = lambda path: []
         with tempfile.TemporaryDirectory() as td:

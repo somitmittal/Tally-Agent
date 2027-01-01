@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from decimal import Decimal
 import re
 from typing import Any, Dict, List, Optional
 
@@ -59,43 +60,58 @@ def compute_mis_analytics(
     total_inflow = 0.0
     total_outflow = 0.0
 
+    # Party-level FIFO is an estimate when there are no bill allocations.
+    # Use signed ledger movements so settlements and notes reduce balances.
+    party_types = {}
+    movements = defaultdict(list)
     for v in vouchers:
-        vtype = str(v.get("voucher_type", "")).strip()
+        vtype = str(v.get("voucher_type") or "").strip()
         dt = _parse_date(v.get("date"))
         month_key = dt.strftime("%Y-%m") if dt else "Unknown"
         age_days = max(0, (ref_dt - dt).days) if dt else 0
-
-        entries = v.get("entries", []) or []
-        voucher_total = 0.0
-        party_ledger = ""
-
+        entries = v.get("entries") or []
+        party = str(v.get("matched_party_ledger") or v.get("party_ledger") or "").strip().casefold()
+        cash = Decimal(0)
         for e in entries:
-            amt = _safe_float(e.get("amount", 0.0))
-            lname = str(e.get("ledger") or e.get("ledger_name") or "").strip()
-            llow = lname.lower()
-            if amt < 0:
-                voucher_total += abs(amt)
-            if not party_ledger and not any(t in llow for t in ("bank", "cash", "cgst", "sgst", "igst", "purchase", "sales")):
-                party_ledger = lname
+            name = str(e.get("ledger") or e.get("ledger_name") or "").strip()
+            key = name.casefold()
+            group = str(e.get("parent_group") or "").strip().casefold()
+            amount = Decimal(str(_safe_float(e.get("amount"))))
+            if group in ("cash-in-hand", "bank accounts", "bank od a/c") or (
+                    not group and re.search(r"\b(bank|cash|hdfc|sbi|icici|axis)\b", key)
+                    and "charges" not in key):
+                cash -= amount
+                continue
+            if group == "sundry debtors" or (not group and key == party and vtype in ("Sales", "Credit Note")):
+                party_types[key] = "ar"
+            elif group == "sundry creditors" or (not group and key == party and vtype in ("Purchase", "Debit Note")):
+                party_types[key] = "ap"
+            movements[key].append((age_days, amount))
+            if group in ("sales accounts", "direct incomes", "indirect incomes") or (
+                    not group and vtype in ("Sales", "Credit Note") and "sales" in key):
+                income_totals[name] += float(amount)
+            if group in ("purchase accounts", "direct expenses", "indirect expenses") or (
+                    not group and vtype in ("Purchase", "Debit Note") and "purchase" in key):
+                expense_totals[name] -= float(amount)
+        if vtype == "Contra":
+            continue
+        if cash > 0:
+            total_inflow += float(cash)
+            monthly[month_key]["inflow"] += float(cash)
+        elif cash < 0:
+            total_outflow -= float(cash)
+            monthly[month_key]["outflow"] -= float(cash)
 
-        if voucher_total == 0:
-            voucher_total = sum(abs(_safe_float(e.get("amount", 0))) for e in entries) / 2.0
-
-        # Cash flow & top ledgers classification
-        if vtype in ("Receipt", "Sales"):
-            total_inflow += voucher_total
-            monthly[month_key]["inflow"] += voucher_total
-            if party_ledger:
-                income_totals[party_ledger] += voucher_total
-            if vtype == "Sales":
-                _add_ageing_bucket(ar_buckets, age_days, voucher_total)
-        elif vtype in ("Payment", "Purchase"):
-            total_outflow += voucher_total
-            monthly[month_key]["outflow"] += voucher_total
-            if party_ledger:
-                expense_totals[party_ledger] += voucher_total
-            if vtype == "Purchase":
-                _add_ageing_bucket(ap_buckets, age_days, voucher_total)
+    for key, side in party_types.items():
+        buckets = ar_buckets if side == "ar" else ap_buckets
+        lines = [(days, -amt if side == "ar" else amt) for days, amt in movements[key]]
+        paid = -sum(amount for _, amount in lines if amount < 0)
+        for days, amount in sorted(lines, reverse=True):
+            if amount <= 0:
+                continue
+            used = min(paid, amount)
+            paid -= used
+            _add_ageing_bucket(buckets, days, float(amount - used))
 
     # Sort monthly series chronologically
     sorted_months = sorted([k for k in monthly.keys() if k != "Unknown"])
@@ -116,16 +132,16 @@ def compute_mis_analytics(
     num_months = max(len([m for m in sorted_months if m != "Unknown"]), 1)
     avg_monthly_burn = round(total_outflow / num_months, 2)
     net_cashflow = round(total_inflow - total_outflow, 2)
-    est_cash = round(max(0.0, opening_cash_balance + net_cashflow), 2)
-    runway_months = round(est_cash / avg_monthly_burn, 1) if avg_monthly_burn > 0 else 99.9
+    est_cash = round(opening_cash_balance + net_cashflow, 2)
+    runway_months = round(max(0, est_cash) / avg_monthly_burn, 1) if avg_monthly_burn > 0 else None
 
     top_expenses = [
         {"ledger": k, "amount": round(val, 2)}
-        for k, val in sorted(expense_totals.items(), key=lambda x: x[1], reverse=True)[:6]
+        for k, val in sorted(expense_totals.items(), key=lambda x: x[1], reverse=True)[:6] if val > 0
     ]
     top_incomes = [
         {"ledger": k, "amount": round(val, 2)}
-        for k, val in sorted(income_totals.items(), key=lambda x: x[1], reverse=True)[:6]
+        for k, val in sorted(income_totals.items(), key=lambda x: x[1], reverse=True)[:6] if val > 0
     ]
 
     return {

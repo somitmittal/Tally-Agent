@@ -134,11 +134,11 @@ class TallyClient:
         """Queries Tally for active company name, financial year start, and books from dates."""
         companies = self.list_open_companies()
         for company in companies:
-            if not self.company or company["name"] == self.company:
+            if (not self.company and len(companies) == 1) or company["name"] == self.company:
                 return company
         return {"name": "", "books_from": "", "ending_at": "", "year": ""}
 
-    def fetch_master_ledgers(self) -> List[str]:
+    def fetch_master_ledgers(self, timeout: int = 15) -> List[str]:
         """Queries Tally for all existing master ledger names via TDL collection with fallback."""
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
@@ -146,6 +146,7 @@ class TallyClient:
             else ""
         )
         ledgers = set()
+        self.ledger_groups = {}
 
         # Primary approach: TDL Collection (comprehensive in TallyPrime & Tally.ERP 9)
         tdl_request = f"""<ENVELOPE>
@@ -174,13 +175,14 @@ class TallyClient:
 </ENVELOPE>"""
 
         try:
-            response_xml = self.send_request(tdl_request)
+            response_xml = self.send_request(tdl_request, timeout=timeout)
             clean_xml = sanitize_tally_xml(response_xml)
             root = ET.fromstring(clean_xml)
             for ledger in root.findall(".//LEDGER"):
                 name = ledger.get("NAME") or ledger.findtext("NAME")
                 if name:
                     ledgers.add(name.strip())
+                    self.ledger_groups[name.strip()] = (ledger.findtext("PARENT") or "").strip()
         except Exception:
             pass
 
@@ -201,7 +203,7 @@ class TallyClient:
     </BODY>
 </ENVELOPE>"""
             try:
-                response_xml = self.send_request(request_xml)
+                response_xml = self.send_request(request_xml, timeout=timeout)
                 clean_xml = sanitize_tally_xml(response_xml)
                 root = ET.fromstring(clean_xml)
                 for ledger in root.findall(".//LEDGER"):
@@ -220,6 +222,8 @@ class TallyClient:
         self, ledger_name: str, parent_group: str = "Sundry Creditors"
     ) -> Dict[str, str]:
         """Creates a ledger using clean schema defaults without F11 bill-wise conflicts."""
+        if not str(self.company or "").strip():
+            return {"status": "FAILED", "message": "Select a Tally company before writing."}
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
@@ -291,6 +295,8 @@ class TallyClient:
         """Delete a ledger via Tally import ACTION=Delete. Never raises:
         Tally refuses ledgers with transactions, and callers (push
         rollback) must report that orphan instead of crashing."""
+        if not str(self.company or "").strip():
+            return {"status": "FAILED", "message": "Select a Tally company before writing."}
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company else "")
@@ -330,6 +336,8 @@ class TallyClient:
         if any(not str(e.get("ledger") or "").strip() for e in voucher_data["entries"]):
             return {"status": "FAILED", "message": "Missing ledger name."}
         optional_str = "Yes" if is_optional else "No"
+        if not str(self.company or "").strip():
+            return {"status": "FAILED", "message": "Select a Tally company before writing."}
         company_tag = (
             f"<SVCURRENTCOMPANY>{_xml_escape(self.company)}</SVCURRENTCOMPANY>"
             if self.company
@@ -433,9 +441,9 @@ class TallyClient:
             )
             return {"status": "FAILED", "message": err_msg.strip()}
 
-    def fetch_vouchers(self, limit: int = 300) -> List[Dict[str, Any]]:
+    def fetch_vouchers(self, limit: Optional[int] = 300, *, strict=False) -> List[Dict[str, Any]]:
         """
-        Exports recent Day Book vouchers from Tally XML Gateway for MIS & Reconciliation.
+        Exports booked Day Book vouchers only. A limit of None reads the full returned period.
         Returns normalized voucher dicts; returns [] cleanly if Tally is offline or unsupported.
         """
         company_tag = (
@@ -460,31 +468,47 @@ class TallyClient:
     </BODY>
 </ENVELOPE>"""
         try:
+            if not self.company:
+                raise ValueError("Select a company before reading the Day Book.")
             resp = self.send_request(xml_payload, timeout=15)
             clean_resp = sanitize_tally_xml(resp)
             root = ET.fromstring(clean_resp)
+            if root.find(".//LINEERROR") is not None or root.findtext(".//STATUS") == "0":
+                raise ValueError("Tally could not export the Day Book.")
         except Exception:
+            if strict:
+                raise
             return []
 
         vouchers: List[Dict[str, Any]] = []
-        for v_node in root.findall(".//VOUCHER")[:limit]:
+        for v_node in root.findall(".//VOUCHER"):
+            if limit is not None and len(vouchers) >= limit:
+                break
+            if any((v_node.findtext(flag) or "").strip().lower() in ("yes", "true", "1")
+                   for flag in ("ISOPTIONAL", "ISCANCELLED", "ISDELETED")):
+                continue
             vtype = (v_node.findtext("VOUCHERTYPENAME") or v_node.get("VCHTYPE") or "").strip()
             vdate = (v_node.findtext("DATE") or "").strip()
             narration = (v_node.findtext("NARRATION") or "").strip()
             ref = (v_node.findtext("REFERENCE") or v_node.findtext("VOUCHERNUMBER") or "").strip()
             entries = []
-            for e_node in v_node.findall(".//ALLLEDGERENTRIES.LIST"):
+            lines = v_node.findall("./ALLLEDGERENTRIES.LIST") or v_node.findall("./LEDGERENTRIES.LIST")
+            for e_node in lines:
                 lname = (e_node.findtext("LEDGERNAME") or "").strip()
                 try:
-                    amt = float(e_node.findtext("AMOUNT") or 0.0)
+                    amt = float(money((e_node.findtext("AMOUNT") or "").replace(",", "")))
                 except ValueError:
-                    amt = 0.0
+                    if strict:
+                        raise
+                    continue
                 if lname:
-                    entries.append({"ledger": lname, "amount": round(amt, 2)})
+                    entries.append({"ledger": lname, "amount": amt,
+                                    "parent_group": getattr(self, "ledger_groups", {}).get(lname, "")})
             if entries:
                 vouchers.append({
                     "date": vdate,
                     "voucher_type": vtype or "Journal",
+                    "party_ledger": (v_node.findtext("PARTYLEDGERNAME") or "").strip(),
                     "narration": narration,
                     "reference": ref,
                     "entries": entries,

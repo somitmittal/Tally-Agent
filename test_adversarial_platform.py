@@ -116,7 +116,9 @@ class AdversarialTest(unittest.TestCase):
         self.assertIn(code, (401, 403))
 
     # 3. Credit bypass: unregistered / suspended / empty balance ------
-    def test_unregistered_hosted_user_blocked(self):
+    @mock.patch.object(srv, "_auto_provision_workspace", side_effect=lambda user, *a, **kw: user)
+    def test_unregistered_hosted_user_blocked(self, provision):
+        # Simulate failed provisioning. Healthy sign-ins now get a default workspace.
         stranger = {"sub": "g-stranger", "email": "stranger@nowhere.in",
                     "provider": "google", "name": "Stranger",
                     "workspace_id": "stranger-ws"}
@@ -124,7 +126,7 @@ class AdversarialTest(unittest.TestCase):
                                {"text": "paid 100 cash rent"},
                                headers=self.cookie(stranger))
         self.assertEqual(code, 403, body)
-        self.assertIn("no workspace yet", json.dumps(body))
+        self.assertIn("could not be given a workspace", json.dumps(body))
 
     def test_suspended_and_empty_balance_cannot_spend(self):
         user, ws = make_user_ws("susp@adv.in", credits=50)

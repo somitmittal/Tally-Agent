@@ -12,6 +12,8 @@ Usage:
   python3 scripts/run_tests.py test_gap_slots # subset (names or paths)
 Exit 1 if any file fails. Per-file output is shown on failure.
 """
+import os
+import tempfile
 import subprocess
 import sys
 import time
@@ -36,9 +38,20 @@ def main() -> int:
     passed, failed = [], []
     for path in files:
         start = time.time()
-        proc = subprocess.run(
-            [sys.executable, "-m", "unittest", path.stem],
-            cwd=ROOT, capture_output=True, text=True, timeout=900)
+        # Three diagnostics have a script entry point and no unittest cases.
+        standalone = path.stem in {"test_all_banks", "test_baidu_direct", "test_baidu_benchmark"}
+        command = [sys.executable, str(path)] if standalone else [
+            sys.executable, "-m", "unittest", path.stem]
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, OLLAMA_HOST="http://127.0.0.1:9",
+                       TALLYBRIDGE_PHASE2_STATE=f"{tmp}/phase2.json",
+                       TALLYBRIDGE_PHASE4_STATE=f"{tmp}/phase4.json")
+            if path.stem.startswith("test_ai_"):
+                subprocess.run([sys.executable, "-c",
+                    "from ecosystem_phase2 import load_phase2_demo; load_phase2_demo()"],
+                    cwd=ROOT, env=env, check=True)
+            proc = subprocess.run(command, env=env, cwd=ROOT, capture_output=True,
+                                  text=True, timeout=900)
         elapsed = time.time() - start
         # unittest summary goes to stderr: "Ran N tests" + OK/FAILED.
         summary = [ln for ln in proc.stderr.splitlines()

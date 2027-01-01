@@ -169,16 +169,383 @@
       if (chip) { const inp = $('nlEntryInput'); if (inp) inp.value = chip.dataset.nlExample; draftFromText(chip.dataset.nlExample); }
     });
     const btn = $('btnNlDraft'), inp = $('nlEntryInput');
-    if (btn) btn.addEventListener('click', () => inp && draftFromText(inp.value));
-    if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') draftFromText(inp.value); });
-    const voice = $('btnNlVoice');
-    if (voice) voice.addEventListener('click', () => {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { if (TB().showToast) TB().showToast('Voice input is not supported in this browser — type the entry instead.', 'info'); return; }
-      const rec = new SR(); rec.lang = 'en-IN';
-      rec.onresult = (ev) => { const txt = ev.results[0][0].transcript; if (inp) inp.value = txt; draftFromText(txt); };
-      rec.start();
+    let stopVoiceIfActive = null;
+    if (btn) btn.addEventListener('click', () => {
+      if (stopVoiceIfActive && stopVoiceIfActive(true)) return;
+      if (inp) draftFromText(inp.value);
     });
+    if (inp) inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if (stopVoiceIfActive && stopVoiceIfActive(true)) return;
+        draftFromText(inp.value);
+      }
+    });
+    const voice = $('btnNlVoice');
+    if (voice) {
+      let activeRec = null;
+      let mediaRecorder = null;
+      let mediaStream = null;
+      let audioChunks = [];
+      let timerId = null;
+      let recStartedAt = 0;
+      let isListening = false;
+      let isStarting = false;
+      let isTranscribing = false;
+      let userStopped = false;
+      let draftOnStop = true;
+      let finalTranscript = '';
+      let latestInterim = '';
+      let originalPlaceholder = '';
+      let hadError = false;
+      let whisperStatus = { available: false, model: 'base' };
+      const origHtml = voice.innerHTML;
+      const stopIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>';
+
+      post('/api/ai/voice/status', {}).then((s) => {
+        if (s && s.available) {
+          whisperStatus = s;
+          voice.title = `Local Whisper (${s.model}) — audio stays on this computer`;
+        }
+      }).catch(() => {});
+
+      const fmtElapsed = (ms) => {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+      };
+      const clearTimer = () => {
+        if (timerId) { clearInterval(timerId); timerId = null; }
+      };
+      const setVoiceUi = (listening, labelOverride) => {
+        isListening = listening;
+        voice.setAttribute('aria-pressed', listening ? 'true' : 'false');
+        voice.setAttribute('aria-label', listening ? 'Stop listening' : 'Start voice input');
+        voice.classList.toggle('border-destructive/40', listening);
+        voice.classList.toggle('bg-destructive/8', listening);
+        voice.classList.toggle('text-destructive-foreground', listening);
+        if (labelOverride) {
+          voice.disabled = true;
+          voice.textContent = labelOverride;
+          return;
+        }
+        voice.disabled = false;
+        if (listening) {
+          const suffix = recStartedAt ? ` · ${fmtElapsed(Date.now() - recStartedAt)}` : '';
+          voice.innerHTML = `${stopIconSvg} Stop listening${suffix}`;
+        } else {
+          voice.innerHTML = origHtml;
+        }
+      };
+      const normalizeSpokenText = (s) => {
+        let out = String(s || '');
+        out = out.replace(/(\d)\s*,\s*(?=\d)/g, '$1');
+        out = out.replace(
+          /(?<!\d)(?:\d{1,3}(?:[ \t]+\d{3})+|\d{1,2}(?:[ \t]+\d{2})+[ \t]+\d{3})(?:\.\d+)?(?!\d)/g,
+          (m) => m.replace(/[ \t]+/g, ''),
+        );
+        out = out.replace(/₹\s+(?=\d)/g, '₹');
+        out = out.replace(/(\d+(?:\.\d+)?)\s*(?:%|per\s*cent|percent)\b/gi, '$1%');
+        out = out.replace(/\s+([,.;:?!])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+        return out;
+      };
+      const pickBestAlternative = (result) => {
+        if (!result || !result.length) return '';
+        let best = (result[0] && result[0].transcript) || '';
+        const topConf = (result[0] && result[0].confidence) || 0;
+        for (let j = 1; j < result.length; j++) {
+          const alt = result[j];
+          if (!alt || !alt.transcript) continue;
+          const conf = alt.confidence || 0;
+          if (conf >= topConf - 0.12 && /\d/.test(alt.transcript) && !/\d/.test(best)) {
+            best = alt.transcript;
+          }
+        }
+        return best;
+      };
+      const showVoiceStatus = (msg, kind = 'info') => {
+        const box = $('nlEntryResult');
+        if (box) box.innerHTML = `<p class="${kind === 'error' ? 'ai-flag' : 'ai-note'}">${esc(msg)}</p>`;
+        if (TB().showToast) TB().showToast(msg, kind);
+      };
+      const errorMessage = (code) => {
+        switch (code) {
+          case 'not-allowed':
+          case 'service-not-allowed':
+            return 'Microphone access was blocked. Allow microphone permission in your browser site settings and try again.';
+          case 'audio-capture':
+            return 'No microphone was found. Connect or enable a microphone and try again.';
+          case 'no-speech':
+            return '';
+          case 'network':
+            return 'Voice recognition service could not be reached. Check your internet connection or browser speech settings.';
+          case 'aborted':
+            return '';
+          default:
+            return `Voice input failed (${code || 'unknown error'}). Try again or type the entry.`;
+        }
+      };
+      const releaseStream = () => {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+      };
+      const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || '');
+          const comma = res.indexOf(',');
+          resolve(comma >= 0 ? res.slice(comma + 1) : res);
+        };
+        reader.onerror = () => reject(reader.error || new Error('Could not read audio recording.'));
+        reader.readAsDataURL(blob);
+      });
+      const finishSession = (shouldDraft) => {
+        clearTimer();
+        recStartedAt = 0;
+        setVoiceUi(false);
+        activeRec = null;
+        isStarting = false;
+        if (inp) inp.placeholder = originalPlaceholder;
+        const spoken = normalizeSpokenText((finalTranscript + ' ' + latestInterim).trim());
+        finalTranscript = '';
+        latestInterim = '';
+        if (spoken && inp) inp.value = spoken;
+        if (shouldDraft && !hadError) {
+          if (spoken) draftFromText(spoken);
+          else showVoiceStatus('Didn’t catch anything — click Voice and try speaking again.', 'info');
+        }
+      };
+      stopVoiceIfActive = (shouldDraft = true) => {
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+          draftOnStop = shouldDraft;
+          try { mediaRecorder.stop(); } catch (e) { releaseStream(); clearTimer(); setVoiceUi(false); }
+          return true;
+        }
+        if (isListening || activeRec) {
+          userStopped = true;
+          draftOnStop = shouldDraft;
+          const rec = activeRec;
+          try { rec && rec.stop(); } catch (e) { finishSession(shouldDraft); }
+          return true;
+        }
+        return false;
+      };
+      const startRecognizer = (SR) => {
+        const rec = new SR();
+        activeRec = rec;
+        rec.lang = 'en-IN';
+        rec.interimResults = true;
+        rec.maxAlternatives = 3;
+        rec.continuous = true;
+        rec.onstart = () => {
+          isStarting = false;
+          recStartedAt = Date.now();
+          clearTimer();
+          timerId = setInterval(() => { if (isListening) setVoiceUi(true); }, 1000);
+          setVoiceUi(true);
+          if (inp) inp.placeholder = 'Listening… speak your full entry';
+          const box = $('nlEntryResult');
+          if (box) box.innerHTML = '<p class="ai-note">Listening… speak your full entry, then click <strong>Stop listening</strong>.</p>';
+        };
+        rec.onresult = (ev) => {
+          latestInterim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const res = ev.results[i];
+            const chunk = pickBestAlternative(res);
+            if (res.isFinal) finalTranscript += chunk + ' ';
+            else latestInterim += chunk;
+          }
+          const combined = normalizeSpokenText((finalTranscript + latestInterim).trim());
+          if (inp && combined) inp.value = combined;
+        };
+        rec.onerror = (ev) => {
+          const code = ev && ev.error;
+          if (code === 'no-speech' && !userStopped) return;
+          hadError = true;
+          userStopped = true;
+          const msg = errorMessage(code);
+          if (msg) showVoiceStatus(msg, 'error');
+        };
+        rec.onend = () => {
+          if (!userStopped && !hadError) {
+            try {
+              startRecognizer(SR);
+              return;
+            } catch (e) { /* fall through and finalize */ }
+          }
+          finishSession(draftOnStop);
+        };
+        rec.start();
+      };
+      const requestMicStream = async () => {
+        if (!window.isSecureContext) {
+          showVoiceStatus('Voice input requires HTTPS or localhost. Open the app on localhost or HTTPS.', 'error');
+          return null;
+        }
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+          return 'unavailable';
+        }
+        try {
+          if (navigator.permissions && navigator.permissions.query) {
+            const perm = await navigator.permissions.query({ name: 'microphone' });
+            if (perm && perm.state === 'denied') {
+              showVoiceStatus('Microphone is blocked for this site. Click the site settings icon next to the address bar, set Microphone to Allow, and try again.', 'error');
+              return null;
+            }
+          }
+        } catch (e) { /* permissions API may not support microphone query */ }
+        try {
+          const box = $('nlEntryResult');
+          if (box) box.innerHTML = '<p class="ai-note">Requesting microphone permission…</p>';
+          return await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+        } catch (err) {
+          const name = err && err.name;
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            showVoiceStatus('Microphone permission denied. Click the site settings icon next to the address bar, allow Microphone, and try again.', 'error');
+          } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            showVoiceStatus('No microphone found. Connect or enable a microphone and try again.', 'error');
+          } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+            showVoiceStatus('Microphone is in use by another app. Close it and try again.', 'error');
+          } else {
+            showVoiceStatus('Could not access microphone: ' + (err && err.message ? err.message : 'unknown error'), 'error');
+          }
+          return null;
+        }
+      };
+      const startWhisperRecording = (stream) => {
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+        const chosenMime = (typeof MediaRecorder.isTypeSupported === 'function')
+          ? (candidates.find((t) => MediaRecorder.isTypeSupported(t)) || '')
+          : '';
+        const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+        mediaStream = stream;
+        mediaRecorder = recorder;
+        audioChunks = [];
+        draftOnStop = true;
+        originalPlaceholder = inp ? inp.placeholder : '';
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+        };
+        recorder.onerror = (ev) => {
+          clearTimer();
+          releaseStream();
+          mediaRecorder = null;
+          isStarting = false;
+          setVoiceUi(false);
+          if (inp) inp.placeholder = originalPlaceholder;
+          showVoiceStatus('Recording failed: ' + ((ev && ev.error && ev.error.message) || 'unknown error'), 'error');
+        };
+        recorder.onstop = async () => {
+          clearTimer();
+          recStartedAt = 0;
+          const mimeType = recorder.mimeType || chosenMime || 'audio/webm';
+          const blob = new Blob(audioChunks, { type: mimeType });
+          audioChunks = [];
+          mediaRecorder = null;
+          releaseStream();
+          if (inp) inp.placeholder = originalPlaceholder;
+          if (!blob.size) {
+            setVoiceUi(false);
+            showVoiceStatus('Didn’t catch any audio — click Voice and try again.', 'info');
+            return;
+          }
+          isTranscribing = true;
+          setVoiceUi(false, 'Transcribing…');
+          const box = $('nlEntryResult');
+          if (box) box.innerHTML = `<p class="ai-note ai-progress"><span class="ai-spinner"></span><span>Transcribing locally with Whisper (${esc(whisperStatus.model || 'base')})…</span></p>`;
+          try {
+            const audioBase64 = await blobToBase64(blob);
+            const j = await post('/api/ai/transcribe', { audio_base64: audioBase64, mime_type: mimeType });
+            const text = normalizeSpokenText(j && j.transcript);
+            isTranscribing = false;
+            setVoiceUi(false);
+            if (!text) {
+              showVoiceStatus('No speech detected in the recording — try speaking closer to the mic.', 'info');
+              return;
+            }
+            if (inp) inp.value = text;
+            if (draftOnStop) draftFromText(text);
+          } catch (err) {
+            isTranscribing = false;
+            setVoiceUi(false);
+            showVoiceStatus(err && err.message ? err.message : 'Local transcription failed.', 'error');
+          }
+        };
+        recorder.start(250);
+        isStarting = false;
+        recStartedAt = Date.now();
+        clearTimer();
+        timerId = setInterval(() => { if (isListening) setVoiceUi(true); }, 1000);
+        setVoiceUi(true);
+        if (inp) inp.placeholder = 'Recording… speak your full entry';
+        const box = $('nlEntryResult');
+        if (box) box.innerHTML = `<p class="ai-note">Recording locally (Whisper ${esc(whisperStatus.model || 'base')}) — speak your full entry, then click <strong>Stop listening</strong>.</p>`;
+      };
+      voice.addEventListener('click', async () => {
+        if (isTranscribing) return;
+        if (isListening || (mediaRecorder && mediaRecorder.state !== 'inactive')) {
+          stopVoiceIfActive(true);
+          return;
+        }
+        if (isStarting) return;
+        isStarting = true;
+
+        const useWhisper = !!(whisperStatus.available && typeof window.MediaRecorder === 'function');
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!useWhisper && !SR) {
+          isStarting = false;
+          showVoiceStatus('Voice input is not supported in this browser. Use Chrome or Edge, or type the entry.', 'info');
+          return;
+        }
+
+        const stream = await requestMicStream();
+        if (stream === null) {
+          isStarting = false;
+          return;
+        }
+
+        if (useWhisper && stream !== 'unavailable') {
+          try {
+            startWhisperRecording(stream);
+            return;
+          } catch (err) {
+            releaseStream();
+            if (!SR) {
+              isStarting = false;
+              setVoiceUi(false);
+              showVoiceStatus('Could not start recording: ' + (err && err.message ? err.message : 'unknown error'), 'error');
+              return;
+            }
+          }
+        } else if (stream && stream !== 'unavailable') {
+          stream.getTracks().forEach((t) => t.stop());
+        }
+
+        if (!SR) {
+          isStarting = false;
+          showVoiceStatus('Voice input is not available on this browser.', 'error');
+          return;
+        }
+        userStopped = false;
+        draftOnStop = true;
+        hadError = false;
+        finalTranscript = '';
+        latestInterim = '';
+        originalPlaceholder = inp ? inp.placeholder : '';
+        if (inp) inp.value = '';
+        try {
+          startRecognizer(SR);
+        } catch (err) {
+          isStarting = false;
+          hadError = true;
+          setVoiceUi(false);
+          activeRec = null;
+          showVoiceStatus('Could not start microphone: ' + (err && err.message ? err.message : 'unknown error'), 'error');
+        }
+      });
+    }
   }
 
   // ---------------------------------------------------------- copilot

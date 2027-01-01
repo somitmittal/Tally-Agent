@@ -176,6 +176,7 @@ class OpenRouterTests(unittest.TestCase):
 
     def test_engine_status_and_setup(self):
         env = {"OPENROUTER_API_KEY": "sk-or-test-not-real",
+               "TALLYBRIDGE_LLM_PROVIDER": "openrouter",
                "TALLYBRIDGE_OPENROUTER_CONSENT": "yes"}
         with mock.patch.dict(os.environ, env, clear=False):
             os.environ.pop("OPENROUTER_BASE_URL", None)

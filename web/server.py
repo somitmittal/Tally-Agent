@@ -212,6 +212,8 @@ def _is_mock() -> bool:
 
 def get_tally_client(company: Optional[str] = None) -> TallyClient:
     target_company = company if company is not None else _selected_company()
+    if _is_demo_workspace():
+        target_company = "Demo company"
     # Hosted fail-closed at the client factory: every Tally read/write
     # path (parse, batch, reconcile, analytics, create ledger, push)
     # inherits the admin-bound company ACL. Demo and local mode exempt.
@@ -1629,6 +1631,26 @@ def _parse_multipart(body: bytes, content_type: str):
     return None, None, None
 
 
+def _parse_multipart_field(body: bytes, content_type: str, field_name: str) -> Optional[str]:
+    """Extract a plain text field from multipart/form-data."""
+    match = re.search(r"boundary=([^;]+)", content_type or "")
+    if not match:
+        return None
+    boundary = match.group(1).strip().strip('"').encode()
+    needle = f'name="{field_name}"'.encode("utf-8")
+    for part in body.split(b"--" + boundary):
+        header, sep, data = part.partition(b"\r\n\r\n")
+        if not sep or needle not in header:
+            continue
+        if b'filename="' in header:
+            continue
+        if data.endswith(b"\r\n"):
+            data = data[:-2]
+        val = data.decode("utf-8", "ignore")
+        return val if val else None
+    return None
+
+
 def _make_parser(ocr_engine="local"):
     """UniversalAIParser, with the admin Cloud AI key slot applied when
     (and only when) this request will actually egress to that provider.
@@ -1679,7 +1701,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Permissions-Policy",
-                             "camera=(), microphone=(), geolocation=()")
+                             "camera=(self), microphone=(self), geolocation=()")
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self'; script-src 'self' 'unsafe-inline'; "
@@ -2266,13 +2288,19 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._mobile_error(
                 "File is too large (25 MB limit).", 413)
         content_type = self.headers.get("Content-Type") or ""
-        filename, file_bytes = None, None
+        filename, file_bytes, file_password = None, None, None
         if "multipart/form-data" in content_type:
             filename, file_bytes, _ = _parse_multipart(raw, content_type)
+            file_password = (
+                _parse_multipart_field(raw, content_type, "password")
+                or _parse_multipart_field(raw, content_type, "pdf_password")
+                or None
+            )
         else:
             try:
                 body = json.loads(raw.decode("utf-8")) if raw else {}
                 filename = str(body.get("filename") or "upload.bin")
+                file_password = body.get("password") or body.get("pdf_password") or None
                 data = str(body.get("file_data") or "")
                 if "," in data:
                     data = data.split(",", 1)[1]
@@ -2308,8 +2336,19 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         parsed = []
         try:
             parser = _make_parser("local")
-            raw_vouchers = parser.parse_file(str(saved), ocr_engine="local")
+            raw_vouchers = parser.parse_file(
+                str(saved), pdf_password=file_password, ocr_engine="local")
             parsed = UniversalAIParser.match_ledgers(raw_vouchers or [], [])
+        except PermissionError as pe:
+            err_msg = str(pe).replace(saved.name, filename or safe_name)
+            return self._send_json_raw(
+                {
+                    "error": err_msg,
+                    "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                    "filename": filename or safe_name,
+                },
+                status=400,
+            )
         except Exception:
             traceback.print_exc()  # server log only; client gets honest draft
             parsed = []
@@ -2470,7 +2509,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
 
     _SLOW_PATHS = ("/api/parse", "/api/parse/batch", "/api/push",
                    "/api/create_ledger", "/api/ai/copilot", "/api/ai/entry",
-                   "/api/ai/engine-test", "/api/sample/load")
+                   "/api/ai/transcribe", "/api/ai/engine-test", "/api/sample/load")
 
     def _begin_request(self):
         self._security_headers_sent = False
@@ -3554,6 +3593,32 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                         "brief": morning_brief(q, inbox),
                                         "pending_decisions": inbox["pending_count"],
                                         "clients": self._client_master()})
+            if path == "/api/ai/voice/status":
+                import local_whisper as _lw
+                return self._send_json({"success": True, **_lw.status()})
+            if path == "/api/ai/transcribe":
+                import base64 as _b64
+                import local_whisper as _lw
+                if not _lw.is_available():
+                    return self._send_error(
+                        "Local Whisper is not installed on this server.", status=503)
+                raw_b64 = str(body.get("audio_base64") or "")
+                if not raw_b64:
+                    return self._send_error("Missing audio_base64.", status=400)
+                if len(raw_b64) > int(_lw.MAX_AUDIO_BYTES * 1.4):
+                    return self._send_error("Audio recording is too large (max 10 MB).", status=413)
+                try:
+                    audio_bytes = _b64.b64decode(raw_b64, validate=False)
+                except Exception:
+                    return self._send_error("Invalid audio encoding.", status=400)
+                try:
+                    out = _lw.transcribe_audio(
+                        audio_bytes, mime_type=str(body.get("mime_type") or "audio/webm"))
+                except ValueError as exc:
+                    return self._send_error(str(exc), status=400)
+                except Exception as exc:
+                    return self._send_error(f"Local transcription failed: {exc}", status=500)
+                return self._send_json(out)
             if path == "/api/ai/engine-test":
                 if self._is_demo_user():
                     return self._send_error("Cloud AI is not available in the demo. Sign in to use it.", status=403)
@@ -3790,6 +3855,27 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                        "few minutes for scanned files. Keep this tab open.",
         }, status=202)
 
+    def _load_tally_ledgers_for_parse(self, user, is_mock: bool) -> Tuple[List[str], Optional[str]]:
+        """Fetch Tally masters without blocking demo mode or hanging on an offline Tally port."""
+        if _is_demo_workspace() or self._is_demo_user(user):
+            return list(_mock_masters), None
+        if not _platform_exempt(user):
+            # Hosted: match against connector-synced masters cache.
+            # The server must never probe its own localhost:9000 and
+            # report "0 in Tally" for a customer's real books.
+            cache = _cached_masters(user)
+            return list((cache or {}).get("masters") or []), (cache or {}).get("synced_at")
+        ledgers: List[str] = []
+        try:
+            client = get_tally_client()
+            if client.is_connected(timeout=1):
+                ledgers = client.fetch_master_ledgers(timeout=10) or []
+        except Exception:
+            ledgers = []
+        if is_mock and not ledgers:
+            ledgers = list(_mock_masters)
+        return ledgers, None
+
     def _process_file_path(self, file_path: Path, pdf_password: Optional[str] = None, ocr_engine: str = "auto", source: str = "upload", cloud_consent: bool = False):
         ext = file_path.suffix.lower()
         if ext not in SUPPORTED_EXTENSIONS:
@@ -3817,25 +3903,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if _charge_err:
             return self._send_error(_charge_err[1], status=_charge_err[0])
         is_mock = _is_mock()
-        tally_ledgers: List[str] = []
-        masters_synced_at = None
-        if not _platform_exempt(self._current_user()):
-            # Hosted: match against connector-synced masters cache.
-            # The server must never probe its own localhost:9000 and
-            # report "0 in Tally" for a customer's real books.
-            cache = _cached_masters(self._current_user())
-            tally_ledgers = list((cache or {}).get("masters") or [])
-            masters_synced_at = (cache or {}).get("synced_at")
-        else:
-            try:
-                client = get_tally_client()
-                tally_ledgers = client.fetch_master_ledgers() or []
-            except Exception:
-                tally_ledgers = []
-            if is_mock and not tally_ledgers:
-                tally_ledgers = list(_mock_masters)
 
-        # 2. Extract with AI Parser
+        # 2. Extract with AI Parser first so password-protected / invalid
+        # files respond immediately without waiting on Tally.
         try:
             parser = _make_parser(ocr_engine)
             raw_vouchers = parser.parse_file(
@@ -3865,6 +3935,10 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "No financial transactions or vouchers could be "
                 "extracted from this document. No credit was charged "
                 "— parsing is included.")
+
+        tally_ledgers, masters_synced_at = self._load_tally_ledgers_for_parse(
+            self._current_user(), is_mock
+        )
 
         # 3. Match against Tally Masters (resolving 1 primary Tally account for the whole file)
         file_account = UniversalAIParser.resolve_file_account(raw_vouchers, tally_ledgers)
@@ -3996,23 +4070,22 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not self._valid_voucher_rows(vouchers):
             return self._send_error("Invalid ledger entries or amounts. Use at most two decimal places.")
         validated = []
-        all_balanced = True
-        total_dr = 0.0
-        total_cr = 0.0
+        all_balanced = bool(vouchers)
+        total_dr = total_cr = money(0)
 
         for idx, v in enumerate(vouchers, 1):
             is_bal = validate_voucher_balance(v)
             if not is_bal:
                 all_balanced = False
 
-            v_dr = sum(abs(float(e["amount"])) for e in v.get("entries", []) if float(e.get("amount", 0)) < 0)
-            v_cr = sum(float(e.get("amount", 0)) for e in v.get("entries", []) if float(e.get("amount", 0)) > 0)
-
+            amounts = [money(e["amount"]) for e in v["entries"]]
+            v_dr = -sum(amount for amount in amounts if amount < 0)
+            v_cr = sum(amount for amount in amounts if amount > 0)
             v_copy = dict(v)
             v_copy["is_balanced"] = is_bal
-            v_copy["total_debit"] = round(v_dr, 2)
-            v_copy["total_credit"] = round(v_cr, 2)
-            v_copy["diff"] = round(abs(v_dr - v_cr), 2)
+            v_copy["total_debit"] = float(v_dr)
+            v_copy["total_credit"] = float(v_cr)
+            v_copy["diff"] = float(abs(v_dr - v_cr))
             validated.append(v_copy)
 
             total_dr += v_dr
@@ -4021,8 +4094,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         return self._send_json({
             "success": True,
             "all_balanced": all_balanced,
-            "total_debit": round(total_dr, 2),
-            "total_credit": round(total_cr, 2),
+            "total_debit": float(total_dr),
+            "total_credit": float(total_cr),
             "vouchers": validated,
         })
 
@@ -4289,6 +4362,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "queued_count": queued_count,
             "failure_count": failure_count,
             "skipped_count": len(skipped_results),
+            "already_posted_count": sum(bool(r.get("already_posted")) for r in skipped_results),
             "is_optional": push_as_optional,
             "company": company,
             "workspace_id": workspace["id"],
@@ -4439,10 +4513,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             _already = sum(1 for r in skipped_results
                            if r.get("status") == "SUCCESS")
             return self._send_json({
-                "success": bool(_already), "total": len(vouchers),
-                "success_count": _already,
+                "success": _already == len(vouchers), "total": len(vouchers),
+                # A replay stays Completed in the UI but creates zero new entries.
+                "success_count": 0, "already_posted_count": _already,
                 "failure_count": 0,
-                "skipped_count": len(skipped_results) - _already,
+                "skipped_count": len(skipped_results),
                 "is_optional": _strict_bool(body.get("is_optional", True), default=True),
                 "new_masters_created": 0, "registered_masters": [],
                 "results": skipped_results,
@@ -4779,6 +4854,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             "success_count": success_count,
             "failure_count": failure_count,
             "skipped_count": len(skipped_results),
+            "already_posted_count": sum(bool(r.get("already_posted")) for r in skipped_results),
             "is_optional": push_as_optional,
             "new_masters_created": len(registered_masters),
             "registered_masters": registered_masters,
@@ -4836,19 +4912,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_error(_charge_err[1], status=_charge_err[0])
 
         is_mock = _is_mock()
-        tally_ledgers: List[str] = []
-        masters_synced_at = None
-        if not _platform_exempt(self._current_user()):
-            cache = _cached_masters(self._current_user())
-            tally_ledgers = list((cache or {}).get("masters") or [])
-            masters_synced_at = (cache or {}).get("synced_at")
-        else:
-            try:
-                tally_ledgers = get_tally_client().fetch_master_ledgers() or []
-            except Exception:
-                tally_ledgers = []
-            if is_mock and not tally_ledgers:
-                tally_ledgers = list(_mock_masters)
+        tally_ledgers, masters_synced_at = self._load_tally_ledgers_for_parse(
+            self._current_user(), is_mock
+        )
 
         parser = _make_parser(ocr_engine)
         combined_vouchers: List[Dict[str, Any]] = []
@@ -4882,25 +4948,26 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     file_summaries.append({"filename": fname, "count": 0, "status": "EMPTY"})
             except PermissionError as pe:
                 err_code = getattr(pe, "error_code", "PASSWORD_REQUIRED")
+                err_msg = str(pe).replace(saved_path.name, fname)
                 locked_files.append({
                     "filename": fname,
                     "error_code": err_code,
-                    "error": str(pe),
+                    "error": err_msg,
                 })
                 if first_pw_error is None:
-                    first_pw_error = (pe, fname)
-                file_summaries.append({"filename": fname, "count": 0, "status": f"LOCKED: {pe}"})
+                    first_pw_error = (err_code, err_msg, fname)
+                file_summaries.append({"filename": fname, "count": 0, "status": f"LOCKED: {err_msg}"})
             except Exception as exc:
                 file_summaries.append({"filename": fname, "count": 0, "status": f"ERROR: {exc}"})
 
         if not combined_vouchers:
             if first_pw_error is not None:
-                pe, fname = first_pw_error
+                err_code, err_msg, fname = first_pw_error
                 return self._send_json(
                     {
                         "success": False,
-                        "error": str(pe),
-                        "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                        "error": err_msg,
+                        "error_code": err_code,
                         "filename": fname,
                         "locked_files": locked_files,
                     },
@@ -4977,15 +5044,44 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         audit = audit_vouchers_compliance(vouchers)
         return self._send_json({"success": True, "compliance_audit": audit})
 
+    def _booked_vouchers(self):
+        if _is_mock():
+            return []
+        if not getattr(_REQ, "local_mode", False):
+            raise ValueError("Upload a purchase register or use staged entries for hosted reporting.")
+        client = get_tally_client()
+        if not client.company or client.get_company_info()["name"] != client.company:
+            raise ValueError("Select an open Tally company to load its Day Book.")
+        if not client.fetch_master_ledgers():
+            raise ValueError("Unable to load Tally ledger groups.")
+        return client.fetch_vouchers(limit=None, strict=True)
+
     def _handle_gst_reconcile(self, body: Dict):
         g2b_name = (body.get("gstr2b_filename") or "").strip()
         g2b_data = body.get("gstr2b_data") or ""
         if not g2b_data:
             return self._send_error("Please upload a GSTR-2B file (JSON, Excel, or CSV).")
+        fallback_pw = body.get("password") or body.get("pdf_password") or None
+        g2b_pw = body.get("gstr2b_password") or fallback_pw
+        books_pw = body.get("books_password") or fallback_pw
 
+        g2b_path = None
         try:
             g2b_path = self._save_b64_upload(g2b_name or "gstr2b.json", g2b_data)
-            g2b_items = parse_gstr2b_file(g2b_path)
+            g2b_items = parse_gstr2b_file(g2b_path, password=g2b_pw)
+        except PermissionError as pe:
+            display_name = g2b_name or (g2b_path.name if g2b_path else "GSTR-2B file")
+            err_msg = str(pe).replace(g2b_path.name, display_name) if g2b_path else str(pe)
+            return self._send_json(
+                {
+                    "success": False,
+                    "error": err_msg,
+                    "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                    "filename": display_name,
+                    "field": "gstr2b",
+                },
+                status=400,
+            )
         except Exception as exc:
             return self._send_error(f"Failed to parse GSTR-2B file: {exc}")
 
@@ -4993,16 +5089,30 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         books_name = (body.get("books_filename") or "").strip()
         staged_vouchers = body.get("staged_vouchers") or []
 
+        books_path = None
         try:
             if books_data:
                 books_path = self._save_b64_upload(books_name or "purchase_register.xlsx", books_data)
-                book_items = parse_purchase_register_file(books_path)
+                book_items = parse_purchase_register_file(books_path, password=books_pw)
             elif staged_vouchers:
                 book_items = vouchers_to_purchase_register(staged_vouchers)
             else:
                 # Fallback: try fetching live vouchers from Tally
-                tally_vouchers = get_tally_client().fetch_vouchers(limit=300)
+                tally_vouchers = self._booked_vouchers()
                 book_items = vouchers_to_purchase_register(tally_vouchers)
+        except PermissionError as pe:
+            display_name = books_name or (books_path.name if books_path else "Purchase register")
+            err_msg = str(pe).replace(books_path.name, display_name) if books_path else str(pe)
+            return self._send_json(
+                {
+                    "success": False,
+                    "error": err_msg,
+                    "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                    "filename": display_name,
+                    "field": "books",
+                },
+                status=400,
+            )
         except Exception as exc:
             return self._send_error(f"Failed to parse Purchase Register: {exc}")
 
@@ -5043,19 +5153,19 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         include_tally = _strict_bool(body.get("include_tally", True), default=True)
         opening_cash = float(body.get("opening_cash", 0.0) or 0.0)
 
-        combined = list(staged)
-        tally_count = 0
-        if include_tally:
+        live = []
+        unavailable = False
+        if include_tally and not _is_mock():
             try:
-                tally_vouchers = get_tally_client().fetch_vouchers(limit=300)
-                if tally_vouchers:
-                    tally_count = len(tally_vouchers)
-                    combined.extend(tally_vouchers)
+                live = self._booked_vouchers()
             except Exception:
-                pass
-
-        analytics = compute_mis_analytics(combined, opening_cash_balance=opening_cash)
-        analytics["sources"] = {"staged_count": len(staged), "tally_live_count": tally_count}
+                unavailable = True
+        if include_tally:
+            staged = [v for v in staged if v.get("_pushStatus") != "SUCCESS"
+                      and v.get("status") != "completed" and not v.get("_postedOptional")]
+        analytics = compute_mis_analytics([*staged, *live], opening_cash_balance=opening_cash)
+        analytics["sources"] = {"staged_count": len(staged), "tally_live_count": len(live),
+                                "tally_unavailable": unavailable}
         return self._send_json({"success": True, **analytics})
 
     # -- Stuck-Money Desk -------------------------------------------------
@@ -5148,12 +5258,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
     def _handle_phase2(self, path: str, body: Dict):
         try:
             as_of = _phase2_parse_date(body.get("as_of"))
+            file_password = body.get("password") or body.get("pdf_password") or None
             if path == "/api/phase2/import/preview":
                 parsed = parse_import(
                     body.get("kind"), body.get("filename") or "upload",
                     self._phase2_file_bytes(body),
                     body.get("client") or "",
-                    body.get("direction") or "auto")
+                    body.get("direction") or "auto",
+                    password=file_password)
                 preview = {k: v for k, v in parsed.items() if k != "rows"}
                 preview["preview_rows"] = parsed["rows"][:20]
                 return self._send_json({"success": True, **preview})
@@ -5162,7 +5274,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     body.get("kind"), body.get("filename") or "upload",
                     self._phase2_file_bytes(body),
                     body.get("client") or "",
-                    body.get("direction") or "auto")
+                    body.get("direction") or "auto",
+                    password=file_password)
                 result = commit_import(parsed)
                 queue = phase2_queue(as_of=as_of)
                 return self._send_json(
@@ -5232,6 +5345,16 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                         "csv": csv_text})
             return self._send_error(f"Unknown Phase 2 endpoint {path}",
                                     status=404)
+        except PermissionError as pe:
+            return self._send_json(
+                {
+                    "success": False,
+                    "error": str(pe),
+                    "error_code": getattr(pe, "error_code", "PASSWORD_REQUIRED"),
+                    "filename": (body.get("filename") or "upload").strip(),
+                },
+                status=400,
+            )
         except ValueError as exc:
             return self._send_error(str(exc))
         except Exception as exc:

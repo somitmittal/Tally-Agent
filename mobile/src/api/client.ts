@@ -7,7 +7,12 @@ import { tokenStore } from '../storage/secure';
  * so every path below is the contract the platform backend must implement.
  */
 export class ApiError extends Error {
-  constructor(message: string, public status = 0, public offline = false) { super(message); }
+  constructor(
+    message: string,
+    public status = 0,
+    public offline = false,
+    public errorCode?: string,
+  ) { super(message); }
 }
 
 export interface BridgeApi {
@@ -16,7 +21,7 @@ export interface BridgeApi {
   selectWorkspace(id: string): Promise<Workspace>;
   credits(): Promise<Credits>;
   vouchers(status: VoucherStatus): Promise<Voucher[]>;
-  upload(file: UploadFile): Promise<Voucher>;
+  upload(file: UploadFile, password?: string): Promise<Voucher>;
   approve(id: string): Promise<Voucher>;
   reject(id: string, reason?: string): Promise<Voucher>;
   connectors(): Promise<Connector[]>;
@@ -61,10 +66,11 @@ export class HttpBridgeApi implements BridgeApi {
     try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON error page */ }
     if (res.status === 401) { this.onUnauthorized(); throw new ApiError('Your session has expired. Please sign in again.', 401); }
     if (!res.ok) {
-      const msg = (data as { error?: string; message?: string } | null)?.error
-        ?? (data as { message?: string } | null)?.message
+      const payload = data as { error?: string; message?: string; error_code?: string } | null;
+      const msg = payload?.error
+        ?? payload?.message
         ?? `Server error (${res.status}). Please try again.`;
-      throw new ApiError(msg, res.status);
+      throw new ApiError(msg, res.status, false, payload?.error_code);
     }
     return data as T;
   }
@@ -96,10 +102,11 @@ export class HttpBridgeApi implements BridgeApi {
     const r = await this.request<{ vouchers: Voucher[] }>(`/api/mobile/v1/vouchers?status=${status}`);
     return r.vouchers ?? [];
   }
-  upload(file: UploadFile) {
+  upload(file: UploadFile, password?: string) {
     const form = new FormData();
     // React Native FormData file part; cast keeps TS happy across RN/web typings.
     form.append('file', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
+    if (password) form.append('password', password);
     return this.request<Voucher>('/api/mobile/v1/uploads', { method: 'POST', body: form });
   }
   approve(id: string) { return this.post<Voucher>(`/api/mobile/v1/vouchers/${encodeURIComponent(id)}/approve`); }

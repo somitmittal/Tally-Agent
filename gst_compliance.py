@@ -300,7 +300,7 @@ def audit_vouchers_compliance(
     }
 
 
-def parse_gstr2b_file(file_path: Path) -> List[Dict[str, Any]]:
+def parse_gstr2b_file(file_path: Path, password: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Parses an official GST Portal GSTR-2B JSON file or Excel/CSV export
     into a normalized list of supplier invoice records.
@@ -356,7 +356,7 @@ def parse_gstr2b_file(file_path: Path) -> List[Dict[str, Any]]:
         return items
 
     # Excel / CSV fallback
-    df = _read_tabular_df(file_path)
+    df = _read_tabular_df(file_path, password=password)
     for _, row in df.iterrows():
         norm = _normalize_reg_row(row.to_dict(), source="GSTR-2B")
         if norm["invoice_no"] or norm["total_value"] > 0:
@@ -364,7 +364,7 @@ def parse_gstr2b_file(file_path: Path) -> List[Dict[str, Any]]:
     return items
 
 
-def parse_purchase_register_file(file_path: Path) -> List[Dict[str, Any]]:
+def parse_purchase_register_file(file_path: Path, password: Optional[str] = None) -> List[Dict[str, Any]]:
     """Parses a Tally / Excel / CSV / JSON purchase register into normalized records."""
     ext = file_path.suffix.lower()
     if ext == ".json":
@@ -373,7 +373,7 @@ def parse_purchase_register_file(file_path: Path) -> List[Dict[str, Any]]:
         rows = raw if isinstance(raw, list) else raw.get("vouchers", raw.get("items", []))
         return [_normalize_reg_row(r, source="Books") for r in rows]
 
-    df = _read_tabular_df(file_path)
+    df = _read_tabular_df(file_path, password=password)
     items = []
     for _, row in df.iterrows():
         norm = _normalize_reg_row(row.to_dict(), source="Books")

@@ -263,6 +263,7 @@ class IntegrationTest(unittest.TestCase):
         finally:
             service.reactivate_workspace(self.ws_id)
 
+    @mock.patch.dict(os.environ, {"LLM_BASE_URL": "https://api.openai.com/v1"})
     def test_cloud_consent_provider_bound(self):
         headers = {**self.cookie(), "X-Forwarded-For": "203.0.113.9"}
         body = {"filename": "s.csv", "file_data": CSV_B64,

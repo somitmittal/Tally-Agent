@@ -229,8 +229,10 @@ class CancelConsentMobileTests(_Base):
 
     def test_consent_copy_says_box_alone_does_nothing(self):
         html = (ROOT / "web/static/index.html").read_text(encoding="utf-8")
-        self.assertIn("ticking this box alone does nothing", html)
-        self.assertIn("TALLYBRIDGE_GEMINI_CONSENT=yes", html)
+        text = " ".join(html.split())
+        self.assertIn("ticking this box alone does nothing", text)
+        self.assertIn("either one off means nothing is sent", text)
+        self.assertIn("your administrator", text)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("either one off = nothing sent", readme)
 

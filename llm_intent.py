@@ -381,6 +381,19 @@ def engine_status(force: bool = False) -> Dict[str, Any]:
     return status
 
 
+def _probe_error(exc):
+    # Only disclose the status and a numeric wait. Provider responses may
+    # contain document data, keys or model identifiers.
+    reason = str(exc)
+    if reason.startswith("HTTP 404"):
+        return "Cloud AI returned HTTP 404. Ask the administrator to check the configured model."
+    if reason.startswith("HTTP 429"):
+        wait = re.search(r"Retry after (\d{1,6})s", reason)
+        return "Cloud AI quota or rate limit reached (HTTP 429)." + (
+            f" Retry after {wait[1]}s." if wait else "")
+    return "Cloud AI test call failed. Nothing else was sent."
+
+
 def test_connection(gemini_consent: bool = False,
                     openrouter_consent: bool = False) -> Dict[str, Any]:
     """Explicit user-triggered probe. Makes a REAL minimal call to the
@@ -421,7 +434,7 @@ def test_connection(gemini_consent: bool = False,
                     "message": "Connected — Cloud AI answered a real test call; figures still stay local."}
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
-                    "message": "Cloud AI test call failed. Nothing else was sent."}
+                    "message": _probe_error(exc)}
     if cfg["gemini_key_set"]:
         if not consent:
             return {"success": False, "engine": st,
@@ -437,7 +450,7 @@ def test_connection(gemini_consent: bool = False,
                     "message": "Connected — Cloud AI answered a real test call; figures still stay local."}
         except LLMUnavailable as exc:
             return {"success": False, "engine": st,
-                    "message": "Cloud AI test call failed. Nothing else was sent."}
+                    "message": _probe_error(exc)}
     if not st["ollama"]["host_ok"]:
         msg = "Local AI is not configured safely, so it was not used. Offline rules remain active."
     else:
@@ -1307,7 +1320,11 @@ def _explicit_date(text: str, today: date) -> Optional[date]:
 
 def _amount_near(text: str, keyword_pat: str) -> Optional[float]:
     """Plain-number amount stated next to a role keyword (invoice/discount…)."""
-    t = (text or "").lower()
+    t = re.sub(
+        r"(?<!\d)(?:\d{1,3}(?:[ \t]+\d{3})+|\d{1,2}(?:[ \t]+\d{2})+[ \t]+\d{3})(?:\.\d+)?(?!\d)",
+        lambda m: re.sub(r"[ \t]+", "", m.group(0)),
+        (text or "").lower(),
+    )
     mult = {"lakh": 100000, "lakhs": 100000, "hazaar": 1000, "hazar": 1000,
             "thousand": 1000, "crore": 10000000, "k": 1000}
     for pat in (keyword_pat + r"[^0-9₹]{0,20}(?:₹|rs\.?)?\s*([\d][\d,]*(?:\.\d+)?)"

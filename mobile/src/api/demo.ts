@@ -39,7 +39,7 @@ export class DemoBridgeApi implements BridgeApi {
   }
   async credits() { await delay(200); return { balance: 120, usedThisMonth: 35, plan: 'Demo (fictional)', paymentsLive: false }; }
   async vouchers(status: VoucherStatus) { await delay(250); return this.vouchers.filter(v => v.status === status); }
-  async upload(file: UploadFile) {
+  async upload(file: UploadFile, _password?: string) {
     await delay(900);
     const v: Voucher = { id: 'demo-' + Date.now(), date: new Date().toISOString().slice(0, 10), type: 'Purchase', party: 'Sample party (from ' + file.name + ')', narration: 'Demo parse — file never left this device', amount: 2500, status: 'pending', source: 'Demo upload', confidence: 0.9, createdAt: now(), entries: [{ ledger: 'Purchase Account', debit: 2500, credit: 0 }, { ledger: 'Sample party', debit: 0, credit: 2500 }] };
     this.vouchers = [v, ...this.vouchers]; return v;

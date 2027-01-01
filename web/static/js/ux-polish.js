@@ -102,9 +102,6 @@
       search();
       input.focus();
     }
-    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
-      document.getElementById('filePasswordModal')?.classList.add('hidden');
-    }
   });
 
   if (document.readyState === 'loading') {
