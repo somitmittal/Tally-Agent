@@ -41,7 +41,8 @@ export function Connector() {
       <details className="group self-start rounded-xl border border-zinc-200 bg-white px-5 dark:border-zinc-700 dark:bg-zinc-900">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 font-semibold">Package verification &amp; manual setup<ChevronDown className="shrink-0 transition-transform duration-300 ease-damped group-open:rotate-180" size={18}/></summary>
         <div className="space-y-4 pb-5 text-sm leading-6">
-          <p id="bundleInfo" className="font-mono text-xs leading-5">Loading package details…</p>
+          <p id="bundleInfo" className="wrap-anywhere font-mono text-xs leading-5">Loading package details…</p>
+          <p><strong>Tally on cloud?</strong> Run the connector in the same Windows session as TallyPrime.</p>
           <p>Check the SHA-256 checksum before running an unsigned download. For a ZIP, extract to a permanent folder such as <code>C:\BridgeAI\Connector</code>.</p>
           <p>IT administrators and Mac or Linux users can run these commands from the extracted folder.</p>
           <pre id="pairCommands" className="rounded-lg bg-zinc-100 p-3 text-xs leading-5 whitespace-pre-wrap dark:bg-zinc-800"/>

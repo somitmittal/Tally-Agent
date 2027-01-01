@@ -43,7 +43,7 @@ function SignUp() {
     <h2 id="signupTitle" className={heading}>Create your workspace</h2>
     <p className={`mt-2 text-sm ${muted}`}>Get 100 free starter credits. Review is included, and each voucher you post costs one credit.</p>
     <form id="signupForm" className="mt-5 flex flex-col gap-4">
-      <label className="grid gap-1.5 text-sm font-medium">Firm or workspace name<Field id="signupWorkspace" name="workspace_name" autoComplete="organization" required/></label>
+      <label className="grid gap-1.5 text-sm font-medium">Firm or workspace name (optional)<Field id="signupWorkspace" name="workspace_name" autoComplete="organization"/></label>
       <label className="grid gap-1.5 text-sm font-medium">Your name (optional)<Field id="signupName" name="display_name" autoComplete="name"/></label>
       <label className="grid gap-1.5 text-sm font-medium">Work email<Field id="signupEmail" type="email" name="email" autoComplete="email" required/></label>
       <label className="grid gap-1.5 text-sm font-medium">Password<Field id="signupPassword" type="password" name="password" minLength={10} placeholder="At least 10 characters" autoComplete="new-password" required/></label>
@@ -62,7 +62,7 @@ function About() {
       <form method="dialog"><Button tone="quiet" type="submit" aria-label="Close"><X size={18}/></Button></form>
     </div>
     <div className="mt-3 grid gap-4 text-sm leading-relaxed">
-      <p>Draft entries from statements, invoices or a sentence. Review each voucher before it goes to Tally. New workspaces include 100 starter credits.</p>
+      <p>Draft entries from statements, invoices or a sentence. Review each voucher before it goes to Tally. Your first workspace includes 100 starter credits.</p>
       <p id="localityWedge">Hosted workspace processing keeps Tally on your PC. Cloud AI requires your consent.</p>
       <p>The demo uses sample clients and amounts. Nothing is filed, sent or posted.</p>
       <details id="demoStory"><summary className="cursor-pointer font-semibold">See a sample workspace</summary>
@@ -71,7 +71,7 @@ function About() {
       <h3 className="font-semibold text-inherit">Connect TallyPrime</h3>
       <p>Install the connector on the Windows PC running TallyPrime. <strong>Tally on cloud?</strong> Install it in the same Windows session as Tally. The developer bundle is unsigned. Verify its checksum in the guide.</p>
       <div className="flex flex-wrap gap-3">
-        <a className={link} href="/api/connector/download">Download Tally connector (.zip)</a>
+        <a className={link} href="/api/connector/download">Download Tally connector</a>
         <a className={link} href="/connector">Pairing guide <ArrowUpRight size={16}/></a>
       </div>
       <Button tone="outline" id="btnResendVerify">Resend verification email</Button>

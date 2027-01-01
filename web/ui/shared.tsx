@@ -1,9 +1,7 @@
 import React from 'react';
-import { InputBase } from '@mui/material';
-import { Button as CrossButton, type ButtonProps } from './cross-ui/Button';
+import { Button as CossButton, type ButtonProps } from './coss/button';
+import { Input } from './coss/input';
 
-// Cross UI Kit 3d58055, https://github.com/crossuikit/crossuikit
-// InputBase is the same Material primitive layer used by the kit.
 export const buttonBase = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg font-sans text-sm font-semibold normal-case tracking-normal shadow-none transition duration-300 ease-damped hover:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:opacity-60 motion-safe:active:scale-98 motion-reduce:transition-none';
 export const variants = {
   primary: 'bg-teal-800 text-white hover:bg-teal-900 dark:bg-teal-300 dark:text-teal-950 dark:hover:bg-teal-200',
@@ -13,18 +11,25 @@ export const variants = {
   demo: 'border border-teal-950/40 bg-transparent text-teal-950 hover:bg-teal-900/10',
 };
 
-export function Button({tone = 'primary', className = '', ...props}: ButtonProps & {tone?: keyof typeof variants; href?: string}) {
+const tones = {primary:'default', outline:'outline', quiet:'ghost', link:'link', demo:'outline'} as const;
+
+export function Button({tone = 'primary', className = '', href, fullWidth, ...props}:
+  Omit<ButtonProps, 'className'> & {tone?: keyof typeof variants; className?: string; href?: string; fullWidth?: boolean}) {
   const size = tone === 'link' ? 'p-0' : 'px-4 py-2';
-  return <CrossButton disableElevation disableRipple type="button" {...props}
-    className={`${buttonBase} ${variants[tone]} ${size} ${className}`} />;
+  return <CossButton variant={tones[tone]} render={href ? <a href={href}/> : undefined} {...props}
+    className={`${buttonBase} h-auto sm:h-auto whitespace-normal ${variants[tone]} ${size} ${fullWidth ? 'w-full' : ''} ${className}`}/>;
 }
 
 export function Field({icon, endAdornment, ...props}: React.InputHTMLAttributes<HTMLInputElement> & {
   icon?: React.ReactNode; endAdornment?: React.ReactNode;
 }) {
-  return <InputBase inputProps={props} startAdornment={icon} endAdornment={endAdornment}
-    className="flex h-12 w-full gap-3 rounded-lg border border-zinc-300 bg-white px-3.5 font-sans text-base text-zinc-900 shadow-xs transition-colors duration-300 ease-damped focus-within:border-teal-700 focus-within:ring-2 focus-within:ring-teal-700/15 motion-reduce:transition-none dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-    classes={{input:'min-w-0 flex-1 p-0 text-base placeholder:text-zinc-500 placeholder:opacity-100 dark:placeholder:text-zinc-400'}}/>;
+  // The static server owns form submission and validation.
+  const input = <Input nativeInput size="lg" {...props} unstyled={!!(icon || endAdornment)}
+    className={icon || endAdornment ? 'min-w-0 flex-1' : 'items-center'}/>;
+  if (!icon && !endAdornment) return input;
+  return <span className="flex min-h-12 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-foreground shadow-xs transition-colors duration-300 ease-damped focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+    {icon}{input}{endAdornment}
+  </span>;
 }
 
 export function Brand({adaptive = false} = {}) {

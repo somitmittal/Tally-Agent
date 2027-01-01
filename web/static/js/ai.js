@@ -65,19 +65,29 @@
     v.is_balanced = Math.abs(diff) < 0.01;
     v.diff = Math.abs(diff);
     v.matched_party_ledger = v.party_ledger;
+    v.source = v.source || 'typed';
+    // Drafts are scoped to workspace+client: staging here must not
+    // merge into (or later resume as) another scope's draft.
+    if (TB().claimDraftScope) TB().claimDraftScope();
     st.vouchers = st.vouchers || [];
-    if (!st.vouchers.length) {
-      st.currentFilename = 'Agent draft';
-      $('currentDocFilename').textContent = st.currentFilename;
-      $('hudEngineBadge').textContent = 'Draft';
-      $('hudComplianceScore').textContent = 'Not checked';
-      $('hudComplianceWarnCount').classList.add('hidden');
-    }
+    $('hudEngineBadge').textContent = 'Draft';
+    $('hudComplianceScore').textContent = 'Not checked';
+    $('hudComplianceWarnCount').classList.add('hidden');
     st.vouchers.unshift(v);
+    st.voucherStatusTab = 'pending';
+    // Typed entries have no document: never leave a previous file's
+    // name on the review screen.
+    st.currentFilename = 'Typed entry';
+    const docName = document.getElementById('currentDocFilename');
+    if (docName) docName.textContent = 'Typed entry';
+    // Same treatment as a parsed file: auto-select when ready, and
+    // recalculate so review totals are never stale/zeroed.
+    if (TB().isReadyVoucher && TB().isReadyVoucher(v)) v._selected = true;
     if (TB().switchSuiteTab) TB().switchSuiteTab('bridge');
     if (TB().setStep) TB().setStep(2);
-    TB().updateReviewSummary?.();
+    if (TB().recalculateVouchers) TB().recalculateVouchers();
     if (TB().renderVouchers) TB().renderVouchers();
+    if (TB().saveDraftState) TB().saveDraftState();
   }
   function voucherHtml(v, conf, reasons, flags, basis) {
     const rows = (v.entries || []).map((e) =>

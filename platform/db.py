@@ -239,6 +239,18 @@ CREATE TABLE IF NOT EXISTS provider_connections (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (workspace_id, provider)
 );
+-- Clients (client companies a firm serves) scoped per workspace:
+-- a client created in one workspace is invisible in every other.
+CREATE TABLE IF NOT EXISTS workspace_clients (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    name TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (workspace_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_workspace_clients_ws
+    ON workspace_clients (workspace_id, name);
 -- Append-only enforcement: history can be added, never rewritten.
 CREATE TRIGGER IF NOT EXISTS trg_ledger_txn_no_update
 BEFORE UPDATE ON ledger_transactions

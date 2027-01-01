@@ -1,5 +1,5 @@
 /* One entry point. Keep existing desks below the design system in the cascade. */
-@layer theme, base, desks, kit, components, utilities;
+@layer theme, base, desks, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./static/css/style.css" layer(desks);
@@ -32,6 +32,17 @@
 
 @custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 @theme {
+  --color-background: light-dark(var(--color-white), var(--color-zinc-900));
+  --color-foreground: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+  --color-muted-foreground: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+  --color-input: light-dark(var(--color-zinc-300), var(--color-zinc-600));
+  --color-primary: light-dark(var(--color-teal-800), var(--color-teal-300));
+  --color-primary-foreground: light-dark(var(--color-white), var(--color-teal-950));
+  --color-ring: light-dark(var(--color-teal-700), var(--color-teal-300));
+  --color-accent: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --color-popover: var(--color-background);
+  --color-destructive: light-dark(var(--color-rose-700), var(--color-rose-400));
+
   --font-display: Newsreader, Georgia, serif;
   --ease-damped: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -185,7 +196,7 @@
   .ai-chip { @apply rounded-xl bg-transparent text-left text-sm font-medium hover:bg-teal-50 dark:hover:bg-teal-900; }
   .ai-engine-steps { @apply grid-cols-1; }
   #aiEngineCard summary { @apply text-sm; }
-  :is(.app-container,.admin) :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file],.MuiInputBase-input),select,textarea) {
+  :is(.app-container,.admin) :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file],[data-slot=input]),select,textarea) {
     @apply min-h-11 min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-sans text-base font-normal tracking-normal text-zinc-900 shadow-none transition-colors duration-300 ease-damped placeholder:text-zinc-500 hover:border-zinc-400 focus:border-teal-700 sm:text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400;
   }
   :is(.results-table-wrap,.tb-table-wrap,.tb-ledger-wrap) { @apply rounded-xl border border-zinc-200 shadow-none dark:border-zinc-700; }
@@ -262,4 +273,32 @@
   .top-nav.is-scrolled { @apply shadow-xs; }
   .tb-account-panel label,.tb-account-panel input { @apply max-w-full; }
   .user-dropdown { @apply shadow-lg; }
+}
+
+@layer components {
+  :root { @apply scheme-light dark:scheme-dark; }
+  [data-slot=input-control] { @apply min-w-0; }
+  [data-slot=input] { @apply min-h-12 bg-transparent font-sans text-base text-foreground outline-none placeholder:text-muted-foreground; }
+  [data-slot=button] { @apply inline-flex; }
+  .tb-client-switch { @apply flex min-w-0 flex-col items-stretch gap-0.5 max-md:flex-1 max-md:basis-2/5; }
+  .tb-client-switch > .tb-switch-label { @apply block text-xs font-medium text-muted-foreground; }
+  .tb-client-switch select { @apply w-full min-w-0 truncate max-md:max-w-none; }
+  .user-workspace { @apply block max-w-40 truncate text-xs; }
+  .tb-sha, #connectorBundleInfo { @apply wrap-anywhere font-mono text-xs; }
+  .tb-account-panel { @apply wrap-anywhere; }
+  .tb-conn-grid { @apply my-3 grid grid-cols-1 gap-3 sm:grid-cols-2; }
+  .tb-conn-card { @apply flex min-w-0 flex-col gap-2 rounded-xl border border-input bg-background p-4 text-left text-foreground hover:border-teal-600 hover:bg-accent; }
+  .tb-conn-card-top,.tb-conn-detail-head,.tb-conn-actions { @apply flex flex-wrap items-center gap-2; }
+  .tb-conn-card-top { @apply justify-between; }
+  .tb-conn-chip { @apply rounded-full border border-input px-2 py-1 text-xs; }
+  .tb-conn-chip.ok,.tb-conn-open { @apply text-teal-800 dark:text-teal-300; }
+  .tb-conn-chip.warn { @apply text-amber-800 dark:text-amber-300; }
+  .tb-conn-open { @apply mt-auto pt-2 text-sm font-semibold; }
+  .tb-conn-back { @apply mb-3; }
+  .tb-conn-actions { @apply mt-3; }
+  .tb-conn-steps { @apply my-4 list-decimal space-y-2 pl-5 text-sm leading-6; }
+  .tb-conn-kind,.tb-conn-blurb,.tb-field-help { @apply text-sm leading-5 text-muted-foreground; }
+  .tb-field-help { @apply block font-normal; }
+  .tb-conn-note { @apply my-3 rounded-xl border border-input p-3 text-sm leading-6; }
+  .tb-field-group { @apply mt-4 mb-2 font-semibold; }
 }

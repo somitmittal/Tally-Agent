@@ -17,7 +17,7 @@ class ConnectorStatus(str, Enum):
 
 @dataclass(frozen=True)
 class CredentialSlot:
-    name: str; env_var: str; secret: bool = False; required: bool = True; help: str = ""
+    name: str; env_var: str; secret: bool = False; required: bool = True; help: str = ""; label: str = ""
 
 class BaseConnector(ABC):
     name: str = "base"; display_name: str = "Base"
@@ -87,4 +87,5 @@ class BaseConnector(ABC):
         return {"name": self.name, "display_name": self.display_name, "status": self.status.value,
                 "capabilities": list(self.capabilities), "notes": self.notes,
                 "credentials": [{"name": s.name, "env_var": s.env_var, "secret": s.secret,
-                                 "required": s.required, "help": s.help} for s in self.credential_slots]}
+                                 "required": s.required, "help": s.help,
+                                 "label": s.label or s.name.replace("_", " ").title()} for s in self.credential_slots]}

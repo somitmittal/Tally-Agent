@@ -423,3 +423,72 @@ tbody tr:hover {
     padding: 10px 16px !important;
   }
 }
+
+/* 16. Connectors hub: card grid + per-connector detail */
+.tb-conn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0 4px}
+.tb-conn-card{display:flex;flex-direction:column;gap:5px;text-align:left;padding:16px;border-radius:14px;border:1px solid var(--border-subtle);background:var(--bg-card);color:var(--text-main);font:inherit;cursor:pointer;transition:border-color .15s,transform .15s,background .15s}
+.tb-conn-card:hover{border-color:var(--border-focus);background:var(--bg-card-hover);transform:translateY(-1px)}
+.tb-conn-card:focus-visible{outline:2px solid var(--border-focus);outline-offset:2px}
+.tb-conn-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:1rem}
+.tb-conn-chip{flex:none;font-size:.68rem;font-weight:700;letter-spacing:.02em;padding:3px 8px;border-radius:999px;border:1px solid var(--border-subtle);color:var(--text-dim)}
+.tb-conn-chip.ok{color:var(--accent-emerald);border-color:rgba(52,211,153,.45);background:var(--accent-emerald-dim)}
+.tb-conn-chip.warn{color:var(--accent-amber);border-color:rgba(251,191,36,.45)}
+.tb-conn-kind{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--accent-cyan)}
+.tb-conn-blurb{font-size:.85rem;line-height:1.45;color:var(--text-muted)}
+.tb-conn-open{margin-top:auto;padding-top:8px;font-size:.82rem;font-weight:700;color:var(--accent-primary)}
+.tb-conn-back{margin-bottom:12px}
+.tb-conn-detail-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tb-conn-detail-head h4{margin:0;font-size:1.15rem}
+.tb-conn-steps{margin:10px 0 14px;padding-left:20px;line-height:1.55;color:var(--text-muted);font-size:.92rem}
+.tb-conn-steps li{margin:5px 0}
+.tb-conn-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.tb-optional{font-weight:400;color:var(--text-dim);font-size:.82em}
+@media (max-width:640px){
+  .tb-conn-grid{grid-template-columns:1fr 1fr;gap:9px}
+  .tb-conn-card{padding:12px}
+  .tb-conn-blurb{display:none}
+  .tb-ws-switch select{max-width:104px}
+}
+@media (max-width:400px){.tb-conn-grid{grid-template-columns:1fr}}
+
+/* 17. Critic P0/P1 (2026-12-30): labelled switchers, profile workspace,
+   mobile topbar without truncation, SHA wrap, provider field help. */
+.tb-client-switch{flex-direction:column;align-items:stretch;gap:2px;min-width:0}
+.tb-client-switch>.tb-switch-label{display:block!important;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);line-height:1.1}
+.tb-client-switch select{min-width:0;width:100%;text-overflow:ellipsis}
+.user-workspace{display:block;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-sha,#connectorBundleInfo{overflow-wrap:anywhere;word-break:break-all;font-family:var(--font-mono,ui-monospace,monospace);font-size:.78rem;line-height:1.5}
+.tb-account-panel{overflow-wrap:anywhere}
+.tb-account-panel button:disabled{opacity:.45;cursor:not-allowed;transform:none!important}
+.tb-field-help{display:block;font-weight:400;font-size:.8rem;line-height:1.45;color:var(--text-muted);margin:2px 0 4px}
+.tb-field-group{margin:18px 0 4px;font-size:.82rem;letter-spacing:.02em}
+.tb-conn-note{border:1px solid var(--hairline-strong);border-radius:12px;padding:10px 12px;line-height:1.55}
+.tb-conn-steps code{overflow-wrap:anywhere}
+@media (max-width:760px){
+  .top-nav{flex-wrap:wrap!important;gap:8px;padding:10px 12px}
+  .nav-left{flex:1 1 auto;min-width:0}
+  .brand-text{min-width:0}
+  .brand-subtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nav-right{order:3;flex:1 1 100%;width:100%;flex-wrap:wrap!important;overflow:visible!important;justify-content:flex-start;gap:8px}
+  .nav-right>*{flex:0 1 auto;min-width:0}
+  .tb-client-switch{flex:1 1 42%;max-width:none}
+  .tb-client-switch select{max-width:none!important;width:100%;min-height:42px}
+  .user-meta{display:flex!important}
+  .user-name{max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .user-workspace{max-width:110px}
+  .tally-status-card{flex:1 1 42%}
+  #creditsPill{flex:0 1 auto}
+}
+@media (max-width:400px){
+  .tb-client-switch{flex:1 1 40%}
+  .user-name,.user-workspace{max-width:84px}
+  .brand-subtitle{display:none}
+}
+@media (max-width:760px){
+  .user-menu-wrap{flex:1 1 auto;min-width:0}
+  .user-profile-pill{width:100%;justify-content:flex-start;padding:6px 10px;gap:8px}
+  .user-meta{flex:1 1 auto;min-width:0}
+  .user-name{display:block!important;max-width:none;font-size:.82rem}
+  .user-workspace{max-width:none;font-size:.72rem}
+  .brand-title{font-size:.98rem;white-space:nowrap}
+}

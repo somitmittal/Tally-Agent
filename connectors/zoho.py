@@ -18,16 +18,27 @@ class ZohoBooksConnector(BaseConnector):
     status = ConnectorStatus.LIVE_CAPABLE
     notes = "OAuth REST; sales->invoices, purchase->bills, everything else->journals."
     credential_slots = (
-        CredentialSlot("access_token", "ZOHO_ACCESS_TOKEN", secret=True, required=False),
-        CredentialSlot("refresh_token", "ZOHO_REFRESH_TOKEN", secret=True, required=False),
-        CredentialSlot("client_id", "ZOHO_CLIENT_ID", required=False),
-        CredentialSlot("client_secret", "ZOHO_CLIENT_SECRET", secret=True, required=False),
+        CredentialSlot("refresh_token", "ZOHO_REFRESH_TOKEN", secret=True, required=False,
+                       label="Refresh token (recommended)",
+                       help="Long-lived token from your own Zoho API client; we exchange it for a fresh access token automatically."),
+        CredentialSlot("client_id", "ZOHO_CLIENT_ID", required=False,
+                       label="Client ID",
+                       help="From your Zoho API Console self-client (not your Zoho login email)."),
+        CredentialSlot("client_secret", "ZOHO_CLIENT_SECRET", secret=True, required=False,
+                       label="Client secret",
+                       help="Shown once beside the Client ID in Zoho API Console. Encrypted here, never shown again."),
+        CredentialSlot("access_token", "ZOHO_ACCESS_TOKEN", secret=True, required=False,
+                       label="Access token (short-lived alternative)",
+                       help="Only if you already have one: it expires within about an hour, so the refresh-token route above is better."),
         CredentialSlot("organization_id", "ZOHO_ORGANIZATION_ID", required=False,
-                       help="From list_companies(); required for most calls"),
+                       label="Organisation ID",
+                       help="In Zoho Books: Settings \u2192 Organisation Profile, or the organisation_id in the Books URL. Needed to post into the right organisation."),
         CredentialSlot("api_domain", "ZOHO_API_DOMAIN", required=False,
-                       help="Default https://www.zohoapis.in/books/v3 (use your data centre)"),
+                       label="Zoho Books API address (data centre)",
+                       help="Leave blank for India (zohoapis.in). Change only if your Zoho account is in another data centre, e.g. zohoapis.com / .eu."),
         CredentialSlot("accounts_domain", "ZOHO_ACCOUNTS_DOMAIN", required=False,
-                       help="Default https://accounts.zoho.in"),
+                       label="Zoho accounts address (data centre)",
+                       help="Leave blank for India (accounts.zoho.in). Must match the data centre above."),
     )
     def _base(self) -> str:
         return (self.credential("api_domain") or "https://www.zohoapis.in/books/v3").rstrip("/")
