@@ -36,6 +36,6 @@ class ProviderConnectionTests(unittest.TestCase):
         self.assertIn("Download Tally connector</a>", html)  # neutral: served artefact may be dev .zip, named on /connector
         self.assertIn("Tally on cloud?", open("web/static/connector.html").read())
         self.assertNotIn("Pricing — credits only", html)
-        self.assertIn("100 free starter credits", html)
+        self.assertIn("Absolutely free", html)
 if __name__ == "__main__":
     unittest.main()

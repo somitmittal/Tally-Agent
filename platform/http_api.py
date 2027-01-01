@@ -16,11 +16,10 @@ Auth model (fail closed):
 * ``member`` routes need ``X-User-Id``. This header is *only* trustworthy
   if the coordinator's session layer sets it after authenticating the
   user and strips any client-supplied copy — see ``platform/README.md``.
-  Membership/role/credits are then enforced in the service layer.
+  Membership/role are then enforced in the service layer.
 There is no trial and no admin approval: signup is active
-immediately (starter credits anti-farming limited); parsing is
-included and only posting a voucher charges a credit. Admins
-grant/suspend/view.
+immediately and absolutely free to use — no credits, no charges.
+Admins suspend/reactivate/view.
 * ``agent`` routes need ``Authorization: Bearer <agent_token>``.
 * The LLM key is write-only over HTTP: no route returns it.
 """
@@ -43,9 +42,8 @@ ROUTES = (
      "description": "Liveness + whether signing secret is ephemeral."},
     {"method": "POST", "path": "/api/platform/signup", "auth": "none",
      "description": "Self-serve signup {email,password,display_name,workspace_name,device_id}; "
-                    "active immediately, no approval. Starter credits: one grant per "
-                    "canonical mailbox, disposable domains refused, IP/device caps. "
-                    "Rate-limited."},
+                    "active immediately, no approval, absolutely free. "
+                    "Disposable domains refused. Rate-limited."},
     {"method": "POST", "path": "/api/platform/auth/request-verification",
      "auth": "none",
      "description": "Request an email-verification link {email}. Generic response; "
@@ -114,11 +112,8 @@ ROUTES = (
      "auth": "member_or_admin",
      "description": "Register a company {company_id, display_name}; workspace "
                     "owner/admin self-serve (binds the web company ACL), or admin."},
-    {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/credits/grant",
-     "auth": "admin",
-     "description": "Grant/purchase/refund credits {amount, idempotency_key, memo, kind}."},
     {"method": "GET", "path": "/api/platform/workspaces/{workspace_id}/balance",
-     "auth": "member", "description": "Credit balance + ledger history."},
+     "auth": "member", "description": "Free plan status (absolutely free, no credits)."},
     {"method": "GET", "path": "/api/platform/workspaces/{workspace_id}/usage",
      "auth": "member", "description": "Usage summary by metric."},
     {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/usage/charge",
@@ -154,9 +149,9 @@ ROUTES = (
      "description": "Enqueue signed job {company_id, job_type, payload, idempotency_key}."},
     {"method": "GET", "path": "/api/platform/workspaces/{workspace_id}/jobs",
      "auth": "member", "description": "List jobs (?status=queued|claimed|completed|failed|cancelled|expired). "
-                    "Queued jobs expire after 72h with credit refund."},
+                    "Queued jobs expire after 72h."},
     {"method": "POST", "path": "/api/platform/workspaces/{workspace_id}/jobs/{job_id}/cancel",
-     "auth": "member", "description": "Cancel a queued job; credit hold auto-refunded. "
+     "auth": "member", "description": "Cancel a queued job. "
                     "Claimed/completed jobs cannot be cancelled."},
     {"method": "DELETE", "path": "/api/platform/workspaces/{workspace_id}/jobs/{job_id}",
      "auth": "member", "description": "Same as POST .../cancel (JSON response, never a dropped connection)."},
@@ -357,7 +352,7 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data, 
             return llm_slot.test_connection(live=data.get("live") is True)
 
     # -- self-serve signup + email auth (public, rate-limited) ----------
-    # Signup is active immediately with starter credits: no admin
+    # Signup is active immediately and absolutely free: no admin
     # approval, no trial. Verification/reset tokens are hashed,
     # expiring and single-use; delivery is honest (SMTP or dev sink).
     if method == "POST" and route == "/api/platform/signup":
@@ -586,9 +581,8 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data, 
             if not (admin_token and supplied
                     and hmac.compare_digest(supplied, admin_token)):
                 service.require_member(workspace_id, _require_user(headers))
-            return {"workspace_id": workspace_id,
-                    "balance": service.credit_balance(workspace_id),
-                    "ledger": service.ledger_history(workspace_id)}
+            return {"workspace_id": workspace_id, "balance": 0,
+                    "plan": "free", "ledger": []}
         if method == "GET" and action == "usage":
             supplied = _header(headers, "X-Admin-Token")
             if not (admin_token and supplied
@@ -626,13 +620,6 @@ def _route(service, llm_slot, admin_token, method, route, query, headers, data, 
                 target_agent_id=data.get("target_agent_id"),
                 max_attempts=data.get("max_attempts", 3), user_id=user_id)
 
-    params = match("/api/platform/workspaces/{workspace_id}/credits/grant")
-    if method == "POST" and params:
-        _require_admin(headers, admin_token)
-        return service.grant_credits(
-            params["workspace_id"], data.get("amount"),
-            data.get("idempotency_key"), memo=data.get("memo", ""),
-            kind=data.get("kind", "grant"))
     params = match("/api/platform/workspaces/{workspace_id}/usage/charge")
     if method == "POST" and params:
         # NOT member-callable: a signed-in member must never be able

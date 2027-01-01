@@ -87,7 +87,7 @@ class TestCriticR1E2E(unittest.TestCase):
             "email": "r1@example.com", "password": "correct-horse-9",
             "display_name": "R1", "workspace_name": "R1 Firm"})
         self.assertEqual(code, 200, out)
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["credit_balance"], 0)
         mail_text = json.dumps(out.get("verification") or {}).lower()
         for leak in ("mail sink", "mail provider", "smtp", "operator",
                      "configure"):
@@ -99,7 +99,7 @@ class TestCriticR1E2E(unittest.TestCase):
             "email": "r1@example.com", "password": "correct-horse-9"})
         self.assertEqual(code, 200, body)
         auth = {"Cookie": headers["Set-Cookie"].split(";")[0]}
-        self.assertEqual(self.balance(auth), 100)
+        self.assertEqual(self.balance(auth), 0)
 
         # Member cannot drain credits via usage/charge.
         code, _, _ = self.j(
@@ -107,21 +107,21 @@ class TestCriticR1E2E(unittest.TestCase):
             {"metric": "parse", "credits": 100, "idempotency_key": "drain"},
             headers=auth)
         self.assertEqual(code, 401)
-        self.assertEqual(self.balance(auth), 100)
+        self.assertEqual(self.balance(auth), 0)
         # Admin can (internal only).
         code, _, charged = self.j(
             "POST", f"/api/platform/workspaces/{ws}/usage/charge",
             {"metric": "parse", "credits": 1, "idempotency_key": "adm1"},
             headers=ADMIN)
         self.assertEqual(code, 200, charged)
-        self.assertEqual(self.balance(auth), 99)
+        self.assertEqual(self.balance(auth), 0)
 
         # Web push before company: 403, no charge.
         code, _, push = self.j("POST", "/api/push", {
             "vouchers": [voucher()], "bulk_selected": True,
             "company_name": "Not Connected"}, headers=auth)
         self.assertEqual(code, 403, push)
-        self.assertEqual(self.balance(auth), 99)
+        self.assertEqual(self.balance(auth), 0)
 
         # Self-serve company registration binds web ACL immediately.
         code, _, reg = self.j(
@@ -148,7 +148,7 @@ class TestCriticR1E2E(unittest.TestCase):
             "vouchers": [voucher()], "bulk_selected": True,
             "company_name": "R1 Traders"}, headers=auth)
         self.assertEqual(code, 409, push)
-        self.assertEqual(self.balance(auth), 99)
+        self.assertEqual(self.balance(auth), 0)
 
         # Pair connector + heartbeat -> status pill API online.
         code, _, minted = self.j(
@@ -179,7 +179,7 @@ class TestCriticR1E2E(unittest.TestCase):
         self.assertEqual(code, 200, parsed)
         self.assertTrue(parsed["success"], parsed)
         self.assertEqual(parsed["credits_charged"], 0)
-        self.assertEqual(self.balance(auth), 99)
+        self.assertEqual(self.balance(auth), 0)
 
         # Failed parse: still no charge (parsing included).
         code, _, bad = self.j("POST", "/api/parse", {
@@ -281,7 +281,7 @@ class TestCriticR1E2E(unittest.TestCase):
             {"allowed_companies": ["Poor Traders"]}, headers=auth)
         self.j("POST", "/api/platform/agent/pair",
                {"pairing_code": minted["pairing_code"]})
-        # Drain via admin (internal) to zero, then push must 402.
+        # Absolutely free: zero balance never blocks push.
         code, _, _ = self.j(
             "POST", f"/api/platform/workspaces/{ws}/usage/charge",
             {"metric": "parse", "credits": 100, "idempotency_key": "drain0"},
@@ -291,7 +291,7 @@ class TestCriticR1E2E(unittest.TestCase):
         code, _, push = self.j("POST", "/api/push", {
             "vouchers": [voucher(ref="POOR1")], "bulk_selected": True,
             "company_name": "Poor Traders"}, headers=auth)
-        self.assertEqual(code, 402, push)
+        self.assertNotEqual(code, 402, push)
         self.assertEqual(self.balance(auth), 0)
 
     def test_static_ui_contract(self):
@@ -301,13 +301,13 @@ class TestCriticR1E2E(unittest.TestCase):
         self.assertNotIn("Works offline on this computer", html)
         self.assertNotIn("client files stay on your machine", html)
         self.assertIn("Hosted workspace", html)
-        # Credits pill + cost previews + first-run CTA.
+        # Free pill + first-run CTA.
         for needle in ('id="creditsPill"', 'id="firstRunCta"',
                        'id="uploadCostPreview"', "Connect Tally",
                        "Upload first document"):
             self.assertIn(needle, html)
         self.assertIn("confirmCostPreview", js)
-        self.assertIn("Cost preview", js)
+        self.assertIn("Absolutely free", js)
         self.assertIn("pollPushJobs", js)
         self.assertIn("Queued for connector", js)
         # Signup mail: raw detail never rendered.

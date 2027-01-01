@@ -12,7 +12,7 @@
                                 │  /api/platform/*  control    │
                                 │  /api/mobile/v1/* mobile API │
                                 │  platform/ SQLite: users,    │
-                                │  workspaces, credits ledger, │
+                                │  workspaces, usage/audit, │
                                 │  ledger, consent, job queue  │
                                 └──────────────┬───────────────┘
                                   signed jobs  │  ▲ heartbeat/claim
@@ -43,11 +43,11 @@ curl http://127.0.0.1:8080/api/health
 ```
 
 Customers onboard themselves: email/password (or Google) signup is
-active immediately with 100 starter credits (one grant per mailbox;
+active immediately, absolutely free (one workspace per mailbox;
 disposable domains refused, hashed IP/device caps) — no admin
-approval, no trial. Parsing/review are included; 1 credit is charged
+approval, no trial, no credits. Parsing/review/posting are included; nothing is charged
 only per voucher posted to Tally. Open `https://your-host/admin` (unlock with
-`PLATFORM_ADMIN_TOKEN`) only to view, grant credits, or
+`PLATFORM_ADMIN_TOKEN`) only to view, or
 suspend/reactivate. Each customer then:
 
 1. Signs up on the web and signs in immediately.
@@ -101,7 +101,7 @@ frame denial and `no-store` on API JSON are sent by the app itself.
 
 Everything durable lives in the `/data` volume:
 
-- `platform.db` — users, workspaces, credits ledger (append-only),
+- `platform.db` — users, workspaces, usage/audit ledger (append-only),
   usage, audit, consent, agents, job queue, mobile tokens/passwords.
 - `settings.json` — encrypted Cloud AI key slot (needs
   `PLATFORM_SETTINGS_KEY` to unlock; back the key up separately).
@@ -127,24 +127,19 @@ re-pair window when rotating it).
 
 ## Enforcement summary
 
-- Registered hosted workspaces: `charge_usage` gates parse (1/file),
-  batch (1/file), push (1/voucher, idempotent on voucher fingerprints),
-  AI entry/copilot (1/call), mobile upload/approve (1 each). Suspended
-  workspace/user, viewer writes, or an empty credit balance on a paid
-  action → blocked server-side before work. Credits are the only
-  meter: no trial, no approval gate.
+- Registered hosted workspaces: usage is metered for audit only;
+  absolutely free, no credits, no charges. Suspended workspace/user
+  or viewer writes are blocked server-side. No trial, no approval gate.
 - Fail-closed default: hosted protections apply unless
   `TALLYBRIDGE_LOCAL=1` is explicitly set (local launchers do this on
   loopback). Loopback bind/peer alone never grants local-admin, demo
   auth is off unless `ALLOW_DEMO_AUTH=1`, and an unregistered or
   suspended hosted account is blocked from parse/push/AI entry — there
   is no legacy free path. Only demo and explicit local mode are exempt
-  from credits/consent grants.
+  from consent grants.
 - Self-serve signup (`POST /api/platform/signup`, front-door form):
-  active user + workspace + 100 starter credits immediately
-  (anti-farming: one grant per canonical mailbox, disposable domains
-  refused, hashed IP/device caps; a withheld grant still creates the
-  workspace — parsing is included, posting needs credits),
+  active user + workspace immediately, absolutely free
+  (disposable domains refused),
   PBKDF2-hashed password, per-IP + per-email rate limits. Email
   verification (48h) and password reset (1h) tokens are hashed at
   rest, expiring and single-use; reset revokes mobile tokens and web
@@ -157,10 +152,7 @@ re-pair window when rotating it).
 
 ## Known gaps (honest list)
 
-- No payment gateway: plans/credit packs and checkout UI exist as an
-  honest placeholder (`payments_not_live`, HTTP 501, nothing charged
-  or granted); credits beyond the starter grant are admin-granted
-  until a provider webhook calls `grant_credits(kind="purchase")`.
+- No payment gateway: absolutely free to use, nothing to buy.
 - Cloud AI key slot: a key saved in the admin console is now also the
   key the AI entry/copilot path (`llm_intent`) uses for that provider
   when the provider env var is unset (env still wins). Consent gates

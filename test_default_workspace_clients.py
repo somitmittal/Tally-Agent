@@ -2,8 +2,7 @@
 """Automatic default workspace, extra workspaces, per-workspace clients.
 
 Covers: signup/login auto-provision (incl. existing user with no
-workspace and a Google-style session with no workspace_id), starter
-credits once per mailbox (extra workspaces start at 0), workspace
+workspace and a Google-style session with no workspace_id), absolutely free in every workspace, workspace
 switching, client create/list/switch isolation between workspaces,
 demo restricted to the demo workspace, typed-entry staging fixes and
 the connectors-hub markup contract.
@@ -48,12 +47,12 @@ class TestServiceWorkspacesClients(unittest.TestCase):
 
     def test_extra_workspace_gets_no_starter_credits(self):
         r = self.svc.signup("owner@firm.in", "correct-horse-9", "Owner")
-        self.assertEqual(r["credit_balance"], 100)
+        self.assertEqual(r["credit_balance"], 0)
         extra = self.svc.create_additional_workspace(r["user_id"],
                                                      "Second Firm")
         self.assertEqual(extra["credit_balance"], 0)
-        # Default workspace balance untouched; total still 100.
-        self.assertEqual(self.svc.credit_balance(r["workspace_id"]), 100)
+        # Default workspace untouched; absolutely free everywhere.
+        self.assertEqual(self.svc.credit_balance(r["workspace_id"]), 0)
         again = self.svc.create_additional_workspace(r["user_id"], "Third")
         self.assertEqual(again["credit_balance"], 0)
         self.assertEqual(len(self.svc.user_workspaces(r["user_id"])), 3)
@@ -122,7 +121,7 @@ class TestHttpDefaultWorkspace(unittest.TestCase):
             "display_name": "Auto"})
         self.assertEqual(code, 200, out)
         self.assertTrue(out["workspace_id"])
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["credit_balance"], 0)
         code, headers, body = self.jhttp(
             "POST", "/api/auth/email/login",
             {"email": email, "password": "correct-horse-9"})
@@ -139,7 +138,7 @@ class TestHttpDefaultWorkspace(unittest.TestCase):
             {"name": "Acme Traders"}, headers=auth)
         self.assertEqual(code, 200, created)
         self.assertEqual(created["selected_client"], "Acme Traders")
-        # Second workspace: starts at 0 credits, no clients leak in.
+        # Second workspace: absolutely free too, no clients leak in.
         code, headers, ws2 = self.jhttp(
             "POST", "/api/account/workspaces/create",
             {"name": "Second Firm"}, headers=auth)
@@ -155,14 +154,14 @@ class TestHttpDefaultWorkspace(unittest.TestCase):
             "POST", "/api/account/clients/create",
             {"name": "Beta Retail"}, headers=auth2)
         self.assertEqual(code, 200, created2)
-        # Switching back: Acme still there, Beta not, 100 credits.
+        # Switching back: Acme still there, Beta not.
         code, headers, switched = self.jhttp(
             "POST", "/api/account/workspaces/switch",
             {"workspace_id": out["workspace_id"]}, headers=auth2)
         self.assertEqual(code, 200, switched)
         auth1 = self.cookie(headers)
         code, _, me1 = self.jhttp("GET", "/api/auth/me", headers=auth1)
-        self.assertEqual(me1["account"]["credit_balance"], 100)
+        self.assertEqual(me1["account"]["credit_balance"], 0)
         self.assertEqual(
             [c["name"] for c in me1["account"]["clients"]],
             ["Acme Traders"])
@@ -189,7 +188,7 @@ class TestHttpDefaultWorkspace(unittest.TestCase):
             {"email": "legacy@firm.in", "password": "correct-horse-9"})
         self.assertEqual(code, 200, body)
         self.assertTrue(body["user"]["workspace_id"])
-        self.assertEqual(body["account"]["credit_balance"], 100)
+        self.assertEqual(body["account"]["credit_balance"], 0)
 
     def test_google_style_session_without_workspace_provisioned(self):
         # Session as issued by Google sign-in before this change:
@@ -203,14 +202,14 @@ class TestHttpDefaultWorkspace(unittest.TestCase):
                                        headers=auth)
         self.assertEqual(code, 200, me)
         self.assertTrue(me["account"]["registered"], me)
-        self.assertEqual(me["account"]["credit_balance"], 100)
+        self.assertEqual(me["account"]["credit_balance"], 0)
         self.assertIn("Set-Cookie", headers)  # workspace persisted
-        # Idempotent: same workspace, still exactly 100 credits.
+        # Idempotent: same workspace, still absolutely free.
         auth2 = self.cookie(headers)
         code, _, me2 = self.jhttp("GET", "/api/auth/me", headers=auth2)
         self.assertEqual(me2["account"]["workspace_id"],
                          me["account"]["workspace_id"])
-        self.assertEqual(me2["account"]["credit_balance"], 100)
+        self.assertEqual(me2["account"]["credit_balance"], 0)
         self.assertEqual(len(me2["account"]["workspaces"]), 1)
 
     def test_demo_restricted_to_demo_workspace(self):

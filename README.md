@@ -38,8 +38,8 @@ The same server also runs the hosted product (see `DEPLOY.md`):
                          │  /api/platform/*  control plane │
                          │  /api/mobile/v1/* mobile API    │
                          │  platform/ SQLite: users,       │
-                         │  workspaces, credits-only       │
-                         │  credits ledger, usage, audit,  │
+                         │  workspaces, absolutely free       │
+                         │  usage, audit,  │
                          │  provider-bound cloud consent,  │
                          │  signed job queue               │
                          └───────────────┬─────────────────┘
@@ -54,12 +54,12 @@ The same server also runs the hosted product (see `DEPLOY.md`):
 ```
 
 - **Admin console** at `/admin` (token from `PLATFORM_ADMIN_TOKEN`,
-  fail-closed without it): view users/workspaces, grant credits,
+  fail-closed without it): view users/workspaces,
   suspend/reactivate, pairing-code minting, agents, usage/audit,
   masked Cloud AI key slot, connector table. Signup is self-serve
-  and active immediately with 100 starter credits (one grant per
+  and active immediately, absolutely free (one workspace per
   mailbox; disposable domains refused, IP/device caps) — no approval,
-  no trial; checkout is an honest `payments_not_live` placeholder.
+  no trial, no credits, no charges.
   Privacy/terms/support pages at `/privacy`, `/terms`, `/support`
   (support email is an honest not-yet-published placeholder unless
   `SUPPORT_EMAIL` is set).
@@ -68,7 +68,7 @@ The same server also runs the hosted product (see `DEPLOY.md`):
   pending/completed vouchers, local-parse uploads, idempotent approve
   that enqueues a signed Tally job, connector list + pairing.
 - **Enforcement**: parsing/review/AI drafting are included for
-  registered hosted workspaces; the only charge is 1 credit per
+  registered hosted workspaces; absolutely free, no charge per
   voucher posted to Tally (held when queued, refunded on fail/cancel/
   72h queue expiry). Provider-bound consent grants are needed before
   cloud egress; demo and local single-user mode are exempt. Ledger

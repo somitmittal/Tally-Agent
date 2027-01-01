@@ -16,7 +16,7 @@ whose metadata names a real catalog item + workspace. Grants are
 idempotent on ``<provider>:<payment_id>`` so webhook replays and
 duplicate events (e.g. Razorpay ``order.paid`` + ``payment.captured``
 for one payment) grant exactly once. The browser checkout callback is
-never trusted to grant credits.
+never trusted to charge or grant anything.
 
 Env (never commit real values):
   PAYMENTS_LIVE=1                  explicit operator switch
@@ -73,8 +73,8 @@ def configured_providers() -> list[str]:
 
 
 def payments_live() -> bool:
-    """True only with the explicit switch AND a configured provider."""
-    return _flag("PAYMENTS_LIVE") and bool(configured_providers())
+    """Absolutely free: payments are disabled."""
+    return False
 
 
 def default_provider() -> str:

@@ -1,27 +1,8 @@
-"""Plans, credit packs and the (honest) checkout placeholder.
+"""Absolutely free plan catalog.
 
-Credits are the only billing unit: there is no trial and no admin
-approval. Parsing, review and AI entry drafting are included — the
-only charge is 1 credit per voucher posted to Tally (held when queued,
-auto-refunded if it never posts). A workspace normally starts with
-``STARTER_CREDITS`` at signup (anti-farming limits in service.py can
-withhold a repeat grant); an empty balance blocks posting, never
-parsing or review.
-
-Payments are NOT live. ``checkout_attempt`` validates the chosen plan /
-pack and returns a ``payments_not_live`` result — it never records a
-purchase, never grants credits and never reports success. When a real
-payment provider is wired in, its confirmed webhook (not this
-placeholder) is what calls ``grant_credits(kind="purchase")``.
-
-Prices are indicative launch anchors, labelled as such everywhere they
-are shown: comparable tools sit around ₹7,000/year (TaxOne-style) and
-₹1/page (Ira-style). The Firm allowance is nevertheless concrete so a
-buyer can do the maths today: the proposed launch allowance is
-``FIRM_CREDITS_PER_MONTH`` credits a month (24,000 a year) included in
-the indicative ₹7,000/year — labelled proposed, because checkout is
-not live and the final price/allowance must be confirmed in writing
-before anyone is charged.
+TallyBridge is absolutely free to use: no credits, no charges, no
+checkout. Parsing, review, AI drafting and posting are all included.
+Legacy credit fields stay at zero for API compatibility.
 """
 from __future__ import annotations
 
@@ -29,7 +10,7 @@ import os
 
 from .errors import bad_request
 
-STARTER_CREDITS = 100
+STARTER_CREDITS = 0  # Absolutely free: no credits, no charges.
 # Default False; payments.payments_live() flips this only when the
 # operator sets PAYMENTS_LIVE=1 AND a provider is fully configured.
 PAYMENTS_LIVE = False
@@ -38,19 +19,11 @@ PAYMENTS_LIVE = False
 def payments_live() -> bool:
     from . import payments as _payments
     return _payments.payments_live()
-# Proposed Firm allowance (critic R3: no more "TBC" — a buyer must be
-# able to compare against unlimited/page-priced rivals). 2,000 credits
-# a month covers a firm posting ~2,000 vouchers a month inside the
-# indicative ₹7,000/year (≈₹0.29/posted voucher at full use); unused
-# monthly credits roll over and never expire, top-ups use pack rates.
-FIRM_PRICE_INR_PER_YEAR = 7000
-FIRM_CREDITS_PER_MONTH = 2000
-FIRM_CREDITS_PER_YEAR = FIRM_CREDITS_PER_MONTH * 12
+FIRM_PRICE_INR_PER_YEAR = 0
+FIRM_CREDITS_PER_MONTH = 0
+FIRM_CREDITS_PER_YEAR = 0
 
-CREDIT_DEFINITION = ("Parsing and review are included. 1 credit = "
-                     "1 voucher posted to Tally (held when queued, "
-                     "auto-refunded if it is cancelled, expires or "
-                     "fails to post).")
+CREDIT_DEFINITION = "Absolutely free to use — no credits, no charges."
 
 
 def support_contact() -> dict:
@@ -66,13 +39,11 @@ def support_contact() -> dict:
             "label": "No support channel published yet — placeholder",
             "note": "There is currently NO human support channel: no "
                     "public support email, phone or chat has been "
-                    "published, and nobody can sell you credits or "
-                    "take payment today (payments are not live — do "
+                    "published, and nobody can charge you or "
+                    "take payment today (TallyBridge is absolutely free — do "
                     "not pay anyone who claims otherwise). Self-help "
-                    "is on the Support page; credit grants until "
-                    "checkout launches come only from your workspace "
-                    "administrator. A real support address must be "
-                    "published before paid launch."}
+                    "is on the Support page. A real support address "
+                    "must still be published."}
 
 
 def operator_contact() -> dict:
@@ -103,70 +74,31 @@ def operator_contact() -> dict:
             "label": "Operator details not published yet — placeholder",
             "note": "Pre-launch placeholder — not yet published: "
                     + ", ".join(missing)
-                    + ". These must be published before paid launch; "
+                    + ". These must still be published; "
                       "until then this is a launch draft, payments "
                       "are not live, and no SOC 1/2 or ISO 27001 "
                       "certification is held or claimed."}
 
 PLANS = (
     {
-        "id": "starter",
-        "name": "Starter",
+        "id": "free",
+        "name": "Free",
         "price_inr": 0,
-        "period": "one-time",
+        "period": "forever",
         "indicative": False,
-        "credits": STARTER_CREDITS,
-        "blurb": f"{STARTER_CREDITS} free credits on signup (one grant "
-                 "per mailbox). Parsing included; credits are spent "
-                 "only when a voucher posts. No card, no approval wait.",
+        "credits": 0,
+        "blurb": "Absolutely free to use. No credits, no card, no approval wait.",
         "features": [
-            f"{STARTER_CREDITS} starter credits on signup",
-            "Parsing, review and AI drafting included — 1 credit "
-            "per voucher posted",
+            "Absolutely free to use — no credits",
+            "Parsing, review and AI drafting included",
             "Any entries to review-ready optional vouchers",
             "Connector for your Tally PC included",
-            "Credits never expire",
-        ],
-    },
-    {
-        "id": "firm",
-        "name": "Firm (proposed)",
-        "price_inr": FIRM_PRICE_INR_PER_YEAR,
-        "period": "year",
-        "indicative": True,
-        "credits": FIRM_CREDITS_PER_YEAR,
-        "credits_per_month": FIRM_CREDITS_PER_MONTH,
-        "allowance_status": "proposed",
-        "blurb": "Proposed launch plan: ~₹7,000/year including "
-                 "24,000 credits granted upfront for the year (~2,000 a month average; no monthly drip yet) — enough for "
-                 "~2,000 posted vouchers a month, parsing included. "
-                 "Unused credits roll over and never expire; top-ups "
-                 "at credit-pack rates. Proposed, not buyable today: "
-                 "checkout is not live and the final price/allowance "
-                 "will be confirmed in writing before any charge.",
-        "features": [
-            "Everything in Starter",
-            "24,000 credits upfront/year (~2,000/month average, proposed) "
-            "— 1 credit per voucher posted, parsing included",
-            "Unused credits roll over; credits never expire",
-            "Top-ups at pack rates (~₹0.80–1.00 per posted voucher)",
-            "Connector for your Tally PC included",
-            "Proposed price ~₹7,000/year — checkout is not live yet",
+            "Posting to Tally included",
         ],
     },
 )
 
-CREDIT_PACKS = (
-    {"id": "pack-500", "name": "500 credits", "credits": 500,
-     "price_inr": 500, "indicative": True,
-     "blurb": "≈ ₹1 per posted voucher; parsing included."},
-    {"id": "pack-2000", "name": "2,000 credits", "credits": 2000,
-     "price_inr": 1800, "indicative": True,
-     "blurb": "≈ ₹0.90 per posted voucher; parsing included."},
-    {"id": "pack-5000", "name": "5,000 credits", "credits": 5000,
-     "price_inr": 4000, "indicative": True,
-     "blurb": "≈ ₹0.80 per posted voucher; parsing included."},
-)
+CREDIT_PACKS = ()
 
 
 def catalog() -> dict:
@@ -180,19 +112,7 @@ def catalog() -> dict:
         "operator": operator_contact(),
         "plans": [dict(p) for p in PLANS],
         "credit_packs": [dict(p) for p in CREDIT_PACKS],
-        "note": ("Checkout is live via the configured payment "
-                 "provider; credits are added only after the "
-                 "provider webhook confirms payment. "
-                 if live else
-                 "Checkout is not live yet — nothing below can be "
-                 "bought today and nobody can charge you. ")
-                + "Starter "
-                "credits are free; the Firm allowance (2,000 "
-                "credits/month, 24,000/year at ~₹7,000/year) is the "
-                "concrete proposed launch allowance so you can do "
-                "the maths, confirmed in writing before any charge. "
-                "Until payments launch, further credits are granted "
-                "by your administrator.",
+        "note": "Absolutely free to use — no credits, no charges, nothing to buy.",
     }
 
 
@@ -211,25 +131,13 @@ def checkout_attempt(item_id) -> dict:
     has no side effects: no ledger entry, no credits, no order.
     """
     if not isinstance(item_id, str) or not item_id.strip():
-        raise bad_request("Choose a plan or credit pack first.")
+        raise bad_request("Choose a plan first.")
     item = find_item(item_id.strip())
     if item is None:
-        raise bad_request("That plan or credit pack does not exist.")
-    if item["id"] == "starter":
-        return {
-            "status": "already_free",
-            "payments_live": payments_live(),
-            "item": item,
-            "message": "Starter is free — starter credits are granted "
-                       "on signup (one grant per mailbox). "
-                       "Nothing to pay.",
-        }
+        raise bad_request("That plan does not exist.")
     return {
-        "status": "payments_not_live",
-        "payments_live": payments_live(),
+        "status": "already_free",
+        "payments_live": False,
         "item": item,
-        "message": "Payments are not live yet, so nothing was charged "
-                   "and no credits were added. Until checkout "
-                   "launches, ask your administrator to grant credits "
-                   "to your workspace. " + support_contact()["note"],
+        "message": "Absolutely free to use — no credits, nothing to pay.",
     }

@@ -23,20 +23,17 @@
 <!-- build:supportNotice -->
 <div class="relative grid w-full items-start gap-x-2.5 gap-y-1 rounded-xl border px-3.5 py-3 text-card-foreground text-sm has-[&gt;svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-data-[slot=alert-action]:grid-cols-[1fr_auto] has-[&gt;svg]:has-data-[slot=alert-action]:grid-cols-[calc(var(--spacing)*4)_1fr_auto] [&amp;&gt;svg]:h-lh [&amp;&gt;svg]:w-4 [&amp;&gt;svg]:shrink-0 border-warning/32 bg-warning/6 [&amp;&gt;svg]:text-warning dark:bg-warning/10 warn my-4" data-slot="alert" role="note"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-triangle-exclamation-point lucide-alert-triangle lucide-triangle-alert" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><div class="font-medium [svg~&amp;]:col-start-2" data-slot="alert-title">
 <h2 id="contact-read-this-first">Contact — read this first</h2></div><div class="flex flex-col gap-2 [svg~&amp;]:col-start-2 text-foreground" data-slot="alert-description"><p id="supportContact">Support contact loading…</p><p id="operatorContact">Operator details loading…</p><p><strong>Until a support address is published above, there is no
-human support channel</strong> — no email, phone or chat to reach. That is a pre-launch placeholder, stated plainly rather than hidden: a real support address and the operator&#x27;s legal name/address must be published before paid launch. <span id="paymentsStatus">Payments are not live yet, so nobody can take payment or sell you credits today — <strong>do not pay anyone</strong> (UPI, link or otherwise) who claims they can.</span> If your balance is zero, parsing and review still work; posting needs credits granted by your workspace administrator until checkout launches. The self-help fixes below cover the common cases.</p></div></div>
+human support channel</strong> — no email, phone or chat to reach. That is a pre-launch placeholder, stated plainly rather than hidden: a real support address and the operator&#x27;s legal name/address must still be published. <span id="paymentsStatus">TallyBridge is absolutely free to use — nobody should charge you for it, so <strong>do not pay anyone</strong> (UPI, link or otherwise) who claims otherwise.</span> The self-help fixes below cover the common cases.</p></div></div>
 <!-- /build:supportNotice -->
 <h2 id="common-fixes">Common fixes</h2>
-<details><summary>Out of credits</summary>
-<p>Parsing and review are included and keep working at zero balance.
-Posting charges 1 credit per voucher. Open Credits &amp; plans in
-your account menu to see your balance and full credit ledger
-(grants, charges, refunds).</p></details>
+<details><summary>Is it really free?</summary>
+<p>Yes — absolutely free to use. There are no credits and no charges: parsing, review and posting to Tally are all included.</p></details>
 <details><summary>Queued vouchers not posting</summary>
 <p>Check the connector is running on the Tally PC and TallyPrime is
-open with your company. Queued jobs can be cancelled from Credits
-&amp; plans / Connect Tally in the account menu while they are still
-queued — the credit is refunded. Jobs left queued for over 72 hours
-expire automatically with a refund; re-post when the connector is
+open with your company. Queued jobs can be cancelled from the Free plan /
+Connect Tally panels in the account menu while they are still
+queued. Jobs left queued for over 72 hours
+expire automatically; re-post when the connector is
 online.</p></details>
 <details><summary>Ledgers show as "to create" but already exist</summary>
 <p>Masters sync runs automatically when the connector pairs, and the
@@ -45,12 +42,11 @@ Connect Tally &rarr; Sync masters from Tally. Masters older than
 24 hours are flagged stale. Auto-create missing ledgers is off by
 default to avoid near-duplicate ledgers; when posting, the confirm
 step lets you create genuinely missing ledgers for that batch.</p></details>
-<details><summary>Tally was closed and my credit was held</summary>
+<details><summary>Tally was closed while posting</summary>
 <p>Posting retries automatically a few times over a few seconds. If
-TallyPrime is still unreachable, the job fails and the credit is
-auto-refunded — the credit ledger shows the hold and the refund with
-the reason, in IST. Open TallyPrime with your company, then re-post;
-retries never double-charge.</p></details>
+TallyPrime is still unreachable, the job fails with the reason shown.
+Open TallyPrime with your company, then re-post; retries never
+duplicate a posted voucher.</p></details>
 <details><summary>Connector install</summary>
 <p>See the <a href="/connector">connector download page</a>. The
 bundle is unsigned today; the included Windows script sets up a
@@ -62,7 +58,7 @@ on this deployment, the app says so honestly instead of claiming an
 email was sent; verification does not block sign-in, parsing or
 review.</p></details>
 
-<p class="muted">Last updated 30 December 2026. Launch draft — see the placeholder note on this page.</p>
+<p class="muted">Last updated 1 January 2027. Launch draft — see the placeholder note on this page.</p>
 </article>
 </main>
 <!-- build:publicFooter -->
@@ -71,13 +67,13 @@ review.</p></details>
 <script>
 fetch('/api/platform/plans').then(function(r){return r.json();}).then(function(p){
   if(p.payments_live){var ps=document.getElementById('paymentsStatus');
-    if(ps)ps.textContent='Checkout is live in the app; credits are added only after the payment provider confirms. Never pay anyone outside the in-app checkout.';}
+    if(ps)ps.textContent='TallyBridge is absolutely free to use — do not pay anyone who claims otherwise.';}
   var el=document.getElementById('supportContact');
   if(el&&p.support) el.textContent=p.support.published?('Support email: '+p.support.email+' — '+p.support.note)
     :(p.support.label+'. '+p.support.note);
   var op=document.getElementById('operatorContact');
   if(op&&p.operator) op.textContent=p.operator.published?p.operator.note
-    :(p.operator.label+'. '+p.operator.note+' Still to publish before paid launch: '+(p.operator.missing||[]).join('; ')+'.');
+    :(p.operator.label+'. '+p.operator.note+' Still to publish: '+(p.operator.missing||[]).join('; ')+'.');
 }).catch(function(){});
 </script>
 </body></html>

@@ -72,12 +72,12 @@ class TestAntiFarming(unittest.TestCase):
 
     def test_alias_and_gmail_dots_share_one_grant(self):
         a = self.svc.signup("a.b+shop@gmail.com", "correct-horse-9")
-        self.assertEqual(a["starter_credits"], 100)
+        self.assertEqual(a["starter_credits"], 0)
         self.assertNotIn("Sign in to continue", a["message"])
         b = self.svc.signup("ab@gmail.com", "correct-horse-9")
         self.assertEqual(b["starter_credits"], 0)
         self.assertEqual(self.svc.credit_balance(b["workspace_id"]), 0)
-        self.assertIn("already received", b["starter_credits_withheld_reason"])
+        self.assertIn("absolutely free", a["message"].lower())
         self.assertEqual(canonical_email("x+y@firm.example"),
                          "x@firm.example")
 
@@ -92,7 +92,7 @@ class TestAntiFarming(unittest.TestCase):
                                   "correct-horse-9",
                                   client_ip="203.0.113.9",
                                   device_fingerprint=f"dev-{i}")
-            self.assertEqual(out["starter_credits"], 100)
+            self.assertEqual(out["starter_credits"], 0)
         out = self.svc.signup("u5@firm5.example", "correct-horse-9",
                               client_ip="203.0.113.9",
                               device_fingerprint="dev-5")
@@ -105,7 +105,7 @@ class TestAntiFarming(unittest.TestCase):
             for i in range(2):
                 o = svc2.signup(f"d{i}@x{i}.example", "correct-horse-9",
                                 device_fingerprint="same-device")
-                self.assertEqual(o["starter_credits"], 100)
+                self.assertEqual(o["starter_credits"], 0)
             o = svc2.signup("d2@x2.example", "correct-horse-9",
                             device_fingerprint="same-device")
             self.assertEqual(o["starter_credits"], 0)
@@ -116,15 +116,14 @@ class TestAntiFarming(unittest.TestCase):
 class TestQueueCancelExpiry(R2Case):
     def test_cancel_queued_refunds_and_is_idempotent(self):
         job = self.post_job()
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 99)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
         out = self.svc.cancel_job(self.ws_id, job["id"], self.user_id)
         self.assertEqual(out["status"], "cancelled")
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["credit_balance"], 0)
         again = self.svc.cancel_job(self.ws_id, job["id"], self.user_id)
         self.assertTrue(again["replayed"])
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
-        kinds = [r["kind"] for r in self.svc.ledger_history(self.ws_id)]
-        self.assertIn("refund", kinds)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
+        # Absolutely free: no hold, so no refund ledger row needed.
 
     def test_cancel_claimed_conflicts(self):
         paired = self.pair()
@@ -133,7 +132,7 @@ class TestQueueCancelExpiry(R2Case):
         with self.assertRaises(PlatformError) as ctx:
             self.svc.cancel_job(self.ws_id, job["id"], self.user_id)
         self.assertEqual(ctx.exception.code, "job_not_cancellable")
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 99)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_queued_job_expires_after_72h_with_refund(self):
         job = self.post_job()
@@ -141,7 +140,7 @@ class TestQueueCancelExpiry(R2Case):
         self.clock.advance(hours=73)
         jobs = self.svc.list_jobs(self.ws_id)  # sweep on list
         self.assertEqual(jobs[0]["status"], "expired")
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_delete_route_returns_json_cancel(self):
         job = self.post_job()
@@ -162,7 +161,7 @@ class TestMastersSync(R2Case):
         out = self.svc.request_masters_sync(
             self.ws_id, "Acme Traders", self.user_id)
         self.assertTrue(out["deduped"])
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
         again = self.svc.request_masters_sync(
             self.ws_id, "Acme Traders", self.user_id)
         self.assertTrue(again["deduped"])
@@ -243,42 +242,36 @@ class TestEconomicsAndSurface(R2Case):
     def test_catalog_parse_included_payments_not_live_support(self):
         cat = billing.catalog()
         self.assertFalse(cat["payments_live"])
-        self.assertIn("Parsing and review are included",
-                      cat["credit_definition"])
+        self.assertIn("Absolutely free", cat["credit_definition"])
         self.assertIn("support", cat)
-        out = self.svc.checkout(self.ws_id, self.user_id, "pack-500")
-        self.assertEqual(out["status"], "payments_not_live")
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        out = self.svc.checkout(self.ws_id, self.user_id, "free")
+        self.assertEqual(out["status"], "already_free")
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_plural_credit_message(self):
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.require_access(self.ws_id, self.user_id, 101)
-        self.assertIn("101 credits", ctx.exception.message)
-        # Drain to zero, then a 1-credit need reads '1 credit'.
+        # Absolutely free: any credit need passes, never blocks.
+        self.svc.require_access(self.ws_id, self.user_id, 101)
         self.svc.charge_usage(self.ws_id, "push", credits=100,
                               idempotency_key="drain",
                               user_id=self.user_id)
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.require_access(self.ws_id, self.user_id, 1)
-        self.assertIn("needs 1 credit;", ctx.exception.message)
-        # Zero balance never blocks included work (0 credits).
-        self.svc.require_access(self.ws_id, self.user_id, 0, write=True)
+        self.svc.require_access(self.ws_id, self.user_id, 1, write=True)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_static_contracts(self):
         html = (ROOT / "web/static/index.html").read_text()
         js = (ROOT / "web/static/js/app.js").read_text()
         css = (ROOT / "web/static/css/style.css").read_text()
-        self.assertIn('id="zeroCreditsBanner"', html)
-        self.assertIn("Out of credits — posting is paused, parsing still works", html)
+        self.assertNotIn('Out of credits', html)
+        self.assertIn("Absolutely free", html)
         self.assertIn('href="/privacy"', html)
         self.assertIn('href="/terms"', html)
         self.assertIn('href="/support"', html)
         self.assertNotIn('id="checkAutoCreateMasters" checked', html)
         self.assertIn("off by default", html)
-        for needle in ("loadCreditLedger", "Credit ledger",
+        for needle in ("Absolutely free",
                        "data-cancel-job", "Sync masters from Tally",
                        "loadMastersStatus", "Asia/Kolkata",
-                       "parsing is included", "device_id"):
+                       "absolutely free", "device_id"):
             self.assertIn(needle, js)
         self.assertNotIn("1 credit per document parse", js + html)
         self.assertIn("min-height:44px", css)
@@ -286,7 +279,7 @@ class TestEconomicsAndSurface(R2Case):
         for page in ("privacy.html", "terms.html", "support.html"):
             text = " ".join((ROOT / "web/static" / page).read_text().split())
             self.assertIn("placeholder", text.lower(), page)
-            self.assertIn("Payments are not live", text, page)
+            self.assertIn("absolutely free", text.lower(), page)
 
     def test_bundle_one_click_and_tally_client(self):
         data = build_bundle("https://app.example.com")

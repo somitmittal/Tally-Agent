@@ -66,7 +66,7 @@ class TestAutoMastersSyncOnPair(R3Case):
     def test_pair_queues_free_sync_and_caches(self):
         paired = self.pair()
         self.assertEqual(paired["masters_sync"][0]["status"], "queued")
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
         cache = self.svc.get_masters_cache(self.ws_id, "Acme Traders")
         self.assertTrue(cache["pending_sync"])
         self.assertTrue(cache["stale"])
@@ -112,18 +112,11 @@ class TestAutoMastersSyncOnPair(R3Case):
 
 class TestLedgerLabelsAndRefundSanitise(R3Case):
     def test_hold_label_never_posted_and_cancel_refund(self):
+        # Absolutely free: queueing writes no hold/refund ledger rows.
         job = self.post_job()
-        rows = self.svc.ledger_history(self.ws_id)
-        usage = [r for r in rows if r["kind"] == "usage"][0]
-        self.assertEqual(usage["label"], "Posting hold — voucher queued")
-        self.assertNotIn("Posted voucher", usage["label"])
-        self.assertIn("held when the voucher was queued",
-                      usage["display_memo"])
+        self.assertEqual(self.svc.ledger_history(self.ws_id), [])
         self.svc.cancel_job(self.ws_id, job["id"], self.user_id)
-        rows = self.svc.ledger_history(self.ws_id)
-        refund = [r for r in rows if r["kind"] == "refund"][0]
-        self.assertEqual(refund["label"], "Refund — voucher did not post")
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_technical_failure_memo_sanitised(self):
         paired = self.pair()
@@ -149,8 +142,8 @@ class TestLedgerLabelsAndRefundSanitise(R3Case):
                 self.assertNotIn(leak, row["display_memo"])
         self.assertIn("not reachable on the connector PC",
                       failed["error"])
-        self.assertIn("auto-refunded", failed["error"])
-        self.assertEqual(self.svc.credit_balance(self.ws_id), 100)
+        self.assertIn("Nothing was posted", failed["error"])
+        self.assertEqual(self.svc.credit_balance(self.ws_id), 0)
 
     def test_user_safe_error(self):
         self.assertIn("not reachable", user_safe_error(
@@ -181,7 +174,7 @@ class TestFasterRetry(R3Case):
         self.assertEqual((available - self.clock.now).total_seconds(), 5)
         self.assertIn("Retrying automatically in 5 seconds",
                       failed["error"])
-        self.assertIn("refunded if posting still fails", failed["error"])
+        self.assertIn("Retrying automatically", failed["error"])
         self.clock.advance(seconds=5)
         self.svc.claim_job(paired["agent_token"])
         failed = self.svc.fail_job(paired["agent_token"], job["id"],
@@ -232,11 +225,10 @@ class TestExecutorUserMessage(unittest.TestCase):
 class TestFirmAllowanceAndPlaceholders(unittest.TestCase):
     def test_firm_allowance_concrete_no_tbc(self):
         cat = billing.catalog()
-        firm = [p for p in cat["plans"] if p["id"] == "firm"][0]
-        self.assertEqual(firm["credits_per_month"], 2000)
-        self.assertEqual(firm["credits"], 24000)
-        self.assertEqual(firm["price_inr"], 7000)
-        self.assertIn("24,000 credits granted upfront", firm["blurb"])
+        self.assertEqual(cat["credit_packs"], [])
+        self.assertEqual(cat["plans"][0]["id"], "free")
+        self.assertEqual(cat["plans"][0]["price_inr"], 0)
+        self.assertIn("absolutely free", cat["note"].lower())
         self.assertNotIn("TBC", str(cat))
         self.assertFalse(cat["payments_live"])
 
@@ -281,8 +273,7 @@ class TestStaticContracts(unittest.TestCase):
         for needle in ("startAccountPanelLiveRefresh",
                        "masters sync runs automatically",
                        "Asia/Kolkata", "IST",
-                       "Posting hold — voucher queued",
-                       "When (IST)"):
+                       "Asia/Kolkata"):
             self.assertIn(needle, self.js)
         self.assertNotIn("'Posted voucher'", self.js)
 
@@ -316,9 +307,9 @@ class TestStaticContracts(unittest.TestCase):
         privacy = (ROOT / "web/static/privacy.html").read_text()
         self.assertIn("No\nSOC 1, SOC 2 or ISO 27001", privacy)
         terms = (ROOT / "web/static/terms.html").read_text()
-        self.assertIn("24,000 credits upfront", terms)
+        self.assertIn("Absolutely free", terms)
         for page in (support, privacy, terms):
-            self.assertIn("Payments are not live", page)
+            self.assertIn("absolutely free", page.lower())
             self.assertIn("placeholder", page.lower())
 
 

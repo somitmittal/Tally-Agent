@@ -7,7 +7,7 @@ coordinator wires it in with the hooks below. Stdlib only (SQLite).
 
 | File | What it owns |
 |---|---|
-| `platform/service.py` | Registry (users/workspaces, self-serve signup active immediately with starter credits — no approval, no trial), suspend/reactivate, append-only double-entry-ish credits ledger, usage metering, `require_access` enforcement, audit log, consent grants, connector pairing, signed job queue (claim/lease/complete/fail, company ACL, idempotency/replay), email verification + password reset tokens. |
+| `platform/service.py` | Registry (users/workspaces, self-serve signup active immediately, absolutely free — no approval, no trial, no credits), suspend/reactivate, append-only double-entry-ish credits ledger, usage metering, `require_access` enforcement, audit log, consent grants, connector pairing, signed job queue (claim/lease/complete/fail, company ACL, idempotency/replay), email verification + password reset tokens. |
 | `platform/billing.py` | Plans + credit packs catalog and the honest checkout placeholder (`payments_not_live`, never grants credits). |
 | `platform/mailer.py` | Verification/reset mail: SMTP when configured, otherwise an explicit development sink (`.eml` files, `email_sent=False`) — never a fake "sent". |
 | `platform/http_api.py` | `ROUTES` spec, pure `dispatch(...)`, `PlatformHTTPMixin` for `BaseHTTPRequestHandler`. |
@@ -94,23 +94,14 @@ the same `X-User-Id` session rule above (the mixin reads raw headers).
 
 ## Behaviour notes / limits (honest scope)
 
-- Credits only: signup grants 100 starter credits (one grant per
-  canonical mailbox; disposable domains refused; hashed IP/device
-  caps — a withheld grant still creates the workspace). Parsing,
-  review and AI drafting are included; the only charge is 1 credit
-  per voucher posted to Tally, held when queued and refunded on
-  fail/cancel/72h queue expiry. An empty balance blocks posting
-  (402 `insufficient_credits`), never parsing/review. Admins
-  grant/suspend/view; checkout is a placeholder
-  (`payments_not_live`) until a payment provider is wired. The
-  proposed Firm allowance is concrete (2,000 credits/month,
-  24,000/year at ~₹7,000/year, rollover, never expire) so buyers can
-  do the maths, labelled proposed until confirmed in writing.
-  Support contact comes from `SUPPORT_EMAIL` and operator identity
-  from `OPERATOR_NAME`/`OPERATOR_ADDRESS`/`GRIEVANCE_EMAIL`, else
-  explicit placeholders naming exactly what is unpublished. No
-  SOC/ISO certification is held or claimed.
-- Credits are integers. Ledger is append-only (DB triggers block
+- Absolutely free: signup is active immediately with no credits and
+  no charges; parsing, review, AI drafting and posting are included.
+  Admins suspend/reactivate/view. Support contact comes from
+  `SUPPORT_EMAIL` and operator identity from
+  `OPERATOR_NAME`/`OPERATOR_ADDRESS`/`GRIEVANCE_EMAIL`, else explicit
+  placeholders naming exactly what is unpublished. No SOC/ISO
+  certification is held or claimed.
+- Historical ledger rows are append-only. Ledger is append-only (DB triggers block
   UPDATE/DELETE) with balanced debit/credit pairs per transaction;
   corrections are new `refund`/`adjustment` transactions, never edits.
 - Pairing codes: one-time, hashed at rest, default 15-minute expiry,

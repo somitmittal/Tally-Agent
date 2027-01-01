@@ -208,7 +208,7 @@ class TestHTTPDispatch(unittest.TestCase):
              "workspace_name": "Acme"})
         self.assertEqual(status, 200, signup)
         self.assertEqual(signup["status"], "active")
-        self.assertEqual(signup["credit_balance"], 100)
+        self.assertEqual(signup["credit_balance"], 0)
         user = {"id": signup["user_id"]}
         ws = {"id": signup["workspace_id"]}
         status, _ = self.call("POST", "/api/platform/users", self.admin,
@@ -219,7 +219,7 @@ class TestHTTPDispatch(unittest.TestCase):
         status, grant = self.call(
             "POST", f"/api/platform/workspaces/{ws['id']}/credits/grant",
             self.admin, {"amount": 100, "idempotency_key": "g1"})
-        self.assertEqual(grant["balance"], 200)  # 100 starter + 100 grant
+        self.assertEqual(status, 404)  # grant route removed: absolutely free
         member = {"X-User-Id": user["id"]}
         # Critic R1: members must never charge themselves/others.
         status, _ = self.call(
@@ -230,9 +230,9 @@ class TestHTTPDispatch(unittest.TestCase):
             "POST", f"/api/platform/workspaces/{ws['id']}/usage/charge", self.admin,
             {"metric": "voucher_post", "credits": 5, "idempotency_key": "a1"})
         self.assertEqual(status, 200)
-        # Credits-only: debited immediately, no trial metering.
-        self.assertEqual(charged["credits_charged"], 5)
-        self.assertEqual(charged["balance"], 195)
+        # Absolutely free: metered, never charged.
+        self.assertEqual(charged["credits_charged"], 0)
+        self.assertEqual(charged["balance"], 0)
         # Strangers cannot charge or read.
         status, _ = self.call(
             "POST", f"/api/platform/workspaces/{ws['id']}/usage/charge",

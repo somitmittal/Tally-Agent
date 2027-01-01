@@ -62,9 +62,7 @@ def make_user_ws(email, credits=0, company="Adv Books"):
     ws = {"id": signup["workspace_id"]}
     call("POST", f"/api/platform/workspaces/{ws['id']}/companies", ADMIN,
          {"company_id": company})
-    if credits:
-        call("POST", f"/api/platform/workspaces/{ws['id']}/credits/grant",
-             ADMIN, {"amount": credits, "idempotency_key": "seed-" + email})
+    # Absolutely free: no grant seeding needed.
     return user, ws
 
 
@@ -143,8 +141,7 @@ class AdversarialTest(unittest.TestCase):
                        {"metric": "parse", "credits": 1,
                         "idempotency_key": "susp-1"})
         self.assertEqual(code, 403)
-        # Empty balance (workspace with no starter/grant) blocks paid
-        # actions with 402 — credits are the only gate.
+        # Absolutely free: empty balance never blocks.
         service, _ = srv._platform()
         euser = service.create_user("empty@adv.in")
         ews = service.create_workspace("Empty", euser["id"])
@@ -152,8 +149,8 @@ class AdversarialTest(unittest.TestCase):
             "POST", f"/api/platform/workspaces/{ews['id']}/usage/charge",
             ADMIN,
             {"metric": "parse", "credits": 1, "idempotency_key": "empty-1"})
-        self.assertEqual(code, 402, body)
-        self.assertEqual(body["error"]["code"], "insufficient_credits")
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body["credits_charged"], 0)
 
     # 4. Demo leak ---------------------------------------------------------
     def test_demo_off_by_default_and_contained(self):
@@ -284,21 +281,18 @@ class AdversarialTest(unittest.TestCase):
                 ADMIN)
             self.assertEqual((code, out["status"]), (200, "active"))
             self.assertNotIn("trial_ends_at", out)
-        for _ in range(2):
-            code, grant = call(
-                "POST", f"/api/platform/workspaces/{ws['id']}/credits/grant",
-                ADMIN, {"amount": 30, "idempotency_key": "dbl-grant"})
-            self.assertEqual(code, 200)
-        # 100 starter + 30 granted once, not twice.
-        self.assertEqual(grant["balance"], 130)
-        self.assertTrue(grant["replayed"])
+        # Grant route removed: absolutely free, nothing to grant.
+        code, _ = call("POST", f"/api/platform/workspaces/{ws['id']}/credits/grant",
+                       ADMIN, {"amount": 30, "idempotency_key": "dbl-grant"})
+        self.assertEqual(code, 404)
         for _ in range(2):
             code, charge = call(
                 "POST", f"/api/platform/workspaces/{ws['id']}/usage/charge",
                 ADMIN,
                 {"metric": "parse", "credits": 5, "idempotency_key": "dbl-charge"})
             self.assertEqual(code, 200, charge)
-        self.assertEqual(charge["balance"], 125)
+        self.assertEqual(charge["balance"], 0)
+        self.assertEqual(charge["credits_charged"], 0)
         self.assertTrue(charge["replayed"])
 
     # 8. Self-serve signup ---------------------------------------------------
@@ -308,8 +302,8 @@ class AdversarialTest(unittest.TestCase):
                           "display_name": "New CA", "workspace_name": "New Firm"})
         self.assertEqual(code, 200, out)
         self.assertEqual(out["status"], "active")
-        self.assertEqual(out["starter_credits"], 100)
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["starter_credits"], 0)
+        self.assertEqual(out["credit_balance"], 0)
         self.assertNotIn("trial_ends_at", out)
         self.assertNotIn("correct-horse-9", json.dumps(out))
         # Honest mail: dev sink, no fake "email sent".
@@ -352,7 +346,7 @@ class AdversarialTest(unittest.TestCase):
         self.assertFalse(me["demo_available"])
         self.assertTrue(me["signup_available"])
         self.assertTrue(me["email_login_available"])
-        self.assertEqual(me["starter_credits"], 100)
+        self.assertEqual(me["starter_credits"], 0)
         self.assertFalse(me["payments_live"])
 
     # 10. LLM key slot unification ----------------------------------------------
@@ -381,14 +375,14 @@ class AdversarialTest(unittest.TestCase):
         admin = (ROOT / "web/static/admin.html").read_text()
         self.assertNotIn("=prompt(", admin)
         for needle in ("modalBackdrop", "data-label", "consentGrantBtn",
-                       "pairing wizard", "Grant credits", "type=\"password\""):
+                       "pairing wizard", "Suspend", "type=\"password\""):
             self.assertIn(needle, admin)
         index = (ROOT / "web/static/index.html").read_text()
         for needle in ("frontSignInLink", "signupForm",
-                       "signinForm", "100 free starter credits",
+                       "signinForm", "Absolutely free",
                        "Why TallyBridge", "demo-storyboard.gif"):
             self.assertIn(needle, index)
-        # Pricing info removed from the front page (internal credits stay).
+        # Absolutely free; no pricing/credits on the front page.
         for needle in ("Pricing — credits only", "TaxOne", "frontPricingLink",
                        "24,000 credits upfront for the year"):
             self.assertNotIn(needle, index)

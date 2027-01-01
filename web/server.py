@@ -1188,7 +1188,7 @@ def _auto_provision_workspace(user, client_ip="", device_fingerprint=""):
 
     Email/Google signup and login, and any pre-existing session whose
     account has no workspace yet, are provisioned automatically — no
-    "create workspace" step, no dead end. Starter credits follow the
+    "create workspace" step, no dead end. Absolutely free follows the
     one-grant-per-mailbox rules in the platform service. A session
     already pointing at a workspace the user belongs to keeps it
     (workspace switching); otherwise the first workspace is selected.
@@ -1260,13 +1260,13 @@ def _platform_charge(user, metric, credits, idempotency_key,
     try:
         service.charge_usage(
             workspace["id"], metric, quantity=max(1, int(credits)),
-            credits=int(credits),
+            credits=0,  # absolutely free
             idempotency_key=str(idempotency_key)[:200],
             user_id=puser["id"], company_id=company_id)
     except PlatformError as exc:
         return exc.status, exc.message
     except Exception:
-        return 500, "Billing check failed, so nothing was processed. Retry."
+        return 500, "Access check failed, so nothing was processed. Retry."
     return None
 
 
@@ -1324,7 +1324,7 @@ def _cached_masters(user=None, company=None):
 def _platform_refund(user, idempotency_key, credits, reason=""):
     """Auto-refund a failed paid action (charge only on success).
     No-op for demo/local/exempt. Returns refund dict or None."""
-    if _platform_exempt(user) or not credits:
+    if True:  # absolutely free: nothing to refund
         return None
     try:
         _puser, workspace = _resolve_platform_workspace(user)
@@ -1416,7 +1416,7 @@ def _connector_summary(user=None):
             for m in service.list_masters_cache(workspace["id"])],
         "workspace_id": workspace["id"],
         "companies": [c["company_id"] for c in workspace.get("companies", [])],
-        "credit_balance": service.credit_balance(workspace["id"]),
+        "credit_balance": 0,
     }
 
 
@@ -1454,7 +1454,7 @@ def _hosted_connector_status():
         "masters_synced_at": (_cached_masters(user, company) or {}).get(
             "synced_at"),
         "connector": summary,
-        "credit_balance": summary["credit_balance"],
+        "credit_balance": 0,
     }
 
 
@@ -1874,8 +1874,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                     "workspace_name": workspace["name"],
                     "workspace_status": workspace["status"],
                     "member_role": workspace.get("member_role"),
-                    "credit_balance": service.credit_balance(
-                        workspace["id"]),
+                    "credit_balance": 0,
                     "companies": [c["company_id"] for c in
                                   workspace.get("companies", [])],
                     "connector": _connector_summary(user),
@@ -2129,9 +2128,9 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/api/mobile/v1/billing/credits":
                 usage = service.usage_summary(ws_id)
                 return self._send_json_raw({
-                    "balance": service.credit_balance(ws_id),
+                    "balance": 0,
                     "usedThisMonth": usage.get("used_this_month", 0),
-                    "plan": "credits",
+                    "plan": "free",
                     "paymentsLive": False})
             if method == "GET" and path == "/api/mobile/v1/vouchers":
                 status = (query.get("status") or "pending").lower()
@@ -2409,7 +2408,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         service, _ = _platform()
         try:
             service.charge_usage(
-                workspace["id"], "mobile_approve", quantity=1, credits=1,
+                workspace["id"], "mobile_approve", quantity=1, credits=0,
                 idempotency_key=f"mobile-approve:{voucher_id}",
                 user_id=puser["id"], company_id=company_id)
             job = service.enqueue_job(
@@ -2422,11 +2421,11 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 idempotency_key=f"mobile-approve:{voucher_id}",
                 user_id=puser["id"],
                 charge_key=f"mobile-approve:{voucher_id}",
-                credits_charged=1)
+                credits_charged=0)
         except PlatformError as exc:
             try:
                 service.refund_usage(
-                    workspace["id"], f"mobile-approve:{voucher_id}", 1,
+                    workspace["id"], f"mobile-approve:{voucher_id}", 0,
                     reason="voucher could not be queued")
             except Exception:
                 pass
@@ -2652,7 +2651,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 "demo_available": _demo_auth_allowed(self),
                 "signup_available": True,
                 "email_login_available": True,
-                "starter_credits": service.starter_credits,
+                "starter_credits": 0,
                 "payments_live": __import__("platform.payments", fromlist=["payments_live"]).payments_live(),
                 "support": _support_contact(),
                 "mail_delivery": service.mailer.delivery_label,
@@ -2789,8 +2788,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_json({
                 "success": True, "jobs": out,
                 "workspace_id": workspace["id"],
-                "credit_balance": service.credit_balance(
-                    workspace["id"]),
+                "credit_balance": 0,
                 "connector": _connector_summary(user),
             })
 
@@ -3021,10 +3019,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                          "workspace": {"id": created["id"],
                                        "name": created["name"],
                                        "credit_balance": 0},
-                         "message": "Workspace created. Starter credits "
-                                    "are once per mailbox, so this "
-                                    "workspace starts at 0 credits; "
-                                    "parsing and review are included."},
+                         "message": "Workspace created — absolutely free to use, "
+                                    "no credits and no charges."},
                         extra_headers=[self._session_cookie_header(
                             _sign_session(refreshed))])
                 if path == "/api/account/workspaces/switch":
@@ -4129,7 +4125,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                                    skipped_results, company):
         """Hosted web post: enqueue one signed job per voucher to the
         paired connector. UI polls queued -> completed/failed.
-        Credits: 1 per newly queued voucher (hold), auto-refunded
+        Absolutely free: no credits, no charges.
         by the platform if the job dead-letters — charge only on
         success, net. Already-completed/queued vouchers never
         re-charge or duplicate-post."""
@@ -4140,14 +4136,14 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             return self._send_error(
                 "This account has no workspace yet, so nothing was "
                 "queued. Sign up with this email to create one — "
-                "starter credits are added instantly.", status=403)
+                "it is absolutely free to use.", status=403)
         service, _ = _platform()
         registered = [c["company_id"]
                       for c in workspace.get("companies", [])]
         if not registered:
             return self._send_error(
                 "No company is registered to this workspace yet, so "
-                "nothing was queued and no credits were charged. "
+                "nothing was queued. "
                 "Register your Tally company yourself in Connect "
                 "Tally, pair the connector, then post again.",
                 status=403)
@@ -4160,7 +4156,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
         if not agents:
             return self._send_error(
                 f"No connector is paired for {company} yet, so "
-                "nothing was queued and no credits were charged. "
+                "nothing was queued. "
                 "Open Connect Tally, download the connector on the "
                 "Tally PC and pair it, then post again.", status=409)
         target = next((a for a in agents if a.get("online")), agents[0])
@@ -4192,16 +4188,6 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             plan.append((pos, v, fp, done, live, failed))
             if not done and not live:
                 new_count += 1
-        balance = service.credit_balance(workspace["id"])
-        if new_count > balance:
-            word = "credit" if new_count == 1 else "credits"
-            return self._send_error(
-                f"Posting {new_count} voucher(s) needs {new_count} "
-                f"{word}; balance is {balance}. Nothing was queued "
-                "and no credits were charged. Parsing and review are "
-                "included — add credits to post. Payments are not "
-                "live yet; ask your administrator to grant credits.",
-                status=402)
         results = []
         jobs_out = []
         queued_count = success_count = failure_count = 0
@@ -4310,8 +4296,8 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                           "online": bool(target.get("online")),
                           "agent_name": target.get("name") or
                           "Tally connector"},
-            "credits_charged": new_count - failure_count,
-            "credit_balance": service.credit_balance(workspace["id"]),
+            "credits_charged": 0,
+            "credit_balance": 0,
             "new_masters_created": 0, "registered_masters": [],
             "orphan_masters": [], "record_warnings": [],
             "jobs": jobs_out,
@@ -4495,7 +4481,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
             if not company_name or company_name not in (_workspace_companies_acl() or []):
                 return self._send_error(
                     "No company is registered to this workspace yet, so "
-                    "nothing was posted and no credits were charged. "
+                    "nothing was posted. "
                     "Register it yourself in Connect Tally, then retry.",
                     status=403)
 
@@ -4922,7 +4908,7 @@ class TallyApiHandler(BaseHTTPRequestHandler):
                 )
             return self._send_error(
                 "No vouchers could be extracted from the uploaded "
-                "batch. No credits were charged — parsing is included.")
+                "batch. Absolutely free — parsing is included.")
 
         combined_vouchers, rules_applied_count = apply_rules_to_vouchers(combined_vouchers)
         compliance_audit = audit_vouchers_compliance(combined_vouchers)

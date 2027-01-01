@@ -72,8 +72,7 @@ class IntegrationTest(unittest.TestCase):
         cls.ws_id = signup["workspace_id"]
         call("POST", f"/api/platform/workspaces/{cls.ws_id}/companies",
              {"company_id": "Firm Books", "display_name": "Firm Books"}, ADMIN)
-        call("POST", f"/api/platform/workspaces/{cls.ws_id}/credits/grant",
-             {"amount": 50, "idempotency_key": "seed-1"}, ADMIN)
+        # Absolutely free: no grant seeding.
 
     def call(self, method, path, body=None, headers=None, raw=None,
              content_type="application/json"):
@@ -159,7 +158,7 @@ class IntegrationTest(unittest.TestCase):
         code, _, credits = self.call("GET", "/api/mobile/v1/billing/credits",
                                      headers=auth)
         self.assertEqual(code, 200)
-        self.assertEqual(credits["plan"], "credits")
+        self.assertEqual(credits["plan"], "free")
         self.assertFalse(credits["paymentsLive"])
         self.assertNotIn("trialDaysLeft", credits)
 

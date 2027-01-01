@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS masters_cache (
     synced_at TEXT NOT NULL,
     PRIMARY KEY (workspace_id, company_id)
 );
--- Anti-farming record for starter credits: one grant per canonical
+-- Legacy record (absolutely free now): one row per canonical
 -- mailbox (plus-alias/dot variants collapse), plus hashed IP/device
 -- counters. Raw IPs/device ids are never stored.
 CREATE TABLE IF NOT EXISTS starter_grants (

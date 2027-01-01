@@ -26,7 +26,7 @@
     <h1 class="mb-6 font-display text-4xl font-medium tracking-tight sm:text-5xl">Privacy</h1>
 <!-- build:privacyNotice -->
 <div class="relative grid w-full items-start gap-x-2.5 gap-y-1 rounded-xl border px-3.5 py-3 text-card-foreground text-sm has-[&gt;svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-data-[slot=alert-action]:grid-cols-[1fr_auto] has-[&gt;svg]:has-data-[slot=alert-action]:grid-cols-[calc(var(--spacing)*4)_1fr_auto] [&amp;&gt;svg]:h-lh [&amp;&gt;svg]:w-4 [&amp;&gt;svg]:shrink-0 border-warning/32 bg-warning/6 [&amp;&gt;svg]:text-warning dark:bg-warning/10 warn my-4" data-slot="alert" role="note"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-triangle-exclamation-point lucide-alert-triangle lucide-triangle-alert" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><div class="font-medium [svg~&amp;]:col-start-2" data-slot="alert-title">
-<h2 id="honest-status">Honest status</h2></div><div class="flex flex-col gap-2 [svg~&amp;]:col-start-2 text-foreground" data-slot="alert-description"><p>This is a launch draft. The legal operator name, registered address and grievance contact are <strong>placeholders to be published before paid launch</strong> — they are not invented here, and the exact missing items are listed below. Payments are not live yet. <strong>No
+<h2 id="honest-status">Honest status</h2></div><div class="flex flex-col gap-2 [svg~&amp;]:col-start-2 text-foreground" data-slot="alert-description"><p>This is a launch draft. The legal operator name, registered address and grievance contact are <strong>placeholders still to be published</strong> — they are not invented here, and the exact missing items are listed below. Absolutely free to use — no credits, no charges. <strong>No
 SOC 1, SOC 2 or ISO 27001 certification is held or claimed</strong>, and no data-residency guarantee is made until the operator details are published.</p><p id="operatorContact">Operator details loading…</p><p id="supportContact">Support contact loading…</p></div></div>
 <!-- /build:privacyNotice -->
 <h2 id="what-we-process">What we process</h2>
@@ -41,13 +41,7 @@ from them, inside your workspace.</li>
 times, allowed companies, queued/posted voucher jobs, and the Tally
 ledger-master names synced by the connector so review can match
 against your real books.</li>
-<li><strong>Credits ledger:</strong> grants, per-posted-voucher
-charges, cancellations, expiries and refunds. Parsing and review are
-included and are not charged.</li>
-<li><strong>Anti-farming signals:</strong> to limit repeat starter
-credits we store a canonical form of your email and one-way hashes of
-IP address and a browser device id — not the raw IP/device values in
-the starter-grant record.</li>
+<li><strong>Usage records:</strong> counts of actions such as vouchers queued/posted, kept for support and audit. TallyBridge is absolutely free — there is no billing ledger.</li>
 </ul>
 <h2 id="local-vs-cloud-processing">Local vs Cloud processing</h2>
 <p>Documents are processed with the Local engine in your workspace by
@@ -65,13 +59,13 @@ data.</p>
 <p>Retention periods and a self-serve export/delete flow are launch
 placeholders to be finalised with the operator details above. Until
 then, ask your workspace administrator about removal of workspace
-data. The append-only credits/audit ledger is retained as the billing
-record of grants, charges and refunds.</p>
+data. The append-only audit ledger is retained as the record of
+workspace actions.</p>
 <h2 id="cookies-and-sessions">Cookies and sessions</h2>
 <p>A session cookie keeps you signed in. No advertising trackers are
 set by this app.</p>
 
-<p class="muted">Last updated 30 December 2026. Launch draft — see the placeholder note on this page.</p>
+<p class="muted">Last updated 1 January 2027. Launch draft — see the placeholder note on this page.</p>
 </article>
 </main>
 <!-- build:publicFooter -->
@@ -84,7 +78,7 @@ fetch('/api/platform/plans').then(function(r){return r.json();}).then(function(p
     :(p.support.label+'. '+p.support.note);
   var op=document.getElementById('operatorContact');
   if(op&&p.operator) op.textContent=p.operator.published?p.operator.note
-    :(p.operator.label+'. '+p.operator.note+' Still to publish before paid launch: '+(p.operator.missing||[]).join('; ')+'.');
+    :(p.operator.label+'. '+p.operator.note+' Still to publish: '+(p.operator.missing||[]).join('; ')+'.');
 }).catch(function(){});
 </script>
 </body></html>

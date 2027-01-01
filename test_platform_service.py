@@ -75,8 +75,9 @@ class TestRegistry(ServiceTestCase):
         out = self.svc.signup("new@example.com", "correct-horse-9",
                               "New", "New Firm")
         self.assertEqual(out["status"], "active")
-        self.assertEqual(out["starter_credits"], 100)
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["starter_credits"], 0)
+        self.assertEqual(out["credit_balance"], 0)
+        self.assertIn("absolutely free", out["message"].lower())
         self.assertEqual(out["verification"]["delivery"], "dev_sink")
         self.assertFalse(out["verification"]["email_sent"])
         user = self.svc.verify_user_password("new@example.com",
@@ -85,7 +86,8 @@ class TestRegistry(ServiceTestCase):
         event = self.svc.charge_usage(out["workspace_id"], "parse",
                                       credits=4, idempotency_key="s1",
                                       user_id=out["user_id"])
-        self.assertEqual(event["balance"], 96)
+        self.assertEqual(event["balance"], 0)
+        self.assertEqual(event["credits_charged"], 0)
 
     def test_suspend_blocks_access_and_reactivate_restores(self):
         user, ws = self.make_active_workspace()
@@ -121,69 +123,63 @@ class TestRegistry(ServiceTestCase):
 
 
 class TestCreditsAndUsage(ServiceTestCase):
-    def test_grant_is_idempotent_and_balanced(self):
+    """Absolutely free: grants/charges are no-ops, usage still metered."""
+
+    def test_grant_is_noop(self):
         _, ws = self.make_active_workspace()
         first = self.svc.grant_credits(ws["id"], 500, "grant-1")
         replay = self.svc.grant_credits(ws["id"], 500, "grant-1")
-        self.assertEqual(first["balance"], 500)
-        self.assertTrue(replay["replayed"])
-        self.assertEqual(self.svc.credit_balance(ws["id"]), 500)
-        history = self.svc.ledger_history(ws["id"])
-        self.assertEqual(history[0]["net"], 500)
+        self.assertEqual(first["balance"], 0)
+        self.assertEqual(replay["balance"], 0)
+        self.assertEqual(self.svc.credit_balance(ws["id"]), 0)
 
     def test_ledger_is_append_only_in_db(self):
-        _, ws = self.make_active_workspace()
-        self.svc.grant_credits(ws["id"], 100, "g1")
+        user, ws = self.make_active_workspace()
+        # Historical ledger rows stay append-only even though free.
+        with self.svc.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO ledger_transactions (id, workspace_id, kind,"
+                " idempotency_key, created_at) VALUES ('t1', ?, 'grant',"
+                " 'ao-1', '2027-01-01')", (ws["id"],))
+            conn.execute(
+                "INSERT INTO ledger_entries (transaction_id, workspace_id,"
+                " account, debit, credit) VALUES ('t1', ?, 'credits', 0, 5)",
+                (ws["id"],))
         with self.svc.db.read() as conn:
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute("UPDATE ledger_entries SET credit=999999")
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute("DELETE FROM audit_log")
 
-    def test_charge_usage_debits_once_on_replay(self):
+    def test_charge_usage_never_charges_but_meters(self):
         user, ws = self.make_active_workspace()
-        self.svc.grant_credits(ws["id"], 100, "g1")
         event = self.svc.charge_usage(ws["id"], "voucher_post", quantity=10,
                                       credits=30, idempotency_key="act-1",
                                       user_id=user["id"])
-        self.assertEqual(event["credits_charged"], 30)
-        self.assertEqual(event["balance"], 70)
+        self.assertEqual(event["credits_charged"], 0)
+        self.assertEqual(event["balance"], 0)
         replay = self.svc.charge_usage(ws["id"], "voucher_post", quantity=10,
                                        credits=30, idempotency_key="act-1",
                                        user_id=user["id"])
         self.assertTrue(replay["replayed"])
-        self.assertEqual(self.svc.credit_balance(ws["id"]), 70)
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.charge_usage(ws["id"], "other_metric", quantity=1,
-                                  credits=1, idempotency_key="act-1",
-                                  user_id=user["id"])
-        self.assertEqual(ctx.exception.code, "idempotency_conflict")
+        self.assertEqual(self.svc.credit_balance(ws["id"]), 0)
         summary = self.svc.usage_summary(ws["id"])
         self.assertEqual(summary["by_metric"][0]["quantity"], 10)
+        self.assertEqual(summary["credit_balance"], 0)
 
-    def test_empty_balance_blocks_paid_but_not_free(self):
+    def test_empty_balance_never_blocks(self):
         user, ws = self.make_active_workspace()
-        # Free/read gate passes with an empty balance.
         self.svc.require_access(ws["id"], user_id=user["id"], credits_needed=0)
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.charge_usage(ws["id"], "voucher_post", credits=25,
-                                  idempotency_key="t1", user_id=user["id"])
-        self.assertEqual(ctx.exception.code, "insufficient_credits")
-        self.assertEqual(ctx.exception.status, 402)
-        self.assertEqual(self.svc.credit_balance(ws["id"]), 0)
-        # Adding credits restores paid access until they run out.
-        self.svc.grant_credits(ws["id"], 10, "buy-1", kind="purchase")
-        self.svc.require_access(ws["id"], user_id=user["id"], credits_needed=10)
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.require_access(ws["id"], user_id=user["id"], credits_needed=11)
-        self.assertEqual(ctx.exception.code, "insufficient_credits")
+        self.svc.require_access(ws["id"], user_id=user["id"],
+                                credits_needed=9999)
+        event = self.svc.charge_usage(ws["id"], "voucher_post", credits=25,
+                                      idempotency_key="t1", user_id=user["id"])
+        self.assertEqual(event["credits_charged"], 0)
 
     def test_audit_log_records_actions_without_secrets(self):
         _, ws = self.make_active_workspace()
-        self.svc.grant_credits(ws["id"], 5, "g1")
         actions = [row["action"] for row in self.svc.list_audit(ws["id"])]
         self.assertIn("workspace.created", actions)
-        self.assertIn("credits.granted", actions)
 
 
 if __name__ == "__main__":
@@ -191,17 +187,15 @@ if __name__ == "__main__":
 
 
 class TestCreditsDebitImmediately(ServiceTestCase):
-    def test_bought_credits_debit_at_once(self):
+    def test_no_credits_ever_debit(self):
         user, ws = self.make_active_workspace()
         self.svc.grant_credits(ws["id"], 100, "buy", kind="purchase")
         event = self.svc.charge_usage(ws["id"], "voucher_post", credits=30,
                                       idempotency_key="a1", user_id=user["id"])
-        self.assertEqual(event["credits_charged"], 30)
-        self.assertEqual(self.svc.credit_balance(ws["id"]), 70)
+        self.assertEqual(event["credits_charged"], 0)
+        self.assertEqual(self.svc.credit_balance(ws["id"]), 0)
 
-    def test_grant_replay_with_different_amount_conflicts(self):
+    def test_grant_replay_is_free_noop(self):
         _, ws = self.make_active_workspace()
-        self.svc.grant_credits(ws["id"], 100, "g1")
-        with self.assertRaises(PlatformError) as ctx:
-            self.svc.grant_credits(ws["id"], 200, "g1")
-        self.assertEqual(ctx.exception.code, "idempotency_conflict")
+        self.assertEqual(self.svc.grant_credits(ws["id"], 100, "g1")["balance"], 0)
+        self.assertEqual(self.svc.grant_credits(ws["id"], 200, "g1")["balance"], 0)

@@ -78,7 +78,7 @@
       .replace(/\s{2,}/g, ' ').trim();
   }
   function supportNote(support) {
-    if (!support) return 'No support channel published yet (pre-launch placeholder): there is no human support email/phone today, payments are not live, and credit grants come only from your workspace administrator.';
+    if (!support) return 'No support channel published yet (pre-launch placeholder): there is no human support email/phone today, TallyBridge is absolutely free to use.';
     return support.published
       ? 'Support: ' + support.email + '. ' + (support.note || '')
       : support.label + '. ' + (support.note || '');
@@ -285,38 +285,17 @@
       && state.account.registered && !state.isDemo;
     pill.classList.toggle('hidden', !show);
     if (show) {
-      const bal = state.account.credit_balance;
-      state.creditBalance = bal;
-      pill.textContent = `Credits: ${bal}`;
-      pill.title = `${bal} ${creditWord(bal)} · parsing and review included · 1 credit per voucher posted to Tally`;
+      pill.textContent = 'Absolutely free';
+      pill.title = 'Absolutely free to use — no credits, no charges';
     }
     const preview = document.getElementById('uploadCostPreview');
-    if (preview) {
-      preview.textContent = show
-        ? `Parsing is included — no credit is charged for this upload. Balance ${state.account.credit_balance} ${creditWord(state.account.credit_balance)}; posting costs 1 credit per voucher.`
-        : (state.isDemo ? 'Demo — no credits are charged.' : '');
-    }
+    if (preview) preview.textContent = show
+      ? 'Absolutely free — parsing, review and posting are all included.'
+      : (state.isDemo ? 'Demo — absolutely free.' : '');
     const fr = document.getElementById('firstRunCredits');
-    if (fr && show) fr.textContent = `Balance in ${state.account.workspace_name || 'this workspace'}: ${state.account.credit_balance} ${creditWord(state.account.credit_balance)} · parsing and review included · 1 credit per voucher posted to Tally.`
-      + (Number(state.account.credit_balance) <= 0
-          && Array.isArray(state.account.workspaces)
-          && state.account.workspaces.length > 1
-        ? ' Additional workspaces start at 0 \u2014 the 100 starter credits are once per mailbox and are not shared between workspaces.'
-        : '');
-    const isZero = show && Number(state.account.credit_balance) <= 0;
-    let zeroText = '';
-    if (isZero) {
-      const extraWs = Array.isArray(state.account.workspaces)
-        && state.account.workspaces.length > 1;
-      zeroText = (extraWs
-        ? 'This workspace has 0 credits. Starter credits (100) are granted once per mailbox to your first workspace only \u2014 additional workspaces start at 0 and credits are not shared between workspaces. '
-        : 'This workspace has 0 credits. ')
-        + 'You can keep uploading, parsing and reviewing vouchers for free here. Posting to Tally needs credits in this workspace (1 per voucher). Payments are not live yet, so ask your administrator to grant credits to this workspace (support details: Support page).';
-    }
+    if (fr && show) fr.textContent = 'Absolutely free to use — no credits, no charges, in every workspace.';
     document.querySelectorAll('.tb-zero-banner').forEach(zero => {
-      zero.classList.toggle('hidden', !isZero);
-      const zt = zero.querySelector('#zeroCreditsText, .tb-zero-text');
-      if (zt && isZero) zt.textContent = zeroText;
+      zero.classList.add('hidden');
     });
   }
 
@@ -442,19 +421,6 @@
       requestAuthMail('verify');
       document.getElementById('signinEmail').focus();
     });
-    // If the operator has switched payments live, say so plainly
-    // instead of leaving the not-live placeholder copy up.
-    fetch('/api/platform/plans').then(r => r.json()).then(plans => {
-      if (!plans || !plans.payments_live) return;
-      const note = document.getElementById('pricingLiveNote');
-      if (note) note.innerHTML = '<strong>Checkout is live.</strong> ' +
-        'Starter credits are free; paid credits are added only after ' +
-        'the payment provider confirms. 1 credit per voucher posted, ' +
-        'parsing included.';
-      document.querySelectorAll('[data-checkout]').forEach(btn => {
-        btn.textContent = btn.textContent.replace(' — payments not live', '');
-      });
-    }).catch(() => {});
     document.querySelectorAll('[data-checkout]').forEach(btn => {
       btn.addEventListener('click', () =>
         checkout(btn.getAttribute('data-checkout'),
@@ -668,71 +634,10 @@
     } catch (err) { status.textContent = err.message; }
   }
 
-  function loadRazorpayCheckout() {
-    return new Promise((resolve, reject) => {
-      if (window.Razorpay) return resolve(window.Razorpay);
-      const s = document.createElement('script');
-      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      s.onload = () => resolve(window.Razorpay);
-      s.onerror = () => reject(new Error('Could not load the payment window. Nothing was charged.'));
-      document.head.appendChild(s);
-    });
-  }
-
   async function checkout(itemId, statusEl) {
-    // Server decides: 501 payments_not_live placeholder (grants
-    // nothing) until payments are configured live, then a Razorpay
-    // order / Stripe redirect. Credits arrive only via the provider
-    // webhook — this callback never claims success by itself.
-    if (!state.authenticated || !state.account || !state.account.workspace_id) {
-      const msg = 'Create your workspace first (100 starter credits, one grant per mailbox), then buy packs from Credits & plans.';
-      if (statusEl) statusEl.textContent = msg;
-      showToast(msg, 'info');
-      const signup = document.getElementById('signup');
-      if (signup) signup.scrollIntoView({ behavior: scrollBehavior() });
-      return;
-    }
-    try {
-      const data = await apiJson(
-        '/api/platform/workspaces/' + state.account.workspace_id + '/checkout',
-        { item_id: itemId });
-      if (data.checkout_url) {  // Stripe hosted checkout
-        if (statusEl) statusEl.textContent = data.message || 'Redirecting to secure checkout…';
-        window.location.assign(data.checkout_url);
-        return;
-      }
-      if (data.provider === 'razorpay' && data.razorpay) {
-        const Razorpay = await loadRazorpayCheckout();
-        const rzp = new Razorpay({
-          key: data.razorpay.key_id, order_id: data.razorpay.order_id,
-          amount: data.razorpay.amount, currency: data.razorpay.currency,
-          name: data.razorpay.name, description: data.razorpay.description,
-          handler: async (resp) => {
-            try {
-              const v = await apiJson(
-                '/api/platform/workspaces/' + state.account.workspace_id + '/checkout/verify',
-                resp);
-              if (statusEl) statusEl.textContent = v.message || '';
-              showToast(v.message || 'Payment received — credits appear after confirmation.', 'info');
-              setTimeout(() => refreshAccount(), 3000);
-            } catch (err) {
-              if (statusEl) statusEl.textContent = err.message;
-            }
-          },
-          modal: { ondismiss: () => {
-            if (statusEl) statusEl.textContent = 'Checkout closed — nothing was charged.';
-          } },
-        });
-        rzp.open();
-        return;
-      }
-      if (statusEl) statusEl.textContent = data.message || '';
-      showToast(data.message || 'Checkout is not live yet.', 'info');
-    } catch (err) {
-      const msg = (err.data && err.data.message) || err.message;
-      if (statusEl) statusEl.textContent = msg;
-      showToast(msg, 'info');
-    }
+    const msg = 'Absolutely free to use — no credits, nothing to pay.';
+    if (statusEl) statusEl.textContent = msg;
+    showToast(msg, 'info');
   }
 
   function closeAccountPanel() {
@@ -780,7 +685,7 @@
       state.account = data.account || null;
       const sub = document.getElementById('menuCreditsSub');
       if (sub && state.account && state.account.registered) {
-        sub.textContent = state.account.credit_balance + ' credits · ' +
+        sub.textContent = 'Absolutely free · ' +
           (state.account.workspace_name || 'workspace');
       }
       renderCreditsPill(); renderFirstRunCta();
@@ -789,32 +694,7 @@
     return state.account;
   }
 
-  async function loadCreditLedger(account) {
-    const box = document.getElementById('creditLedger');
-    if (!box || !account.workspace_id) return;
-    try {
-      const res = await fetch('/api/platform/workspaces/' + account.workspace_id + '/balance');
-      const data = await res.json();
-      const rows = data.ledger || [];
-      if (!rows.length) { box.innerHTML = '<p>No credit movements yet.</p>'; return; }
-      let running = Number(data.balance);
-      const html = rows.map(r => {
-        const net = Number(r.net || 0);
-        const after = running; running -= net;
-        // A usage row is a hold taken at queue time — never label it
-        // "Posted voucher" for a job that failed/was cancelled (R3).
-        const label = r.label || { grant: 'Credit grant', purchase: 'Credit purchase', usage: 'Posting hold — voucher queued', refund: 'Refund — voucher did not post', adjustment: 'Adjustment' }[r.kind] || r.kind;
-        const memo = userSafeMemo(r.display_memo || r.memo || '');
-        return '<tr><td>' + escapeHtml(fmtDDMMYYYYTime(r.created_at)) + '</td><td>' +
-          escapeHtml(label) + (memo ? '<br><span class="muted">' + escapeHtml(memo) + '</span>' : '') +
-          '</td><td class="tb-num">' + (net > 0 ? '+' : '') + net + '</td><td class="tb-num">' + after + '</td></tr>';
-      }).join('');
-      box.innerHTML = '<div class="tb-ledger-wrap"><table class="tb-ledger"><thead><tr>' +
-        '<th>When (IST)</th><th>What</th><th class="tb-num">Credits</th><th class="tb-num">Balance</th></tr></thead>' +
-        '<tbody>' + html + '</tbody></table></div>' +
-        '<p class="muted">Parsing is included — charges appear only for vouchers queued/posted to Tally; refunds appear for failed, cancelled or expired jobs.</p>';
-    } catch (err) { box.innerHTML = '<p>Ledger could not be loaded. Retry from Credits &amp; plans.</p>'; }
-  }
+  async function loadCreditLedger(account) { /* absolutely free: no ledger */ }
 
   async function loadQueueJobs(account) {
     const box = document.getElementById('queueJobs');
@@ -824,7 +704,7 @@
       const data = await res.json();
       const jobs = (data.jobs || []).filter(j => ['queued', 'claimed'].includes(j.status));
       if (!jobs.length) {
-        box.innerHTML = '<p>No queued jobs. Queued vouchers can be cancelled here while still queued; jobs left queued over 72 hours expire with an automatic refund.</p>';
+        box.innerHTML = '<p>No queued jobs. Queued vouchers can be cancelled here while still queued; jobs left queued over 72 hours expire.</p>';
         return;
       }
       box.innerHTML = jobs.map(j => {
@@ -834,10 +714,10 @@
           escapeHtml(j.company_id) + ' · ' + escapeHtml(j.status) +
           (retrying ? '<br><span class="muted">' + escapeHtml(userSafeMemo(j.error)) + '</span>' : '') +
           '<br><span class="muted">Queued ' + escapeHtml(fmtDDMMYYYYTime(j.created_at)) +
-          (j.queue_expires_at ? ' · expires ' + escapeHtml(fmtDDMMYYYYTime(j.queue_expires_at)) + ' (credit refunded)' : '') +
+          (j.queue_expires_at ? ' · expires ' + escapeHtml(fmtDDMMYYYYTime(j.queue_expires_at)) + ' (no charge)' : '') +
           '</span></span>' +
           (j.status === 'queued'
-            ? '<button type="button" class="btn-secondary" data-cancel-job="' + escapeHtml(j.id) + '">Cancel + refund</button>'
+            ? '<button type="button" class="btn-secondary" data-cancel-job="' + escapeHtml(j.id) + '">Cancel job</button>'
             : '<span class="muted">Posting… cannot cancel</span>') + '</div>';
       }).join('');
       box.querySelectorAll('[data-cancel-job]').forEach(btn => {
@@ -846,9 +726,9 @@
           try {
             const out = await apiJson('/api/platform/workspaces/' + account.workspace_id +
               '/jobs/' + btn.getAttribute('data-cancel-job') + '/cancel', {});
-            showToast('Queued job cancelled — credit refunded. Balance ' + out.credit_balance + '.', 'success');
+            showToast('Queued job cancelled.', 'success');
             await refreshAccount();
-            loadQueueJobs(state.account); loadCreditLedger(state.account);
+            loadQueueJobs(state.account);
           } catch (err) { showToast(err.message, 'error'); btn.disabled = false; }
         });
       });
@@ -901,7 +781,7 @@
       if (status) status.textContent = out.message + (online
         ? ' Waiting for the connector to fetch ledgers from Tally…'
         : ' The connector looks offline — it will sync when it reconnects (queued jobs expire after 72 hours).');
-      showToast('Masters sync queued for ' + company + ' — no credits charged.', 'info');
+      showToast('Masters sync queued for ' + company + ' — absolutely free.', 'info');
       loadMastersStatus(account);
       // Poll live until the sync lands (or ~60s), updating this panel
       // in place — no close/reopen needed to see the result.
@@ -1049,10 +929,10 @@
     btn.disabled = !hasCompany;
     btn.setAttribute('aria-disabled', hasCompany ? 'false' : 'true');
     btn.title = hasCompany
-      ? 'Fetch ledger masters from Tally (no credits charged)'
+      ? 'Fetch ledger masters from Tally (absolutely free)'
       : 'Register your Tally company first \u2014 sync unlocks after registration';
     if (hint) hint.textContent = hasCompany
-      ? 'Masters sync is free (no credits). It also runs automatically when the connector pairs.'
+      ? 'Masters sync is absolutely free. It also runs automatically when the connector pairs.'
       : 'Sync is disabled until a company is registered above.';
   }
   function openConnectorDetail(account, id) {
@@ -1263,7 +1143,7 @@
     closeUserMenu();
     const titleEl = document.getElementById('accountTitle');
     if (titleEl) titleEl.textContent = {
-      credits: 'Credits & plans', connector: 'Connectors',
+      credits: 'Free plan', connector: 'Connectors',
       security: 'Account security' }[section];
     const backdrop = document.getElementById('accountBackdrop');
     const body = document.getElementById('accountBody');
@@ -1280,7 +1160,7 @@
           '<p class="my-3.5"><a class="btn-primary-commit" href="/connector">Open Connector Download &amp; Guide &rarr;</a></p>' +
           '<p class="muted">When you are ready to connect your own live Tally company, ' +
           '<a href="#signup" id="accountSignupLink">create a free workspace</a> ' +
-          '(100 starter credits, no card) to get your 1-time pairing code.</p>';
+          '(absolutely free, no card) to get your 1-time pairing code.</p>';
         const link = document.getElementById('accountSignupLink');
         if (link) link.addEventListener('click', closeAccountPanel);
         return;
@@ -1298,42 +1178,17 @@
     const packs = plans ? plans.credit_packs : [];
     const verified = account.email_verified
       ? '<span>Verified</span>'
-      : '<strong>Not verified yet.</strong> Verification does not block sign-in or starter credits; it will be required before buying credits once payments launch.';
+      : '<strong>Not verified yet.</strong> Verification does not block sign-in or use — TallyBridge is absolutely free.';
     const headerHtml =
       '<p><strong>' + escapeHtml(account.workspace_name || 'Workspace') + '</strong> · ' +
       escapeHtml(account.email || '') + ' · role ' + escapeHtml(account.member_role || 'member') + '</p>';
     const creditsHtml =
-      '<h3 id="accountCredits">Credits</h3>' +
-      '<p><span class="tb-balance-big">' + account.credit_balance + '</span> ' + creditWord(account.credit_balance) + '</p>' +
-      (Number(account.credit_balance) <= 0
-        ? '<p class="tb-zero-inline"><strong>Out of credits in '
-          + escapeHtml(account.workspace_name || 'this workspace') + ':</strong> '
-          + (Array.isArray(account.workspaces) && account.workspaces.length > 1
-            ? 'additional workspaces start at 0 \u2014 the 100 starter credits are once per mailbox and credits are not shared between workspaces. '
-            : '')
-          + 'Parsing and review still work; posting is paused until credits are added to this workspace.</p>' : '') +
-      '<p>Parsing, review and AI drafting are included. ' +
-      '<strong>1 credit per voucher posted to Tally</strong>, held when queued and ' +
-      'auto-refunded if it fails, is cancelled while queued, or expires after 72 hours queued. ' +
-      'Credits never expire. ' +
-      (plans && plans.payments_live
-        ? '<strong>Checkout is live.</strong> Credits are added only after the payment provider confirms via webhook. '
-        : '<strong>Payments are not live yet</strong> — buying below charges nothing and adds nothing; ' +
-          'ask your administrator to grant credits until checkout launches. ') +
+      '<h3 id="accountCredits">Absolutely free</h3>' +
+      '<p><span class="tb-balance-big">Free</span></p>' +
+      '<p>Parsing, review, AI drafting and posting to Tally are all included. ' +
+      '<strong>No credits, no charges, nothing to buy.</strong> ' +
       escapeHtml(supportNote(account.support || (plans && plans.support))) + '</p>' +
-      '<h4>Credit ledger</h4><div id="creditLedger"><p>Loading ledger…</p></div>' +
-      '<h4>Queued jobs</h4><div id="queueJobs"><p>Loading queue…</p></div>' +
-      packs.map(p =>
-        '<div class="tb-pack-row"><span><strong>' + escapeHtml(p.name) + '</strong> — ~₹' +
-        p.price_inr + ' (indicative)<br>' + escapeHtml(p.blurb) + '</span>' +
-        '<button type="button" class="btn-secondary" data-account-checkout="' + p.id + '">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>'
-      ).join('') +
-      '<div class="tb-pack-row"><span><strong>Firm plan (proposed)</strong> — ~₹7,000/year including <strong>24,000 credits upfront for the year (~2,000/month average)</strong>, parsing included; unused credits roll over and never expire, top-ups at pack rates. Proposed allowance so you can do the maths; confirmed in writing before any charge.</span>' +
-      '<button type="button" class="btn-secondary" data-account-checkout="firm">' + (plans && plans.payments_live ? 'Buy credits' : 'Buy — payments not live') + '</button></div>' +
-      (plans && plans.operator && !plans.operator.published
-        ? '<p class="muted"><strong>Operator placeholder:</strong> ' +
-          escapeHtml(plans.operator.note) + '</p>' : '') +
-      '<p id="accountCheckoutStatus" role="status" aria-live="polite"></p>';
+      '<h4>Queued jobs</h4><div id="queueJobs"><p>Loading queue…</p></div>';
     const connectorsHtml =
       '<h3 id="accountConnector">Connectors</h3>' +
       '<div id="connectorHubWrap"><p>Loading connectors…</p></div>';
@@ -1355,7 +1210,7 @@
         checkout(btn.getAttribute('data-account-checkout'),
                  document.getElementById('accountCheckoutStatus')));
     });
-    if (section === 'credits') { loadCreditLedger(account); loadQueueJobs(account); }
+    if (section === 'credits') { loadQueueJobs(account); }
     if (section === 'connector') {
       renderConnectorHub(account); loadProviders(account);
       startAccountPanelLiveRefresh();
@@ -1507,7 +1362,7 @@
     }
     const menuCreditsSub = document.getElementById('menuCreditsSub');
     if (menuCreditsSub && state.account && state.account.registered) {
-      menuCreditsSub.textContent = state.account.credit_balance + ' credits · ' +
+      menuCreditsSub.textContent = 'Absolutely free · ' +
         (state.account.workspace_name || 'workspace');
     }
     renderCreditsPill(); renderFirstRunCta();
@@ -2562,9 +2417,7 @@
         && state.account) {
       state.account.credit_balance = json.credit_balance;
       renderCreditsPill();
-      showToast(json.credits_charged
-        ? `Parsed — ${json.credits_charged} ${creditWord(json.credits_charged)} charged · balance ${json.credit_balance}.`
-        : `Parsed — no credit charged (parsing is included)${json.credit_balance != null ? ' · balance ' + json.credit_balance : ''}.`, 'success');
+      showToast('Parsed — absolutely free, no charges.', 'success');
     }
     state._draftScope = currentDraftScope();
     state.vouchers = json.vouchers || [];
@@ -3017,7 +2870,7 @@
       const bal = state.account && state.account.registered
         ? state.account.credit_balance : null;
       el.selectionSummary.textContent = selected.length
-        ? `${selected.length} selected · ${fmtINR(total)}${bal !== null && !state.localMode ? ` · cost up to ${selected.length} ${creditWord(selected.length)} · balance ${bal}` : ''}${hiddenSelected ? ` (${hiddenSelected} hidden by filter — will also post)` : ''}`
+        ? `${selected.length} selected · ${fmtINR(total)} · absolutely free${hiddenSelected ? ` (${hiddenSelected} hidden by filter — will also post)` : ''}`
         : '0 selected — tick vouchers to post them together';
     }
     const selectAllLabel = document.querySelector('.select-all-label span');
@@ -3275,7 +3128,7 @@
       : `<span class="${badgeInfo.cls}">${badgeInfo.text}</span>`;
     const missingLedgers = (!completed && ready) ? voucherMissingLedgers(v) : [];
     const missingLedgerHtml = missingLedgers.length
-      ? `<div class="vcard-ledger-banner">Ledger not in Tally yet: <strong>${missingLedgers.map(escapeHtml).join(', ')}</strong>. Map it to an existing ledger, or enable <strong>create missing ledgers</strong> in the confirm step when posting — otherwise Tally will reject this voucher (credit auto-refunded).</div>`
+      ? `<div class="vcard-ledger-banner">Ledger not in Tally yet: <strong>${missingLedgers.map(escapeHtml).join(', ')}</strong>. Map it to an existing ledger, or enable <strong>create missing ledgers</strong> in the confirm step when posting — otherwise Tally will reject this voucher.</div>`
       : '';
 
     const errorBannerHtml = v._pushStatus === 'FAILED'
@@ -3292,7 +3145,7 @@
            <button type="button" class="btn-retry-voucher" data-retry-v="${index}">Retry voucher</button>
          </div>`
       : (v._pushStatus === 'QUEUED'
-        ? `<div class="vcard-push-success-banner"><span>Queued for your connector — this voucher will post to Tally automatically${state.connector && !state.connector.online ? ' when the connector reconnects' : ''}. Credit held; auto-refunded if posting fails.</span></div>`
+        ? `<div class="vcard-push-success-banner"><span>Queued for your connector — this voucher will post to Tally automatically${state.connector && !state.connector.online ? ' when the connector reconnects' : ''}. Absolutely free.</span></div>`
         : (v._pushStatus === 'SUCCESS'
         ? `<div class="vcard-push-success-banner">
              <span>Completed — posted to Tally${v._postedAt ? ' on ' + escapeHtml(fmtDDMMYYYYTime(v._postedAt)) : ''}${v._postedRef ? ' · Ref ' + escapeHtml(v._postedRef) : ''}${v._postedOptional ? ' · Optional voucher' : ''}. Read-only.</span>
@@ -4008,12 +3861,8 @@
       ? fmtDate(dates[0]) : `${fmtDate(dates[0])} to ${fmtDate(dates[dates.length - 1])}`) : '';
     const acct = state.account && state.account.registered ? state.account : null;
     const billed = Boolean(acct && !state.localMode && !state.isMock);
-    const balance = billed ? Number(acct.credit_balance || 0) : null;
-    const cost = selected.length;
-    const insufficient = billed && balance < cost;
-    const costHtml = billed
-      ? `<p id="confirmCostPreview"><strong>Cost preview:</strong> up to ${cost} ${creditWord(cost)} (1 per voucher posted; parsing was included) · balance ${balance} → ${balance - cost} after posting. Credits are held when queued and auto-refunded if Tally/the connector rejects a voucher, you cancel it while queued, or it expires after 72 hours queued; already-posted vouchers are never charged again.${insufficient ? ' <strong>Not enough credits — nothing will be queued or charged. Payments are not live yet; ask your administrator to grant credits.</strong>' : ''}</p>`
-      : '<p id="confirmCostPreview">No credits are charged in demo/local mode.</p>';
+    const insufficient = false;
+    const costHtml = '<p id="confirmCostPreview"><strong>Absolutely free</strong> — no credits, no charges for posting.</p>';
     const companyLabel = (state.companyName && state.companyName !== 'Not Connected')
       ? state.companyName
       : ((acct && (acct.selected_company || (acct.companies || [])[0])) || 'your registered company');
@@ -4035,7 +3884,7 @@
            </label>
            <p id="confirmLedgerNote">${autoCreateOn
              ? 'Auto-create is ON for this batch: the connector creates the missing ' + ledgerWord(newLedgers.size) + ' first, then posts.'
-             : 'Auto-create is OFF: Tally will likely reject vouchers using ' + (newLedgers.size === 1 ? 'this ledger' : 'these ledgers') + ' (credit auto-refunded). Tick the box above to create ' + (newLedgers.size === 1 ? 'it' : 'them') + ' in this batch, or Go back and map to an existing ledger.'}</p>
+             : 'Auto-create is OFF: Tally will likely reject vouchers using ' + (newLedgers.size === 1 ? 'this ledger' : 'these ledgers') + ' . Tick the box above to create ' + (newLedgers.size === 1 ? 'it' : 'them') + ' in this batch, or Go back and map to an existing ledger.'}</p>
          </div>`;
     const body = document.getElementById('confirmPostBody');
     if (body) body.innerHTML = `
@@ -4050,7 +3899,7 @@
       ${ledgerHtml}
       ${billed && !mastersKnown ? '<p><strong>Tally masters are not synced yet</strong>, so existing ledgers may look new and the list above may overstate what is missing. <button type="button" class="btn-secondary" id="confirmSyncMastersFirst">Sync masters first</button> — or keep auto-create off unless these are genuinely new parties.</p>' : ''}
       ${costHtml}
-      <p class="confirm-post-note">Hosted posting queues signed jobs to your paired connector: vouchers show Queued, then move to Completed once Tally accepts them. Cancel a still-queued job from Credits &amp; plans for a refund; jobs queued over 72 hours expire with a refund. Anything rejected stays in Pending with the reason and its credit is auto-refunded.</p>`;
+      <p class="confirm-post-note">Hosted posting queues signed jobs to your paired connector: vouchers show Queued, then move to Completed once Tally accepts them. Cancel a still-queued job from the Free plan panel; jobs queued over 72 hours expire. Anything rejected stays in Pending with the reason.</p>`;
     const modal = document.getElementById('confirmPostModal');
     modal?.classList.remove('hidden');
     const confirmAuto = document.getElementById('confirmAutoCreateMasters');
@@ -4132,7 +3981,7 @@
             changed = true;
           } else if (['failed', 'cancelled', 'expired'].includes(j.status) && v._pushStatus === 'QUEUED') {
             applyPushResult(v, { status: 'FAILED', message:
-              (j.error || 'Posting did not complete.') + ' Credit auto-refunded.' });
+              (j.error || 'Posting did not complete.') + '' });
             changed = true;
           } else if (v._pushStatus === 'QUEUED' && v._jobStatus !== j.status) {
             v._jobStatus = j.status; changed = true;
@@ -4145,11 +3994,11 @@
           refreshAccount(); fetchTallyStatus();
           const done = data.jobs.filter(j => j.status === 'completed').length;
           const failed = data.jobs.filter(j => ['failed', 'cancelled', 'expired'].includes(j.status)).length;
-          if (done) showToast(`${done} ${voucherWord(done)} posted to Tally and moved to Completed.${failed ? ` ${failed} did not post — credit auto-refunded.` : ''}`, failed ? 'info' : 'success');
-          else if (failed) showToast(`${failed} ${voucherWord(failed)} did not post — credit auto-refunded. See Pending for the reason.`, 'error');
+          if (done) showToast(`${done} ${voucherWord(done)} posted to Tally and moved to Completed.${failed ? ` ${failed} did not post.` : ''}`, failed ? 'info' : 'success');
+          else if (failed) showToast(`${failed} ${voucherWord(failed)} did not post. See Pending for the reason.`, 'error');
         } else if (tries >= 60) {
           clearInterval(timer);
-          showToast('Still queued for your connector — vouchers will post when it reconnects. Cancel from Credits & plans for a refund, or they expire after 72 hours queued with a refund.', 'info');
+          showToast('Still queued for your connector — vouchers will post when it reconnects. Cancel from the Free plan panel, or they expire after 72 hours queued.', 'info');
           refreshAccount(); fetchTallyStatus();
         }
       } catch (err) { if (tries >= 60) clearInterval(timer); }
@@ -4307,7 +4156,7 @@
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>`;
         el.resultsModalTitle.textContent = `Queued for your connector (${queuedCount})`;
-        el.resultsModalSubtitle.textContent = data.message || 'Vouchers are queued as signed jobs and will move to Completed once Tally accepts them. Failed posts are auto-refunded.';
+        el.resultsModalSubtitle.textContent = data.message || 'Vouchers are queued as signed jobs and will move to Completed once Tally accepts them. Failed posts stay in Pending with the reason.';
       } else if (okCount === 0 && skippedCount > 0 && failCount === 0) {
         el.resultsBadgeIcon.className = 'results-badge-icon warn';
         el.resultsBadgeIcon.innerHTML = `<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
@@ -8701,7 +8550,7 @@
     }
     const sub = document.getElementById('menuCreditsSub');
     if (sub && account && account.registered) {
-      sub.textContent = account.credit_balance + ' credits \u00b7 ' + (wsName || 'workspace');
+      sub.textContent = 'Absolutely free \u00b7 ' + (wsName || 'workspace');
     }
   }
   function renderWorkspaceClientSwitch() {
@@ -8713,9 +8562,9 @@
     if (wsel && Array.isArray(account.workspaces)) {
       wsel.innerHTML = account.workspaces.map(w =>
         `<option value="${escapeHtml(w.id)}"${w.current ? ' selected' : ''}>${escapeHtml(w.name)}</option>`).join('')
-        + '<option value="__new__">+ New workspace\u2026 (starts at 0 credits)</option>';
+        + '<option value="__new__">+ New workspace\u2026 (free)</option>';
       wsel.title = 'Active workspace: ' + (account.workspace_name || '')
-        + ' \u00b7 ' + account.credit_balance + ' credits in this workspace';
+        + ' \u00b7 absolutely free';
       wsel.setAttribute('aria-label',
         'Active workspace: ' + (account.workspace_name || ''));
     }
@@ -8741,23 +8590,17 @@
         if (value === '__new__') {
           const ok = window.confirm(
             'Create an additional workspace?\n\n'
-            + 'It starts at 0 credits: the 100 starter credits are granted '
-            + 'once per mailbox to your first workspace only, and credits '
-            + 'are not shared between workspaces.\n\n'
-            + 'Uploading, parsing and reviewing stay free in the new '
-            + 'workspace; posting to Tally needs credits granted to that '
-            + 'workspace (1 per voucher). Clients, connectors and drafts '
-            + 'are separate per workspace.');
+            + 'It is absolutely free to use, like every workspace. '
+            + 'Clients, connectors and drafts are separate per workspace.');
           if (!ok) { renderWorkspaceClientSwitch(); return; }
           const name = window.prompt(
-            'New workspace name (e.g. second firm / branch). '
-            + 'Reminder: it starts at 0 credits.');
+            'New workspace name (e.g. second firm / branch).');
           if (!name || !name.trim()) { renderWorkspaceClientSwitch(); return; }
           saveDraftState();  // keep this workspace's draft under its own key
           const r = await apiJson('/api/account/workspaces/create', { name: name.trim() });
           try {
             sessionStorage.setItem('tb_workspace_notice',
-              r.message || 'Workspace created \u2014 it starts at 0 credits (starter credits are once per mailbox).');
+              r.message || 'Workspace created - absolutely free to use.');
           } catch (e) { /* toast below still shows pre-reload */ }
           showToast(r.message || 'Workspace created.', 'success');
         } else {

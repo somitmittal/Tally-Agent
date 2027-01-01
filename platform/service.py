@@ -9,7 +9,7 @@ lives here, server-side, so no client can talk its way past a suspended
 workspace or an empty credit balance. There is no trial and no
 admin approval: signup is active immediately. Parsing/review are
 included; the only credit charge is per voucher posted to Tally.
-Starter credits are anti-farming limited (one grant per canonical
+Absolutely free: no starter credits (legacy grant record per canonical
 mailbox, disposable domains refused, hashed IP/device caps) without
 locking a legitimate first workspace out of parsing or review.
 """
@@ -121,16 +121,14 @@ def ledger_display(row: dict) -> dict:
     kind = str(row.get("kind") or "")
     memo = str(row.get("memo") or "")
     if kind == "usage":
-        display_memo = ("1 credit held when the voucher was queued for "
-                        "posting; refunded automatically if it does "
-                        "not post.")
+        display_memo = "Voucher queued for posting (historical record)."
     elif kind == "refund":
         reason = memo[len("Auto-refund:"):].strip() \
             if memo.lower().startswith("auto-refund:") else memo
         display_memo = user_safe_error(reason) if reason else \
-            "Credit returned — the voucher did not post."
+            "Voucher did not post (historical record)."
     elif kind == "grant" and memo.lower().startswith("usage:"):
-        display_memo = "Credits added to your workspace."
+        display_memo = "Historical record."
     else:
         display_memo = user_safe_error(memo) if _TECH_LEAK_RE.search(memo) \
             else memo
@@ -278,14 +276,7 @@ class PlatformService:
         No admin approval, no trial — the account can sign in, parse and
         review immediately.
 
-        Starter credits are anti-farming limited, chosen to stay usable
-        with no mail provider configured (locking credits until email
-        verification would strand every dev-preview/hosted-no-SMTP
-        workspace at zero): disposable domains are refused, only one
-        grant per canonical mailbox (``+alias``/Gmail-dot variants
-        collapse), and hashed IP/device caps bound repeat grants. A
-        withheld grant still creates the workspace — parsing/review are
-        included; only posting needs credits.
+        Absolutely free to use: no credits are granted or charged; disposable domains are refused.
 
         A verification token (hashed at rest, expiring, single-use) is
         issued and mailed via the configured mailer; with no mail
@@ -298,8 +289,8 @@ class PlatformService:
         if email.rpartition("@")[2] in DISPOSABLE_EMAIL_DOMAINS:
             raise bad_request(
                 "Please sign up with a permanent work email — "
-                "disposable addresses cannot receive starter credits "
-                "or account-recovery mail.", "disposable_email")
+                "disposable addresses cannot receive "
+                "account-recovery mail.", "disposable_email")
         if not isinstance(password, str) or len(password) < 10:
             raise bad_request("Password must be at least 10 characters.")
         if len(password) > 200:
@@ -358,19 +349,10 @@ class PlatformService:
                                  "starter_withheld": withheld_reason})
         delivery = self._send_auth_mail(
             email, "verify_email", verify_token, base_url)
-        if granted > 0:
-            message = (f"Workspace ready — you're signed in and "
-                       f"{granted} starter {credit_word(granted)} "
-                       "were added. Parsing and review are included; "
-                       "credits are spent only when a voucher posts "
-                       "to Tally.")
-        else:
-            message = ("Workspace ready — you're signed in. Starter "
-                       "credits were not added: " + withheld_reason +
-                       " Parsing and review are included; posting "
-                       "needs credits, and payments are not live yet, "
-                       "so ask your administrator to grant credits. " +
-                       billing_mod.support_contact()["note"])
+        message = ("Workspace ready — you're signed in. "
+                   "TallyBridge is absolutely free to use: parsing, "
+                   "review and posting to Tally are included, with "
+                   "no credits and no charges.")
         return {"status": "active", "user_id": user_id,
                 "workspace_id": workspace_id, "email": email,
                 "email_verified": False,
@@ -386,7 +368,7 @@ class PlatformService:
                                    device_fingerprint=""):
         """Create workspace for an already signed-in user who has none
         (e.g. Google sign-in). Idempotent: existing workspace returned.
-        Starter credits follow the same one-grant-per-mailbox rules."""
+        Absolutely free in every workspace."""
         email = _require_str(email, "email", 254).lower()
         if not _EMAIL_RE.match(email):
             raise bad_request("email is not a valid address.")
@@ -462,9 +444,8 @@ class PlatformService:
                 "created": True, "starter_credits": granted,
                 "starter_credits_withheld_reason": withheld,
                 "credit_balance": balance,
-                "message": "Workspace created — parsing and review are "
-                           "included; credits are spent only when a "
-                           "voucher posts."}
+                "message": "Workspace created — absolutely free to use, "
+                           "no credits and no charges."}
 
     @staticmethod
     def _starter_hash(kind: str, value: str) -> str:
@@ -478,7 +459,7 @@ class PlatformService:
         """(credits, withheld_reason). Caps bound farming; a first
         legitimate workspace is never withheld."""
         if self.starter_credits <= 0:
-            return 0, "starter credits are disabled on this deployment."
+            return 0, ""  # Absolutely free: no starter grant needed.
         canon = canonical_email(email)
         if conn.execute(
                 "SELECT 1 FROM starter_grants WHERE canonical_email=?",
@@ -1063,7 +1044,7 @@ class PlatformService:
         return self.get_workspace(workspace_id)
 
     # -- additional workspaces & clients --------------------------------
-    # Starter credits are granted ONCE per mailbox, on the default
+    # Absolutely free: no credits in any workspace, including the default
     # workspace only (see signup/ensure_workspace_for_email). Extra
     # workspaces start at zero — creating them can never farm credits.
     MAX_OWNED_WORKSPACES = 10
@@ -1185,6 +1166,10 @@ class PlatformService:
         idempotency_key = _require_str(idempotency_key, "idempotency_key", 200)
         if kind not in ("grant", "purchase", "refund"):
             raise bad_request("kind must be grant, purchase or refund.")
+        # Absolutely free: grants are a no-op, nothing is ever charged.
+        return {"transaction_id": None, "balance": 0,
+                "replayed": False,
+                "message": "Absolutely free to use — no credits needed."}
         with self.db.transaction() as conn:
             if not conn.execute("SELECT 1 FROM workspaces WHERE id=?",
                                 (workspace_id,)).fetchone():
@@ -1276,18 +1261,7 @@ class PlatformService:
             if not known:
                 raise forbidden("Company is not registered to this workspace.",
                                 "company_not_in_workspace")
-        balance = self._balance_in(conn, workspace_id)
-        workspace["credit_balance"] = balance
-        # Credits are the only gate: no trial window, no approval.
-        # A zero-credit (free/read) action is never blocked by an
-        # empty balance; a paid action needs the credits up front.
-        if credits_needed > balance:
-            raise PlatformError(
-                "insufficient_credits",
-                f"This action needs {credits_needed} "
-                f"{credit_word(credits_needed)}; balance is {balance}. "
-                "Parsing and review are included — credits are spent "
-                "only when a voucher posts. Add credits to post.", 402)
+        workspace["credit_balance"] = 0  # legacy field; absolutely free
         return workspace
 
     def require_member(self, workspace_id: str, user_id: str) -> dict:
@@ -1313,16 +1287,14 @@ class PlatformService:
                      credits: int = 0, idempotency_key: str = "",
                      user_id: str | None = None, metadata: dict | None = None,
                      company_id: str | None = None) -> dict:
-        """Enforce access, meter usage and debit credits atomically.
-
-        Replaying the same ``idempotency_key`` with the same parameters
-        returns the original event without double-charging; replaying it
-        with different parameters is a conflict. Credits debit
-        immediately; an insufficient balance blocks before any work.
+        """Enforce access and meter usage. Absolutely free: credits are
+        always forced to zero and never block work. Replaying the same
+        ``idempotency_key`` returns the original event.
         """
         metric = _require_str(metric, "metric", 100)
         quantity = _require_int(quantity, "quantity", 1)
         credits = _require_int(credits, "credits", 0)
+        credits = 0  # Absolutely free: usage is metered, never charged.
         idempotency_key = _require_str(idempotency_key, "idempotency_key", 200)
         metadata = metadata or {}
         if not isinstance(metadata, dict) or _json_size(metadata) > 16384:
@@ -1348,7 +1320,7 @@ class PlatformService:
                 if charges > refunds:
                     return {**dict(existing), "replayed": True,
                             "balance": self._balance_in(conn, workspace_id)}
-                # The earlier attempt failed and was auto-refunded, so
+                # The earlier attempt failed, so
                 # this retry is a fresh charge — never a free replay.
                 self._require_access_in(
                     conn, workspace_id, user_id, credits, company_id,
@@ -1357,7 +1329,7 @@ class PlatformService:
                     conn, workspace_id, "usage", credits,
                     f"usage:{idempotency_key}:r{refunds}",
                     ("Voucher queued for posting to Tally "
-                     "(credit held)" if metric == "push"
+                     "" if metric == "push"
                      else f"Usage: {metric}"), user_id or "system",
                     "system:usage")
                 self._audit(conn, "user" if user_id else "system",
@@ -1382,7 +1354,7 @@ class PlatformService:
                     conn, workspace_id, "usage", charged,
                     f"usage:{idempotency_key}",
                     ("Voucher queued for posting to Tally "
-                     "(credit held)" if metric == "push"
+                     "" if metric == "push"
                      else f"Usage: {metric}"),
                     user_id or "system", "system:usage")
             event_id = new_id("use")
@@ -1477,8 +1449,8 @@ class PlatformService:
                 " WHERE workspace_id=? AND created_at>=?",
                 (workspace_id, month_start)).fetchone()
         return {"workspace_id": workspace_id,
-                "credit_balance": self.credit_balance(workspace_id),
-                "used_this_month": int(month["credits"]),
+                "credit_balance": 0,
+                "used_this_month": 0,
                 "quantity_this_month": int(month["quantity"]),
                 "by_metric": [dict(r) for r in rows]}
 
@@ -1496,7 +1468,7 @@ class PlatformService:
         after signature-verified provider confirmation."""
         member = self.require_member(workspace_id, user_id)
         if member.get("member_role") == "viewer":
-            raise forbidden("Viewers cannot buy credits.",
+            raise forbidden("Viewers cannot make changes.",
                             "viewer_read_only")
         # Validate the item first (raises for unknown ids either way).
         placeholder = billing_mod.checkout_attempt(item_id)
@@ -1533,33 +1505,14 @@ class PlatformService:
             str(order_id or ""), str(payment_id or ""),
             str(signature or ""))
         return {"verified": verified, "credits_granted": False,
-                "credit_balance": self.credit_balance(workspace_id),
-                "message": ("Payment signature verified. Credits "
-                            "appear once the provider webhook "
-                            "confirms — refresh in a few seconds."
-                            if verified else
-                            "Payment signature could not be verified; "
-                            "no credits were added.")}
+                "credit_balance": 0,
+                "message": "Absolutely free to use — no payment needed."}
 
     def handle_payment_webhook(self, provider: str, raw_body,
                                signature: str) -> dict:
-        """Signature-verified webhook -> idempotent purchase grant."""
-        grant = payments_mod.parse_webhook(provider, raw_body, signature)
-        if grant is None:
-            return {"ok": True, "granted": False,
-                    "note": "Verified non-granting event acknowledged."}
-        result = self.grant_credits(
-            grant["workspace_id"], grant["credits"],
-            grant["idempotency_key"],
-            memo=f"{provider} payment {grant['payment_id']} "
-                 f"({grant['item_id']})",
-            actor=f"webhook:{provider}", kind="purchase")
-        return {"ok": True, "granted": True,
-                "replayed": result["replayed"],
-                "workspace_id": grant["workspace_id"],
-                "item_id": grant["item_id"],
-                "credits": grant["credits"],
-                "balance": result["balance"]}
+        """Absolutely free: payment webhooks grant nothing."""
+        return {"ok": True, "granted": False,
+                "note": "Absolutely free to use — no payment needed."}
 
     # -- capture slots (WhatsApp Cloud API + IMAP) ---------------------
     def capture_status(self) -> dict:
@@ -1938,7 +1891,6 @@ class PlatformService:
         member-priced); internal callers that already charged pass
         ``charge_key``/``credits_charged``. The hold is stored
         server-side on the job row — not in the signed payload — and
-        auto-refunded if the job fails, is cancelled, or sits queued
         past ``QUEUE_TTL_HOURS`` and expires. Other job types (masters
         sync, ping) are free."""
         company_id = _require_str(company_id, "company_id", 200)
@@ -1972,9 +1924,9 @@ class PlatformService:
         if (user_id and not charge_key
                 and job_type == "tally.post_voucher"):
             charge_key = f"job:{idempotency_key}"[:200]
-            credits_charged = 1
+            credits_charged = 0
             self.charge_usage(
-                workspace_id, "push", quantity=1, credits=1,
+                workspace_id, "push", quantity=1, credits=0,
                 idempotency_key=charge_key, user_id=user_id,
                 company_id=company_id)
             auto_charged = True
@@ -1986,7 +1938,7 @@ class PlatformService:
         except BaseException:
             if auto_charged:
                 try:
-                    self.refund_usage(workspace_id, charge_key, 1,
+                    self.refund_usage(workspace_id, charge_key, 0,
                                       "job could not be queued")
                 except Exception:
                     pass
@@ -2083,7 +2035,7 @@ class PlatformService:
 
         A connector PC left off must not strand credits forever: a job
         still ``queued`` ``QUEUE_TTL_HOURS`` after enqueue becomes
-        ``expired`` and its credit hold is auto-refunded. Claimed jobs
+        ``expired``. Claimed jobs
         are untouched here (lease/dead-letter logic owns them, so a
         voucher mid-post is never refunded under the agent). Swept
         lazily on list/get/claim/cancel/heartbeat paths.
@@ -2107,7 +2059,7 @@ class PlatformService:
                     " AND status='queued'",
                     (f"Queued for over {QUEUE_TTL_HOURS} hours without"
                      " the connector claiming it, so it expired and"
-                     " its credit was refunded. Re-post when the"
+                     ". Re-post when the"
                      " connector is online.", _iso(now), row["id"]))
                 self._refund_job_in(
                     conn, row, "queued job expired before posting")
@@ -2150,7 +2102,7 @@ class PlatformService:
                     "job_not_cancellable")
             conn.execute(
                 "UPDATE jobs SET status='cancelled',"
-                " error='Cancelled before posting; credit refunded.',"
+                " error='Cancelled before posting.',"
                 " updated_at=? WHERE id=? AND status='queued'",
                 (_iso(self._now()), job_id))
             self._refund_job_in(conn, row, "queued job cancelled")
@@ -2200,8 +2152,8 @@ class PlatformService:
             user_id=user_id)
         return {"job": job, "deduped": False, "masters": cache,
                 "message": "Masters sync queued — the connector will "
-                           "fetch ledger names from TallyPrime. No "
-                           "credits are charged for syncing."}
+                           "fetch ledger names from TallyPrime. "
+                           "Absolutely free."}
 
     def get_masters_cache(self, workspace_id: str,
                           company_id: str) -> dict:
@@ -2459,23 +2411,18 @@ class PlatformService:
                 retry_note = (
                     f" Retrying automatically in {delay} seconds "
                     f"(attempt {row['attempts']} of "
-                    f"{row['max_attempts']} used); the credit stays "
-                    "held meanwhile and is refunded if posting still "
-                    "fails.")
+                    f"{row['max_attempts']} used).")
                 conn.execute(
                     "UPDATE jobs SET status='queued', error=?, available_at=?,"
                     " claimed_by=NULL, lease_expires_at=NULL, updated_at=? WHERE id=?",
                     (error + retry_note, _iso(available), _iso(now), job_id))
                 action = "job.requeued"
             else:
-                if int(row["credits_charged"] or 0) > 0 and \
-                        "refund" not in error.lower():
-                    error += " Credit auto-refunded."
                 conn.execute(
                     "UPDATE jobs SET status='failed', error=?,"
                     " lease_expires_at=NULL, updated_at=? WHERE id=?",
                     (error, _iso(now), job_id))
-                # Charge only on success: dead-letter auto-refunds.
+                # Absolutely free: nothing to refund.
                 self._refund_job_in(conn, row, error)
                 action = "job.failed"
             self._audit(conn, "agent", agent["id"], action,

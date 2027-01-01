@@ -201,23 +201,23 @@ class TestAuthTokensUnit(unittest.TestCase):
                               workspace_name="C Firm")
         catalog = self.svc.billing_catalog()
         self.assertFalse(catalog["payments_live"])
-        self.assertEqual(catalog["starter_credits"], 100)
-        self.assertTrue(catalog["credit_packs"])
+        self.assertEqual(catalog["starter_credits"], 0)
+        self.assertEqual(catalog["credit_packs"], [])
         result = self.svc.checkout(out["workspace_id"], out["user_id"],
-                                   "pack-500")
-        self.assertEqual(result["status"], "payments_not_live")
+                                   "free")
+        self.assertEqual(result["status"], "already_free")
         self.assertFalse(result["payments_live"])
-        self.assertEqual(result["credit_balance"], 100)  # unchanged
+        self.assertEqual(result["credit_balance"], 0)  # unchanged
         self.assertEqual(
-            self.svc.credit_balance(out["workspace_id"]), 100)
+            self.svc.credit_balance(out["workspace_id"]), 0)
         free = self.svc.checkout(out["workspace_id"], out["user_id"],
-                                 "starter")
+                                 "free")
         self.assertEqual(free["status"], "already_free")
         with self.assertRaises(PlatformError):
             self.svc.checkout(out["workspace_id"], out["user_id"], "nope")
         with self.assertRaises(PlatformError):  # non-member
             self.svc.checkout(out["workspace_id"], "usr_stranger",
-                              "pack-500")
+                              "free")
 
     def test_legacy_approval_trial_schema_migrates(self):
         path = Path(self.tmp.name) / "legacy.db"
@@ -289,7 +289,7 @@ class TestWebAuthHttp(unittest.TestCase):
             "email": email, "password": "correct-horse-9",
             "display_name": "Web", "workspace_name": "Web Firm"})
         self.assertEqual(code, 200, out)
-        self.assertEqual(out["credit_balance"], 100)
+        self.assertEqual(out["credit_balance"], 0)
         # Wrong password: generic 401, no cookie.
         code, headers, body = self.jhttp("POST", "/api/auth/email/login", {
             "email": email, "password": "wrong-password-1"})
@@ -300,25 +300,25 @@ class TestWebAuthHttp(unittest.TestCase):
             "email": email, "password": "correct-horse-9"})
         self.assertEqual(code, 200, body)
         cookie = headers["Set-Cookie"].split(";")[0]
-        self.assertEqual(body["account"]["credit_balance"], 100)
+        self.assertEqual(body["account"]["credit_balance"], 0)
         self.assertFalse(body["account"]["email_verified"])
         auth = {"Cookie": cookie}
         code, _, me = self.jhttp("GET", "/api/auth/me", headers=auth)
         self.assertTrue(me["authenticated"])
         self.assertEqual(me["account"]["workspace_id"], out["workspace_id"])
-        # Checkout placeholder: 501, balance unchanged, no fake success.
+        # Absolutely free: checkout reports already_free, charges nothing.
         code, _, checkout = self.jhttp(
             "POST", f"/api/platform/workspaces/{out['workspace_id']}/checkout",
-            {"item_id": "pack-2000"}, headers=auth)
-        self.assertEqual(code, 501, checkout)
-        self.assertEqual(checkout["status"], "payments_not_live")
-        self.assertIn("nothing was charged", checkout["message"])
+            {"item_id": "free"}, headers=auth)
+        self.assertEqual(code, 200, checkout)
+        self.assertEqual(checkout["status"], "already_free")
+        self.assertIn("absolutely free", checkout["message"].lower())
         code, _, me = self.jhttp("GET", "/api/auth/me", headers=auth)
-        self.assertEqual(me["account"]["credit_balance"], 100)
+        self.assertEqual(me["account"]["credit_balance"], 0)
         # Plans catalog is public and honest.
         code, _, plans = self.jhttp("GET", "/api/platform/plans")
         self.assertFalse(plans["payments_live"])
-        self.assertEqual(len(plans["credit_packs"]), 3)
+        self.assertEqual(len(plans["credit_packs"]), 0)
         # Connector download page + bundle with checksum.
         code, _, raw = self.http("GET", "/connector")
         self.assertEqual(code, 200)
