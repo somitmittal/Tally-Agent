@@ -219,9 +219,24 @@
     @apply border-r border-teal-900/60 bg-teal-950 bg-none shadow-none;
   }
   .tb-nav-item {
-    @apply rounded-lg border border-transparent bg-transparent bg-none text-sm font-medium text-teal-50/85 before:hidden hover:bg-white/10 hover:text-white focus-visible:outline-teal-200;
-    &.active { @apply border-white/12 bg-teal-700 text-white shadow-xs; }
+    border-radius: var(--radius-lg);
+    border-color: transparent;
+    background-color: transparent;
+    background-image: none;
+    color: rgb(240 253 250 / 0.9) !important;
+    @apply text-sm font-medium before:hidden focus-visible:outline-teal-200;
+    &:hover {
+      background-color: rgb(255 255 255 / 0.1) !important;
+      color: var(--color-white) !important;
+    }
+    &.active {
+      border-color: rgb(255 255 255 / 0.14) !important;
+      background-color: var(--color-teal-700) !important;
+      color: var(--color-white) !important;
+      @apply shadow-xs;
+    }
     .tb-nav-ic { @apply border-0 bg-transparent text-inherit; }
+    .tb-nav-label { color: inherit; }
   }
   .tb-nav-summary { @apply text-xs font-semibold tracking-wider text-teal-100/70 uppercase; }
   .tb-sidebar-note { @apply text-xs leading-5 text-teal-50/75; }
@@ -348,6 +363,11 @@
     box-shadow: none !important;
     outline: none !important;
     min-height: 0;
+  }
+  :is(.app-container,.admin,#viewAuth,#copilotBackdrop,#quickJump) [data-slot=select] {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: normal !important;
   }
   :is(.app-container,.admin,#viewAuth,#copilotBackdrop,#quickJump) :is([data-slot=input],[data-slot=select],[data-slot=textarea]):focus {
     border: 0 !important;
@@ -485,8 +505,14 @@
   .vcard-ledger-badge {
     @apply rounded-sm border border-warning/30 bg-warning/10 text-warning-foreground dark:bg-warning/16;
   }
-  .balance-indicator-badge.balanced { @apply bg-success/10 text-success-foreground dark:bg-success/16; }
-  .balance-indicator-badge.unbalanced { @apply bg-destructive/10 text-destructive-foreground dark:bg-destructive/16; }
+  [data-slot=badge].balance-indicator-badge.balanced {
+    background-color: color-mix(in srgb, var(--success) 10%, transparent) !important;
+    color: var(--success-foreground) !important;
+  }
+  [data-slot=badge].balance-indicator-badge.unbalanced {
+    background-color: color-mix(in srgb, var(--destructive) 12%, transparent) !important;
+    color: var(--destructive-foreground) !important;
+  }
   .tb-nav-details .tb-nav-summary { @apply flex; }
   .public-page nav a[aria-current="page"] { @apply border-primary font-semibold text-primary; }
   .public-page .admin [hidden] { @apply hidden; }
@@ -519,7 +545,8 @@
     transform: translateX(18px);
   }
   @media (min-width: 901px) {
-    #btnMobileNav[data-slot=button] {
+    #btnMobileNav[data-slot=button],
+    #btnMobileNavClose[data-slot=button] {
       display: none !important;
     }
   }
@@ -553,7 +580,8 @@
   [data-slot=input] {
     @apply bg-transparent font-sans text-base text-foreground outline-none placeholder:text-muted-foreground/72 sm:text-sm;
   }
-  [data-slot=button] { @apply inline-flex; }
+  [data-slot=button] { display: inline-flex; }
+  [data-slot=button].hidden { display: none !important; }
   [data-slot=checkbox]:checked {
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12.2 4.8L6.8 10.6L3.8 7.8' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-position: center;
@@ -565,9 +593,18 @@
   }
 
   .tb-client-switch { @apply flex min-w-0 flex-col items-stretch gap-0.5 max-md:flex-1 max-md:basis-2/5; }
-  .tb-client-switch > .tb-switch-label { @apply block text-xs font-medium text-muted-foreground; }
+  .tb-client-switch > .tb-switch-label { @apply block text-[11px] leading-tight font-medium text-muted-foreground; }
   .tb-client-switch select { @apply w-full min-w-0 truncate max-md:max-w-none; }
-  .tb-client-switch [data-slot=select-control] { @apply flex w-full; }
+  .tb-client-switch [data-slot=select-control] { @apply flex min-h-8 w-full items-center; }
+  .tb-client-switch [data-slot=select] {
+    height: 32px !important;
+    padding-left: 10px !important;
+    padding-right: 30px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    font-size: 0.8125rem !important;
+    line-height: 32px !important;
+  }
   .user-workspace { @apply block max-w-40 truncate text-xs; }
   .tb-sha, #connectorBundleInfo { @apply wrap-anywhere font-mono text-xs; }
   .tb-account-panel { @apply wrap-anywhere; }

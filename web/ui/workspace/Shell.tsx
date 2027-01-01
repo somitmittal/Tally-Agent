@@ -287,7 +287,7 @@ export function TopNav() {
             </span>
           </CossButton>
           <Separator className="user-dropdown-divider" />
-          <CossButton variant="ghost" className="user-dropdown-item danger h-auto w-full justify-start whitespace-normal sm:h-auto" id="btnLogout" role="menuitem">
+          <CossButton variant="ghost" className="user-dropdown-item danger h-auto w-full justify-start whitespace-normal text-destructive-foreground hover:bg-destructive/8 hover:text-destructive-foreground sm:h-auto" id="btnLogout" role="menuitem">
             <span className="dropdown-item-icon">
               <LogOut size={15} aria-hidden="true" />
             </span>
@@ -341,7 +341,7 @@ function NavItem({
   return (
     <CossButton
       variant="ghost"
-      className="suite-tab tb-nav-item h-auto w-full justify-start sm:h-auto"
+      className="suite-tab tb-nav-item h-auto w-full justify-start whitespace-normal border-transparent text-teal-50/90 hover:bg-white/10 hover:text-white focus-visible:outline-teal-200 sm:h-auto"
       data-suite={suite}
       aria-label={ariaLabel}
     >
@@ -349,7 +349,13 @@ function NavItem({
         <Icon size={18} strokeWidth={1.9} aria-hidden />
       </span>
       <span className="tb-nav-label">{label}</span>
-      {badgeId ? <Badge size="sm" className="ai-nav-badge hidden" id={badgeId} /> : null}
+      {badgeId ? (
+        <Badge
+          size="sm"
+          className="ai-nav-badge hidden ml-auto rounded-sm bg-teal-300 text-teal-950"
+          id={badgeId}
+        />
+      ) : null}
     </CossButton>
   );
 }

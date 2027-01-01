@@ -280,11 +280,11 @@ export function Gstr2bBody() {
                 <span>4D(1) Ineligible / Sec 17(5)</span>
                 <strong id="t3b4d1">₹0.00</strong>
               </Card>
-              <Card className="gstr3b-item highlight">
+              <Card className="gstr3b-item highlight border-success/30 bg-success/8 dark:bg-success/12">
                 <span>Net Eligible ITC</span>
                 <strong id="t3bNet">₹0.00</strong>
               </Card>
-              <Card className="gstr3b-item danger">
+              <Card className="gstr3b-item danger border-destructive/30 bg-destructive/6 dark:bg-destructive/12">
                 <span>ITC at Risk (Not in 2B)</span>
                 <strong id="t3bRisk">₹0.00</strong>
               </Card>
